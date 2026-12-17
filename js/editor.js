@@ -21,7 +21,7 @@ Editor.limpaHTML = function (el, textoLei) {
         if (ok.length) t.setAttribute('style', ok.join(';')); else t.removeAttribute('style');
       } else if (n === 'href' && t.tagName === 'A') {
         if (/^\s*javascript:/i.test(a.value)) t.removeAttribute('href');
-      } else if (['class', 'colspan', 'rowspan', 'color', 'data-pk', 'data-src', 'data-pkg'].includes(n)) {
+      } else if (['class', 'colspan', 'rowspan', 'color', 'data-pk', 'data-src', 'data-pkg', 'data-h'].includes(n)) {
         if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc)$/.test(a.value)) t.removeAttribute('class');
       } else t.removeAttribute(a.name);
     });
@@ -79,7 +79,7 @@ Editor.conclui = function () {
   // marca no sumário que o artigo tem anotação
   if (row && APP.ud) {
     const a = $(`#sumLista a[data-id="${CSS.escape(row.dataset.k)}"]`);
-    if (a) { const tem = APP.ud.c[row.dataset.k] && Object.values(APP.ud.c[row.dataset.k]).some(v => v); const p = $('.an', a); if (tem && !p) a.insertAdjacentHTML('beforeend', '<span class="an" title="tem anotação"></span>'); if (!tem && p) p.remove(); }
+    if (a) { const tem = APP.ud.c[row.dataset.k] && Object.values(APP.ud.c[row.dataset.k]).some(v => v); const p = $('.an', a); if (tem && !p) { const d = $('.vn, .ok', a); if (d) d.insertAdjacentHTML('beforebegin', '<span class="an" title="tem anotação"></span>'); else a.insertAdjacentHTML('beforeend', '<span class="an" title="tem anotação"></span>'); } if (!tem && p) p.remove(); }
   }
 };
 document.addEventListener('input', e => { if (Editor.cel && Editor.cel.contains(e.target)) salvaDepois(); });
@@ -155,19 +155,38 @@ Editor.dialogoLink = function (op) {
     <label class="lin">Artigo <input type="text" id="lkArt" value="${esc(g.art)}" placeholder="ex.: 5, 1.358-A, ADCT 3" style="width:180px"></label>
     ${op.fixo ? `<p class="mini">O trecho selecionado vira o link: “${esc(texto.length > 120 ? texto.slice(0, 117) + '…' : texto)}”.</p>` : `<label class="lin">Texto do link <input type="text" id="lkTxt" value="${esc(texto)}" placeholder="ex.: art. 5º da CF" style="width:320px"></label>`}
     <label class="lin">ou endereço da internet <input type="text" id="lkUrl" placeholder="https://…" style="width:320px"></label>
-    <p class="mini">No artigo de destino aparece a marca ↩; passando o mouse nela, você vê este quadro inteiro.</p>`,
-    [{ t: 'Cancelar' }, { t: 'Vincular', pri: true, fn: () => {
+    <p class="mini">No artigo de destino aparece a marca ↩; passando o mouse nela, você vê este quadro inteiro.</p>
+    <p class="mini" id="lkErr" style="color:#b03a2e;display:none"></p>`,
+    [{ t: 'Cancelar' }, { t: 'Vincular', pri: true, fn: async () => {
+      const err = m => { const p = $('#lkErr'); p.textContent = m; p.style.display = m ? '' : 'none'; return false; };
       const url = $('#lkUrl').value.trim(); const lei = $('#lkLei').value;
-      const art = $('#lkArt').value.trim().replace(/^art(igo)?\.?\s*/i, '').replace(/\s+/g, '').replace(/º|°/g, '');
+      const artIn = $('#lkArt').value.trim();
       let href, txt = op.fixo ? texto : ($('#lkTxt').value.trim());
+      if (!op.fixo && txt && !/[\p{L}\p{N}]/u.test(txt)) return err('O texto do link não tem letras nem números (ex.: só uma vírgula). Escreva o texto do link — por exemplo, “art. 1.749” — ou selecione o trecho certo.');
+      if (op.fixo && !/[\p{L}\p{N}]/u.test(texto)) return err('O trecho selecionado não tem letras nem números (ex.: só uma vírgula). Feche, selecione o texto que deve virar o link — por exemplo, “art. 1.749” — e tente de novo.');
       if (url) { href = /^https?:\/\//.test(url) ? url : 'https://' + url; txt = txt || url; }
       else {
-        let id = art.replace(/\./g, '').toUpperCase().replace(/^ADCT/, 'ADCT-').replace('--', '-');
-        if (id && lei === (APP.lei && APP.lei.id) && APP.idDoArtigo) id = APP.idDoArtigo(art) || id;
-        href = `#/lei/${lei}${id ? '/' + encodeURIComponent(id) : ''}`; txt = txt || ((art ? 'art. ' + art + ' — ' : '') + APP.leis[lei].nome);
+        if (!APP.leis[lei]) return err('Escolha a lei.');
+        let id = '';
+        if (artIn) {
+          try { id = await APP.resolveArt(lei, artIn); }
+          catch (e) { id = APP.normArt(artIn); aviso('Não consegui abrir o texto da lei para conferir o artigo; o link foi feito para o art. ' + id + '.', 'aviso'); }
+          if (id === null) return err(`Não existe o art. “${artIn}” em ${APP.leis[lei].nome}. Confira o número (use ponto ou nada para o milhar: 1.749 ou 1749; vírgula não).`);
+        }
+        // o trecho fala de um artigo e o número indicado é outro (ex.: texto "art. 1.749" e artigo 1794)?
+        const fala = g.art ? APP.normArt(g.art) : '';
+        const leiFala = g.lei || (APP.lei && APP.lei.id);
+        const dlg = $('#dlgCorpo');
+        if (id && fala && leiFala === lei && fala !== id && fala.replace(/-/g, '') !== String(id).replace(/-/g, '') && dlg.dataset.ok !== lei + '/' + id) {
+          dlg.dataset.ok = lei + '/' + id;
+          return err(`O trecho fala em art. ${g.art}, mas o artigo indicado é ${artIn}. Se é isso mesmo, clique em Vincular de novo.`);
+        }
+        href = `#/lei/${lei}${id ? '/' + encodeURIComponent(id) : ''}`; txt = txt || ((artIn ? 'art. ' + artIn + ' — ' : '') + APP.leis[lei].nome);
       }
       op.aoVincular(href, txt);
     } }]);
+  delete $('#dlgCorpo').dataset.ok;
+  ['#lkArt', '#lkLei'].forEach(q => $(q).addEventListener('input', () => { delete $('#dlgCorpo').dataset.ok; const p = $('#lkErr'); if (p) p.style.display = 'none'; }));
   setTimeout(() => { const i = $('#lkArt'); if (i && !i.value) i.focus(); }, 50);
 };
 $('#edLink').addEventListener('click', () => {

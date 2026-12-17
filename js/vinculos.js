@@ -36,11 +36,17 @@ function indexa() {
   }));
   Vinc.idx = idx;
 }
-const grava = deb(() => DB.put('kv', 'vinculos', { v: 1, de: Vinc.de }).catch(() => { }), 400);
+/* grava na hora: se a página for recarregada logo depois de salvar, o índice não fica para trás */
+const grava = () => DB.put('kv', 'vinculos', { v: 1, de: Vinc.de }).catch(() => { });
 
 Vinc.carrega = async function () {
   let v = null; try { v = await DB.get('kv', 'vinculos'); } catch (e) { }
-  if (v && v.v === 1 && v.de) { Vinc.de = v.de; indexa(); Vinc.pronto = true; return; }
+  if (v && v.v === 1 && v.de) {
+    Vinc.de = v.de; indexa(); Vinc.pronto = true;
+    /* conferência em segundo plano (dados restaurados, importados ou gravados por outra aba) */
+    setTimeout(() => { const f = () => Vinc.reconstroi(); if (window.requestIdleCallback) requestIdleCallback(f, { timeout: 8000 }); else f(); }, 6000);
+    return;
+  }
   Vinc.reconstroi();
 };
 /* varre todos os dados do usuário, um registro por vez (sem carregar tudo na memória) */
@@ -59,8 +65,10 @@ Vinc.reconstroi = function () {
         q.onerror = () => rej(q.error);
       });
       if (APP.lei && APP.ud) { const l = Vinc.extrai(APP.lei.id, APP.ud); if (l.length) de[APP.lei.id] = l; else delete de[APP.lei.id]; }
+      const mudou = JSON.stringify(de) !== JSON.stringify(Vinc.de);
       Vinc.de = de; indexa(); Vinc.pronto = true;
-      await DB.put('kv', 'vinculos', { v: 1, de }).catch(() => { });
+      if (mudou || !estado.gravou) { await DB.put('kv', 'vinculos', { v: 1, de }).catch(() => { }); estado.gravou = true; }
+      estado.mudou = estado.mudou || mudou;
     } while (estado.denovo);
     reconstruindo = null;
     Vinc.pinta();
@@ -78,24 +86,57 @@ Vinc.atualiza = function (lei, ud) {
 };
 Vinc.para = (lei, art) => Vinc.idx[chave(lei, art)] || [];
 
+/* artigos da lei aberta que recebem vínculos: { idDaLinha: [ids usados nos links] }
+   (um link escrito "1,794" ou "1.358-a" é ligado ao artigo 1794 / 1358-A) */
+function alvosDaLei() {
+  const lei = APP.lei && APP.lei.id; const out = {};
+  if (!lei) return out;
+  const ids = APP._idsLei && APP._idsLei.lei === APP.lei ? APP._idsLei.set : (APP._idsLei = { lei: APP.lei, set: new Set(APP.lei.linhas.filter(l => l.t !== 'h').map(l => String(l.id))) }).set;
+  Object.keys(Vinc.idx).forEach(ch => {
+    const i = ch.indexOf('\u0001'); if (ch.slice(0, i) !== lei) return;
+    const art = ch.slice(i + 1);
+    let alvo = art;
+    if (art && !ids.has(art)) alvo = APP.achaArt ? APP.achaArt(APP.lei.linhas, art) : null;
+    if (alvo === null) return;
+    (out[alvo] = out[alvo] || []).push(art);
+  });
+  return out;
+}
+Vinc.alvos = alvosDaLei;
+function listaPara(lei, alvo) {
+  const arts = (Vinc._alvos && Vinc._alvos[alvo]) || [alvo];
+  return arts.flatMap(a => Vinc.para(lei, a));
+}
 /* marcas "↩ N" nos artigos de destino da lei aberta */
 Vinc.pinta = function () {
-  if (!APP.lei || !document.getElementById('tab')) return;
+  if (!APP.lei) return;
   const lei = APP.lei.id;
-  document.querySelectorAll('#tab .vin').forEach(b => {
-    const k = b.dataset.alvo; if (!Vinc.para(lei, k).length) b.remove();
-  });
-  Object.keys(Vinc.idx).forEach(ch => {
-    const [l, art] = ch.split('\u0001'); if (l !== lei) return;
-    const n = Vinc.idx[ch].length;
-    const tit = `${n} vínculo${n > 1 ? 's' : ''} para ${art ? 'este artigo' : 'esta lei'} — passe o mouse (ou toque) para ver`;
-    let alvoEl;
-    if (!art) alvoEl = document.querySelector('.lei-cab .meta');
-    else { const row = document.getElementById(domId(art)); alvoEl = row && row.querySelector('.c.art'); }
-    if (!alvoEl) return;
-    let b = alvoEl.querySelector('.vin');
-    if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'vin'; b.dataset.alvo = art; const est = alvoEl.querySelector('.estr'); if (est) est.after(b); else alvoEl.appendChild(b); }
-    b.textContent = '↩ ' + n; b.title = tit; b.setAttribute('aria-label', tit);
+  const alvos = Vinc._alvos = alvosDaLei();
+  if (document.getElementById('tab')) {
+    document.querySelectorAll('#tab .vin, .lei-cab .vin').forEach(b => { if (!alvos[b.dataset.alvo]) b.remove(); });
+    Object.keys(alvos).forEach(art => {
+      const n = listaPara(lei, art).length;
+      const tit = `${n} vínculo${n > 1 ? 's' : ''} para ${art ? 'este artigo' : 'esta lei'} — passe o mouse (ou toque) para ver`;
+      let alvoEl;
+      if (!art) alvoEl = document.querySelector('.lei-cab .meta');
+      else { const row = document.getElementById(domId(art)); alvoEl = row && row.querySelector('.c.art'); }
+      if (!alvoEl) return;
+      let b = alvoEl.querySelector('.vin');
+      if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'vin'; b.dataset.alvo = art; const est = alvoEl.querySelector('.estr'); if (est) est.after(b); else alvoEl.appendChild(b); }
+      b.textContent = '↩ ' + n; b.title = tit; b.setAttribute('aria-label', tit);
+    });
+  }
+  Vinc.pintaSumario(alvos);
+};
+/* sumário lateral: "↩" nos artigos que recebem vínculos */
+Vinc.pintaSumario = function (alvos0) {
+  const lista = document.getElementById('sumLista'); if (!lista || !APP.lei) return;
+  const lei = APP.lei.id; const alvos = alvos0 || (Vinc._alvos = alvosDaLei());
+  lista.querySelectorAll('a[data-id]').forEach(a => {
+    const n = alvos[a.dataset.id] ? listaPara(lei, a.dataset.id).length : 0; let s = a.querySelector('.vn');
+    if (!n) { if (s) s.remove(); return; }
+    if (!s) { s = document.createElement('span'); s.className = 'vn'; s.textContent = '↩'; const ok = a.querySelector('.ok'); if (ok) ok.before(s); else a.appendChild(s); }
+    s.title = n + ' vínculo' + (n > 1 ? 's' : '') + ' de outros artigos';
   });
 };
 
@@ -111,21 +152,23 @@ function nomeCol(ud, col) {
 function rotuloArt(lei, k) {
   if (k === '_geral') return 'Visão geral';
   if (String(k).startsWith('u:')) return 'nota inserida';
+  if (/~\d+$/.test(k)) { const [n, s] = String(k).split('~'); const num = +n.replace(/-.*/, ''); return (lei === 'cf' ? 'ADCT, art. ' : 'Art. ') + (num >= 1000 ? num.toLocaleString('pt-BR') : num) + (num < 10 ? 'º' : '') + (n.match(/-.*/) || [''])[0] + (lei === 'cf' ? '' : ' (' + s + 'ª numeração)'); }
   if (APP.lei && APP.lei.id === lei) { const l = APP.lei.linhas.find(x => x.id === k); if (l && l.r) return l.r; }
   const m = String(k).match(/^(ADCT-)?(\d+)(-[A-Z]+)?$/);
   if (m) { const n = +m[2]; const num = n >= 1000 ? n.toLocaleString('pt-BR') : String(n); return (m[1] ? 'ADCT, art. ' : 'Art. ') + num + (n < 10 ? 'º' : '') + (m[3] || ''); }
   return String(k);
 }
-async function conteudo(lista, alvoLei, alvoArt) {
-  const partes = [];
+async function conteudo(lista, alvoLei, alvoArts) {
+  const partes = []; const vistos = new Set();
   for (const s of lista) {
+    const ch = s.lei + '|' + s.k + '|' + s.col; if (vistos.has(ch)) continue; vistos.add(ch);
     const ud = (APP.lei && APP.lei.id === s.lei && APP.ud) ? APP.ud : await APP.udDe(s.lei);
     let h = ((ud.c || {})[s.k] || {})[s.col] || '';
     if (!h) continue;
     const box = document.createElement('div'); box.innerHTML = h;
     box.querySelectorAll('a[href^="#/lei/"]').forEach(a => {
       const m = a.getAttribute('href').match(/^#\/lei\/([^/]+)(?:\/(.*))?$/);
-      if (m && m[1] === alvoLei && decod(m[2]) === alvoArt) a.classList.add('vin-alvo');
+      if (m && m[1] === alvoLei && alvoArts.includes(decod(m[2]))) a.classList.add('vin-alvo');
     });
     box.querySelectorAll('mark.bs').forEach(x => x.replaceWith(...x.childNodes));
     const nome = (APP.leis[s.lei] || {}).nome || s.lei;
@@ -135,11 +178,11 @@ async function conteudo(lista, alvoLei, alvoArt) {
   return partes.join('') || '<p class="mini">O link de origem não existe mais.</p>';
 }
 async function abre(b, fixar) {
-  const lista = Vinc.para(APP.lei.id, b.dataset.alvo);
+  const lista = listaPara(APP.lei.id, b.dataset.alvo);
   if (!lista.length) return;
   clearTimeout(tFecha); popDe = b; fixo = !!fixar;
   pop.innerHTML = '<p class="mini">Carregando…</p>'; pop.classList.add('on'); posiciona(b);
-  const h = await conteudo(lista, APP.lei.id, b.dataset.alvo);
+  const h = await conteudo(lista, APP.lei.id, (Vinc._alvos && Vinc._alvos[b.dataset.alvo]) || [b.dataset.alvo]);
   if (popDe !== b) return;
   pop.innerHTML = `<div class="vp-cab">${lista.length > 1 ? lista.length + ' vínculos' : 'Vínculo'} para ${b.dataset.alvo ? esc(rotuloArt(APP.lei.id, b.dataset.alvo)) : 'esta lei'}<button class="vp-x" title="Fechar">×</button></div>${h}`;
   posiciona(b);
@@ -181,6 +224,8 @@ Vinc.adivinha = function (texto) {
   const r = { art: '', lei: '' };
   const ma = t.match(/\barts?\.?\s*(\d[\d.]*)\s*[º°o]?\s*(-\s*[A-Z]{1,2}\b)?/i);
   if (ma) r.art = ma[1].replace(/\.$/, '') + (ma[2] ? ma[2].replace(/\s/g, '') : '');
+  else { const mn = t.trim().length <= 30 && t.trim().match(/^(\d[\d.]*)\s*[º°]?\s*(-\s*[A-Z]{1,2}\b)?/i); if (mn) r.art = mn[1].replace(/\.$/, '') + (mn[2] ? mn[2].replace(/\s/g, '') : ''); }
+  if (r.art && /\bADCT\b/.test(t)) r.art = 'ADCT ' + r.art;
   const ml = t.match(/\b(?:Lei\s+Complementar|LC)\s*(?:n[º°o.]*\s*)?(\d[\d.]*)/i) || null;
   if (ml && APP.leis['lc' + ml[1].replace(/\./g, '')]) r.lei = 'lc' + ml[1].replace(/\./g, '');
   if (!r.lei) { const m2 = t.match(/\bDecreto-Lei\s*(?:n[º°o.]*\s*)?(\d[\d.]*)/i); if (m2 && APP.leis['dl' + m2[1].replace(/\./g, '')]) r.lei = 'dl' + m2[1].replace(/\./g, ''); }

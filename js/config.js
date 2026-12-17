@@ -373,7 +373,7 @@ Config.ligaResto = function () {
     catch (x) { st.className = 'st erro'; st.textContent = 'Não foi possível importar: ' + x.message; }
     e.target.value = '';
   };
-  $$('[data-rmpac]').forEach(b => b.onclick = async () => { if (!confirm('Remover todas as anotações que vieram deste pacote? O que você escreveu continua.')) return; const n = await APP.removePacote(b.dataset.rmpac); aviso(`${n} anotações removidas.`, 'ok'); Config.abre('pacotes'); });
+  $$('[data-rmpac]').forEach(b => b.onclick = async () => { if (!confirm('Remover todas as anotações que vieram deste pacote? O que você escreveu continua.')) return; const n = await APP.removePacote(b.dataset.rmpac); aviso(`${n} anotações removidas.` + (APP.mantidos ? ` ${APP.mantidos} bloco(s) em que você escreveu ou fez vínculos foram mantidos como anotação sua.` : ''), 'ok'); Config.abre('pacotes'); });
   $('#cfBk').onclick = () => APP.backup();
   const rest = modo => async e => {
     const f = e.target.files[0]; if (!f) return; const st = $('#cfBkSt');

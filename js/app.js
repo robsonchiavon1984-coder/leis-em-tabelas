@@ -46,6 +46,9 @@ const CFG = (() => { let c = {}; try { c = JSON.parse(localStorage.getItem('lt-c
 function salvaCfg() { try { localStorage.setItem('lt-cfg', JSON.stringify(CFG)); } catch (e) { aviso('Não foi possível gravar a configuração neste navegador.', 'erro'); } }
 function marcaMudanca() { CFG.mudou = Date.now(); salvaCfg(); APP.pontoBackup(); }
 
+function hashTexto(t) { let h = 2166136261; t = String(t || ''); for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+/* assinatura de um bloco de pacote: texto + links (não muda com a limpeza do editor; muda se você escrever, apagar ou vincular algo nele) */
+function assinaBloco(el) { return hashTexto(el.textContent.replace(/[\s\u00a0\u200b]+/g, ' ').trim() + '|' + [...el.querySelectorAll('a[href]')].map(a => a.getAttribute('href')).join(' ')); }
 /* ---------------- estado ---------------- */
 const APP = {
   cat: null, leis: {}, disc: [], lei: null, ud: null, linhas: [], rowsAtivas: [], resumo: {}, artAtual: null,
@@ -394,6 +397,7 @@ APP.sumario = function () {
     h = pilha[0].html;
   }
   $('#sumLista').innerHTML = h || '<p class="mini" style="padding:10px">Sem artigos.</p>';
+  if (window.Vinc) Vinc.pintaSumario();
   if (APP.artAtual) APP.marcaSumario(APP.artAtual, true);
 };
 APP.marcaSumario = function (id, rolar) {
@@ -424,16 +428,9 @@ APP.lembra = deb(() => { if (APP.lei) { CFG.ultima = { lei: APP.lei.id, art: APP
 APP.vaiPara = function (id, inicial) {
   let el = document.getElementById(domId(id));
   if (!el) {
-    // aceita "5", "art 5", "1358a", "1.358-A", "adct 3"
-    const t = semAcento(id).replace(/^art(igo)?\.?\s*/, '').replace(/\./g, '').replace(/\s+/g, '').toUpperCase().replace(/º|°/g, '');
-    const alvo = APP.lei.linhas.find(l => l.t !== 'h' && (String(l.id).toUpperCase() === t || String(l.id).toUpperCase().replace(/-/g, '') === t.replace(/-/g, '') || String(l.id).toUpperCase() === 'ADCT-' + t.replace(/^ADCT-?/, '') && /^ADCT/.test(t)));
-    if (alvo) el = document.getElementById(domId(alvo.id));
-    else {
-      // artigo dentro de um grupo revogado ("Arts. 112 a 115")
-      const n = parseInt(t.replace(/^ADCT-?/, ''), 10);
-      const g = !isNaN(n) && APP.lei.linhas.find(l => /^(ADCT )?Arts\./.test(l.r || '') && (() => { const ns = (l.r.match(/\d[\d.]*/g) || []).map(x => parseInt(x.replace(/\./g, ''), 10)); return / a /.test(l.r) ? n >= ns[0] && n <= ns[ns.length - 1] : ns.includes(n); })());
-      if (g) el = document.getElementById(domId(g.id));
-    }
+    // aceita "5", "art 5", "1358a", "1.358-A", "1,794", "adct 3" e artigo dentro de grupo revogado
+    const alvo = APP.achaArt(APP.lei.linhas, id);
+    if (alvo) el = document.getElementById(domId(alvo));
   }
   if (!el) { aviso('Artigo não encontrado nesta lei: ' + id, 'aviso'); return false; }
   if (el.classList.contains('rv') && !CFG.revogados) { document.body.classList.remove('sem-revogados'); }
@@ -604,14 +601,43 @@ APP.moveMapa = function (iid) {
   APP.salvaUD(); APP.redesenhaMantendo();
   setTimeout(() => { const r = document.querySelector(`#tab .ln[data-k="u:${CSS.escape(iid)}"]`); if (r) r.scrollIntoView({ block: 'center' }); }, 80);
 };
-APP.idDoArtigo = function (v) {
-  const t = String(v || '').trim().replace(/^art(igo)?\.?\s*/i, '').replace(/[º°o]$/i, '').replace(/\s+/g, '').replace(/\./g, '').toUpperCase();
-  if (!t) return null;
-  const ids = new Set(APP.lei.linhas.filter(l => l.t !== 'h').map(l => l.id));
-  for (const c of [t, t.replace(/^ADCT/, 'ADCT-').replace('--', '-')]) if (ids.has(c)) return c;
-  const l = APP.lei.linhas.find(x => x.t !== 'h' && (x.r || '').replace(/[º°.\s]/g, '').toUpperCase() === ('ART' + t));
-  return l ? l.id : null;
+/* "1,794", "1.794", "art. 1.358-A", "1358a", "5º, X", "ADCT 3" -> id do artigo ("1794", "1358-A", "5", "ADCT-3") */
+APP.normArt = function (v) {
+  let t = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  t = t.replace(/^art(igo)?s?\.?\s*/i, '');
+  let adct = /^adct/i.test(t); t = t.replace(/^adct[\s,.-]*(?:art(igo)?\.?\s*)?/i, '');
+  const m = t.match(/^(\d{1,3}(?:[.,]\d{3})+|\d+)(?:\s*[º°]|o(?![a-z]))?(?:\s*-\s*([a-z]{1,2}(?:\s*-\s*[a-z]{1,2})*)|([a-z]{1,2}(?:-[a-z]{1,2})*))?(?![a-z])/i);
+  if (!m) return t.replace(/\s+/g, '');
+  const suf = (m[2] || m[3] || '').replace(/\s+/g, '');
+  return (adct ? 'ADCT-' : '') + String(parseInt(m[1].replace(/[.,]/g, ''), 10)) + (suf ? '-' + suf.toUpperCase() : '');
 };
+/* acha o artigo nas linhas de uma lei; devolve o id ou null
+   (na CF os artigos do ADCT têm id "3~2"; "ADCT 3" ou "ADCT-3" levam a eles) */
+APP.achaArt = function (linhasTodas, v) {
+  const linhas = (linhasTodas || []).filter(l => l.t !== 'h');
+  const ids = new Set(linhas.map(l => String(l.id)));
+  const bruto = String(v || '').trim(); if (!bruto) return '';
+  if (ids.has(bruto)) return bruto;
+  const n = APP.normArt(bruto);
+  const adct = /^ADCT-/.test(n), base = n.replace(/^ADCT-/, '');
+  const cands = adct ? [n, base + '~2'] : [n, n.replace(/-/g, '')];
+  for (const c of cands) if (ids.has(c)) return c;
+  if (!adct) {
+    const nr = semAcento(bruto).replace(/^art(igo)?s?\.?\s*/, '').replace(/[º°.,\s]/g, '');
+    const l = linhas.find(x => !/~/.test(x.id) && semAcento(x.r || '').replace(/^art(igo)?s?\.?\s*/, '').replace(/[º°.,\s]/g, '') === nr);
+    if (l) return l.id;
+  }
+  // artigo dentro de um grupo revogado ("Arts. 112 a 115")
+  const num = parseInt(base, 10); if (isNaN(num)) return null;
+  const g = linhas.find(x => (adct ? /~2$/.test(x.id) || /^ADCT /.test(x.r || '') : !/~/.test(x.id)) && /^(ADCT )?Arts\./.test(x.r || '') && (() => { const ns = (x.r.match(/\d[\d.]*/g) || []).map(y => parseInt(y.replace(/\./g, ''), 10)); return / a /.test(x.r) ? num >= ns[0] && num <= ns[ns.length - 1] : ns.includes(num); })());
+  return g ? g.id : null;
+};
+/* o mesmo, para qualquer lei (carrega o texto se for outra lei) */
+APP.resolveArt = async function (lei, v) {
+  const doc = (APP.lei && APP.lei.id === lei) ? APP.lei : await APP.docDe(lei);
+  return APP.achaArt(doc.linhas, v);
+};
+APP.idDoArtigo = function (v) { return APP.lei ? APP.achaArt(APP.lei.linhas, v) || null : null; };
 APP.excluiLinha = function (row) {
   const k = row.dataset.k, ud = APP.ud;
   const temTexto = ud.c[k] && Object.values(ud.c[k]).some(v => v && String(v).replace(/<[^>]+>/g, '').trim());
@@ -832,12 +858,19 @@ APP.importaPacote = async function (arq, prog) {
         }
         const c = ud.c[art] = ud.c[art] || {};
         const col = a.col || 'an';
-        const bloco = `<div class="pk" data-pk="${esc(a.id)}" data-src="${esc(a.src || '')}"${a.auto ? ' data-auto="1" title="Ligado ao artigo automaticamente: conferir"' : ''}>${a.html}</div>`;
+        const tmp = document.createElement('div'); tmp.innerHTML = a.html;
+        const hx = assinaBloco(tmp);
+        const bloco = `<div class="pk" data-pk="${esc(a.id)}" data-src="${esc(a.src || '')}" data-h="${hx}"${a.auto ? ' data-auto="1" title="Ligado ao artigo automaticamente: conferir"' : ''}>${a.html}</div>`;
         if ((c[col] || '').includes(`data-pk="${a.id}"`)) {
-          // já importada: troca pelo conteúdo novo (mantém o que você escreveu em volta)
+          // já importada: troca pelo conteúdo novo, a não ser que você tenha mexido no bloco (link, caneta, texto)
           const d = document.createElement('div'); d.innerHTML = c[col];
           const velho = d.querySelector(`.pk[data-pk="${CSS.escape(a.id)}"]`);
-          if (velho) { const t = document.createElement('div'); t.innerHTML = bloco; if (velho.outerHTML !== t.firstElementChild.outerHTML) { velho.replaceWith(t.firstElementChild); c[col] = d.innerHTML; mexeu = true; } }
+          if (velho) {
+            const mexido = velho.dataset.h ? assinaBloco(velho) !== velho.dataset.h : !!velho.querySelector('a.vinc, a[href^="#/lei/"]');
+            if (mexido) { nAn++; continue; }
+            const t = document.createElement('div'); t.innerHTML = bloco;
+            if (velho.outerHTML !== t.firstElementChild.outerHTML) { velho.replaceWith(t.firstElementChild); c[col] = d.innerHTML; mexeu = true; }
+          }
           continue;
         }
         c[col] = (c[col] || '') + bloco;
@@ -878,7 +911,7 @@ APP.importaPacote = async function (arq, prog) {
   return { nLeis, nAn, novas, nDocs: Object.keys(p.docs || {}).length, nMapas };
 };
 APP.removePacote = async function (pid) {
-  const todas = await DB.tudo('ud'); let n = 0;
+  const todas = await DB.tudo('ud'); let n = 0; APP.mantidos = 0;
   const docs = (CFG.custom || []).filter(x => x.pk === pid).map(x => x.id);
   for (const [k, ud] of Object.entries(todas)) {
     if (docs.includes(k)) continue;
@@ -886,7 +919,14 @@ APP.removePacote = async function (pid) {
     Object.values(ud.c || {}).forEach(c => Object.keys(c).forEach(col => {
       if (!c[col] || !String(c[col]).includes('data-pk')) return;
       const d = document.createElement('div'); d.innerHTML = c[col];
-      d.querySelectorAll('.pk').forEach(x => { if (String(x.dataset.pk).startsWith(pid + '-')) { x.remove(); mexeu = true; n++; } });
+      d.querySelectorAll('.pk').forEach(x => {
+        if (!String(x.dataset.pk).startsWith(pid + '-')) return;
+        const seu = x.dataset.h ? assinaBloco(x) !== x.dataset.h : !!x.querySelector('a.vinc, a[href^="#/lei/"]');
+        if (seu) { /* você escreveu ou vinculou algo neste bloco: ele fica, como anotação sua */
+          const div = document.createElement('div'); div.append(...x.childNodes); x.replaceWith(div); APP.mantidos = (APP.mantidos || 0) + 1;
+        } else { x.remove(); n++; }
+        mexeu = true;
+      });
       c[col] = d.innerHTML.trim();
       if (!c[col]) delete c[col];
     }));
@@ -916,6 +956,19 @@ APP.ligaTopo = function () {
     if (window.matchMedia('(max-width:1020px)').matches) document.body.classList.toggle('sum-aberto');
     else document.body.classList.toggle('sum-fechado');
   };
+  const rz = $('#sumRz');
+  if (rz) {
+    rz.addEventListener('pointerdown', e => {
+      if (window.matchMedia('(max-width:1020px)').matches && !document.body.classList.contains('sum-aberto')) return;
+      e.preventDefault(); rz.setPointerCapture(e.pointerId); document.body.classList.add('redim-sum');
+      const x0 = e.clientX, w0 = $('#sum').getBoundingClientRect().width;
+      const max = () => Math.max(220, Math.min(620, Math.round(window.innerWidth * 0.5)));
+      const mover = ev => { const w = Math.max(170, Math.min(max(), Math.round(w0 + ev.clientX - x0))); document.documentElement.style.setProperty('--side', w + 'px'); CFG.sumW = w; };
+      const solta = () => { rz.removeEventListener('pointermove', mover); rz.removeEventListener('pointerup', solta); rz.removeEventListener('pointercancel', solta); document.body.classList.remove('redim-sum'); salvaCfg(); };
+      rz.addEventListener('pointermove', mover); rz.addEventListener('pointerup', solta); rz.addEventListener('pointercancel', solta);
+    });
+    rz.addEventListener('dblclick', () => { delete CFG.sumW; document.documentElement.style.removeProperty('--side'); salvaCfg(); aviso('Largura do sumário de volta ao padrão.', 'ok'); });
+  }
   $('#bSumX').onclick = () => { document.body.classList.remove('sum-aberto'); if (!window.matchMedia('(max-width:1020px)').matches) document.body.classList.add('sum-fechado'); };
   $('#bAnt').onclick = () => APP.vizinho(-1);
   $('#bProx').onclick = () => APP.vizinho(1);
@@ -942,6 +995,7 @@ APP.ligaTopo = function () {
 
 /* ---------------- início ---------------- */
 APP.inicia = async function () {
+  if (CFG.sumW) document.documentElement.style.setProperty('--side', Math.max(170, Math.min(620, +CFG.sumW || 300)) + 'px');
   APP.ligaTopo();
   try { await APP.carregaCatalogo(false); }
   catch (e) { $('#main').innerHTML = `<section class="cartao" style="padding:20px"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p></section>`; return; }
