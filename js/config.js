@@ -9,9 +9,10 @@ const SITE = 'https://robsonchiavon1984-coder.github.io/leis-em-tabelas/';
 /* ======================= atualização ======================= */
 const Atualiza = {};
 /* converte o texto; se a norma inteira estiver riscada (revogada), mantém o texto e avisa */
-Atualiza.converte = function (html, id) {
-  let linhas = Parser.parse(html, { adct: id === 'cf' }); let aviso = '';
-  if (!linhas.some(l => l.t === 'a')) { const l2 = Parser.parse(html, { adct: id === 'cf', manterDel: true }); if (l2.some(l => l.t === 'a')) { linhas = l2; aviso = 'No Portal da Legislação, todo o texto desta norma aparece riscado, o que costuma indicar revogação. Conferir a vigência antes de estudar.'; } }
+Atualiza.converte = function (html, id, op) {
+  const o = Object.assign({ adct: id === 'cf' }, op || {});
+  let linhas = Parser.parse(html, o); let aviso = '';
+  if (!linhas.some(l => l.t === 'a')) { const l2 = Parser.parse(html, Object.assign({}, o, { manterDel: true })); if (l2.some(l => l.t === 'a')) { linhas = l2; aviso = 'No site oficial, todo o texto desta norma aparece riscado, o que costuma indicar revogação. Conferir a vigência antes de estudar.'; } }
   return { linhas, aviso };
 };
 const semNotas = h => Parser.textoDe(String(h || '').replace(/<span class="nt">[\s\S]*?<\/span>/g, '')).replace(/\s+/g, ' ').trim();
@@ -152,38 +153,95 @@ window.addEventListener('message', async e => {
     if (APP.lei) { const c = await DB.get('leis', APP.lei.id); if (c && c.doc) { APP.lei = Object.assign({}, c.doc, { id: APP.lei.id }); APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } }
   }
 });
-/* --- colar o texto copiado do Portal (atualiza ou inclui uma lei) --- */
+/* --- incluir uma lei nova ou atualizar uma lei pelo texto (colado ou mandado pelo favorito) --- */
+Atualiza.opcoesDisc = sel => APP.disc.map(d => `<option value="${d.k}"${d.k === sel ? ' selected' : ''}>${esc(d.nome)}</option>`).join('') + '<option value="__nova">＋ nova disciplina…</option>';
+Atualiza.discEscolhida = async function (selId) {
+  const v = $(selId).value;
+  if (v !== '__nova') return v;
+  const n = (prompt('Nome da nova disciplina:') || '').trim(); if (!n) return null;
+  const ja = APP.disc.find(d => semAcento(d.nome) === semAcento(n)); if (ja) return ja.k;
+  const k = 'u' + APP.novoId(); CFG.discNovas = CFG.discNovas || []; CFG.discNovas.push({ k, nome: n, g: 'publico' }); salvaCfg(); APP.montaLeis();
+  return k;
+};
+Atualiza.incluiLei = async function ({ nome, d, linhas, aviso: avisoLei, url, epi, ementa }) {
+  const nid = 'u' + APP.novoId(); const n = linhas.filter(l => l.t === 'a').length;
+  const doc = { id: nid, nome, epi: epi || '', ementa: ementa || '', url: url || '', col: hoje(), linhas, aviso: avisoLei || '', local: true };
+  await DB.put('leis', nid, { h: 'local', doc, local: true });
+  CFG.custom = CFG.custom || []; CFG.custom.push({ id: nid, nome, d, n, col: hoje(), h: 'local', url: url || '', epi: epi || '', ementa: ementa || '' }); marcaMudanca();
+  APP.montaLeis(); aviso(`Lei incluída com ${n} artigos.`, 'ok'); location.hash = '#/lei/' + nid;
+  return nid;
+};
+Atualiza.atualizaLei = async function (id, linhas, avisoLei) {
+  const n = linhas.filter(l => l.t === 'a').length;
+  const antigo = await APP.docDe(id).catch(() => null);
+  const doc = Object.assign({}, antigo || {}, { id, linhas, aviso: avisoLei || '', col: hoje(), local: true });
+  const res = antigo ? await Atualiza.comparaEMarca(id, antigo, doc, 'colado') : { alt: [], nov: [], rem: [] };
+  await DB.put('leis', id, { h: (APP.leis[id] || {}).h || 'local', doc, local: true });
+  if (APP.lei && APP.lei.id === id) { APP.lei = Object.assign({}, doc, { id }); APP.ud = await APP.udDe(id); APP.redesenhaMantendo(); }
+  aviso(`Texto atualizado: ${n} artigos (${res.alt.length} alterados, ${res.nov.length} novos, ${res.rem.length} removidos).`, 'ok', 7000);
+};
 Atualiza.dialogoColar = function (id) {
   const nova = !id;
-  const discs = APP.disc.map(d => `<option value="${d.k}">${esc(d.nome)}</option>`).join('');
   Dlg.abre(nova ? 'Incluir uma lei' : 'Atualizar com o texto colado', `
-    <p>Abra a lei no <a href="${esc(nova ? PORTAL + '/' : (APP.leis[id].url || PORTAL))}" target="_blank" rel="noopener">Portal da Legislação</a> (ou outro site oficial), selecione todo o texto (Ctrl+A) e copie (Ctrl+C). Depois clique na caixa abaixo e cole (Ctrl+V).</p>
-    ${nova ? `<label class="lin">Nome <input type="text" id="cNome" placeholder="ex.: Lei 13.140/2015 — Mediação" style="flex:1"></label><label class="lin">Disciplina <select id="cDisc">${discs}</select></label>` : ''}
+    <p>Abra a lei no <a href="${esc(nova ? PORTAL + '/' : (APP.leis[id].url || PORTAL))}" target="_blank" rel="noopener">Portal da Legislação</a> ou em outro site oficial (CNJ, assembleia legislativa, tribunal), selecione todo o texto (Ctrl+A) e copie (Ctrl+C). Depois clique na caixa abaixo e cole (Ctrl+V).</p>
+    ${nova ? `<p class="mini">Atalho: com o favorito <a class="marcador" href="${esc(Atualiza.codigoIncluir())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos.','aviso')">Incluir no Leis em Tabelas</a> na barra de favoritos, basta abrir a lei no site oficial e clicar nele.</p>
+    <label class="lin">Nome <input type="text" id="cNome" placeholder="ex.: Lei 13.140/2015 — Mediação" style="flex:1"></label><label class="lin">Disciplina <select id="cDisc">${Atualiza.opcoesDisc()}</select></label>` : ''}
     <div class="colar" id="cArea" contenteditable="true" data-vazio="Cole aqui"></div>
     <p class="st" id="cSt"></p>`,
     [{ t: 'Cancelar' }, { t: nova ? 'Incluir' : 'Atualizar', pri: true, fn: async () => {
-      const area = $('#cArea'); const html = area.innerHTML;
-      if (!area.textContent.trim()) { $('#cSt').textContent = 'Cole o texto primeiro.'; $('#cSt').className = 'st erro'; return false; }
-      const { linhas, aviso: avisoLei } = Atualiza.converte(html, id);
-      const n = linhas.filter(l => l.t === 'a').length;
-      if (!n) { $('#cSt').textContent = 'Não reconheci nenhum artigo no texto colado.'; $('#cSt').className = 'st erro'; return false; }
-      if (nova) {
-        const nome = ($('#cNome').value || '').trim(); if (!nome) { $('#cSt').textContent = 'Dê um nome à lei.'; $('#cSt').className = 'st erro'; return false; }
-        const nid = 'u' + APP.novoId();
-        const doc = { id: nid, nome, epi: '', ementa: '', url: '', col: hoje(), linhas, aviso: avisoLei, local: true };
-        await DB.put('leis', nid, { h: 'local', doc, local: true });
-        CFG.custom = CFG.custom || []; CFG.custom.push({ id: nid, nome, d: $('#cDisc').value, n, col: hoje(), h: 'local' }); marcaMudanca();
-        APP.montaLeis(); aviso(`Lei incluída com ${n} artigos.`, 'ok'); location.hash = '#/lei/' + nid; return;
-      }
-      const antigo = await APP.docDe(id).catch(() => null);
-      const doc = Object.assign({}, antigo || {}, { id, linhas, aviso: avisoLei, col: hoje(), local: true });
-      const res = antigo ? await Atualiza.comparaEMarca(id, antigo, doc, 'colado') : { alt: [], nov: [], rem: [] };
-      await DB.put('leis', id, { h: APP.leis[id].h, doc, local: true });
-      APP.lei = Object.assign({}, doc, { id }); APP.ud = await APP.udDe(id); APP.redesenhaMantendo();
-      aviso(`Texto atualizado: ${n} artigos (${res.alt.length} alterados, ${res.nov.length} novos, ${res.rem.length} removidos).`, 'ok', 7000);
+      const area = $('#cArea'); const html = area.innerHTML; const st = $('#cSt');
+      if (!area.textContent.trim()) { st.textContent = 'Cole o texto primeiro.'; st.className = 'st erro'; return false; }
+      const nome = nova ? ($('#cNome').value || '').trim() : '';
+      if (nova && !nome) { st.textContent = 'Dê um nome à lei.'; st.className = 'st erro'; return false; }
+      const { linhas, aviso: avisoLei } = Atualiza.converte(html, id, { centroEstilo: true, adct: id === 'cf' || /constitui/i.test(nome || (APP.leis[id] || {}).nome || '') });
+      if (!linhas.some(l => l.t === 'a')) { st.textContent = 'Não reconheci nenhum artigo no texto colado.'; st.className = 'st erro'; return false; }
+      if (nova) { const d = await Atualiza.discEscolhida('#cDisc'); if (!d) return false; await Atualiza.incluiLei({ nome, d, linhas, aviso: avisoLei }); return; }
+      await Atualiza.atualizaLei(id, linhas, avisoLei);
     } }]);
   setTimeout(() => $('#cArea') && $('#cArea').focus(), 60);
 };
+/* favorito "Incluir no Leis em Tabelas": manda o texto da página aberta para o aplicativo */
+Atualiza.codigoIncluir = function () {
+  const f = function () {
+    var APPURL = '__APP__', ORIG = '__ORIG__';
+    var maior = function (sel) { var l = document.querySelectorAll(sel), m = null; for (var i = 0; i < l.length; i++) if (!m || l[i].innerHTML.length > m.innerHTML.length) m = l[i]; return m; };
+    var tx = document.querySelector('div.texto') || document.querySelector('main#conteudo') || maior('.dsc_conteudo') || document.querySelector('div.item-page') || document.querySelector('div.leg-compilada-corpo') || document.querySelector('main') || document.body;
+    var limpa = function (t) { return (t || '').replace(/\s+/g, ' ').trim(); };
+    var msg = { lt: 'incluir', url: location.href, titulo: limpa((document.querySelector('h1.epigrafe') || {}).textContent) || limpa(document.title), ementa: limpa((document.querySelector('div.ementa') || {}).textContent).replace(/^Ementa\s*/, ''), html: tx.innerHTML };
+    var alvo = window.open(APPURL + '#/incluir', 'leis-em-tabelas');
+    var st = document.createElement('div'); st.style.cssText = 'position:fixed;z-index:2147483647;top:12px;right:12px;max-width:360px;background:#1f3a5f;color:#fff;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)'; st.textContent = 'Leis em Tabelas: enviando o texto desta página…'; document.body.appendChild(st);
+    var ok = false;
+    window.addEventListener('message', function (e) { if (e.origin === ORIG && e.data && e.data.lt === 'recebido') { ok = true; st.textContent = 'Leis em Tabelas: texto enviado. Confira e confirme na aba do aplicativo.'; setTimeout(function () { st.remove(); }, 6000); } });
+    var n = 0, iv = setInterval(function () { if (ok || ++n > 40) { clearInterval(iv); if (!ok) st.textContent = 'Leis em Tabelas: o aplicativo não respondeu. Abra o Leis em Tabelas e tente de novo.'; return; } try { alvo.postMessage(msg, ORIG); } catch (x) { } }, 700);
+  };
+  const orig = location.origin === 'null' ? 'https://robsonchiavon1984-coder.github.io' : location.origin;
+  return 'javascript:(' + f.toString().replace('__APP__', location.origin + location.pathname).replace('__ORIG__', orig) + ')()';
+};
+window.addEventListener('message', e => {
+  const m = e.data;
+  if (!m || m.lt !== 'incluir' || typeof m.html !== 'string' || !/^https:\/\//.test(e.origin)) return;
+  try { e.source.postMessage({ lt: 'recebido' }, e.origin); } catch (x) { }
+  if ($('#dlg.on') && /recebid/.test($('#dlgTit').textContent)) return;
+  const host = (() => { try { return new URL(m.url).host; } catch (x) { return e.origin; } })();
+  const ehPortal = e.origin === PORTAL;
+  const { linhas, aviso: avisoLei } = Atualiza.converte(m.html, null, { centroEstilo: !ehPortal, adct: /constitui/i.test(m.titulo || '') });
+  const n = linhas.filter(l => l.t === 'a').length;
+  const caminho = (String(m.url).match(/\/ccivil_03\/[^?#]+/i) || [''])[0].toLowerCase();
+  const existe = Object.values(APP.leis).find(l => l.url && (l.url === m.url || (caminho && Atualiza.pathDe(l.id) === caminho)));
+  const nomeSug = String(m.titulo || '').replace(/\s*[—-]\s*Presidência da República\s*$/i, '').slice(0, 120);
+  Dlg.abre(existe ? 'Atualizar lei com o texto recebido' : 'Incluir lei recebida', `
+    <p>Texto recebido de <b>${esc(host)}</b>: ${n ? n + ' artigos reconhecidos' : 'nenhum artigo reconhecido'}.</p>
+    ${existe ? `<p>Esta lei já está no aplicativo: <b>${esc(existe.nome)}</b>. Confirme para trocar o texto pelo recebido (as anotações continuam; artigos alterados ficam marcados).</p>`
+      : `<label class="lin">Nome <input type="text" id="oNome" value="${esc(nomeSug)}" style="flex:1"></label><label class="lin">Disciplina <select id="oDisc">${Atualiza.opcoesDisc()}</select></label>`}
+    ${m.ementa ? `<p class="mini">${esc(m.ementa)}</p>` : ''}<p class="st" id="oSt"></p>`,
+    [{ t: 'Cancelar' }, { t: existe ? 'Atualizar' : 'Incluir', pri: true, fn: async () => {
+      if (!n) { $('#oSt').textContent = 'Não há artigos para incluir. Tente copiar e colar o texto em “Incluir lei”.'; $('#oSt').className = 'st erro'; return false; }
+      if (existe) { await Atualiza.atualizaLei(existe.id, linhas, avisoLei); location.hash = '#/lei/' + existe.id; return; }
+      const nome = ($('#oNome').value || '').trim(); if (!nome) { $('#oSt').textContent = 'Dê um nome à lei.'; $('#oSt').className = 'st erro'; return false; }
+      const d = await Atualiza.discEscolhida('#oDisc'); if (!d) return false;
+      await Atualiza.incluiLei({ nome, d, linhas, aviso: avisoLei, url: m.url, epi: m.titulo, ementa: m.ementa });
+    } }]);
+});
 window.Atualiza = Atualiza;
 
 /* ======================= configurações ======================= */
@@ -209,7 +267,7 @@ Config.abre = function (secao) {
   <section id="cfg-atu"><h4>Atualização do texto das leis</h4>
    <p class="mini">Texto oficial publicado no site: ${dataBR(APP.cat.versao)}. O site confere sozinho quando abre; você também pode buscar na hora no Portal da Legislação.</p>
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt" id="cfVerif">⟳ Verificar atualizações do site</button><button class="bt" id="cfPortal">⟳ Atualizar todas pelo Portal</button><button class="bt" id="cfColar">＋ Incluir lei (colando o texto)</button></div>
-   <p class="mini" style="margin-top:8px">Favorito para a atualização pelo Portal (arraste para a barra de favoritos): <a class="marcador" href="${esc(Atualiza.codigoMarcador())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos.','aviso')">Atualizar Leis em Tabelas</a></p>
+   <p class="mini" style="margin-top:8px">Favoritos (arraste para a barra de favoritos): <a class="marcador" href="${esc(Atualiza.codigoMarcador())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos.','aviso')">Atualizar Leis em Tabelas</a> — usado no Portal para atualizar todas as leis; <a class="marcador" href="${esc(Atualiza.codigoIncluir())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos.','aviso')">Incluir no Leis em Tabelas</a> — usado em qualquer página oficial de lei para incluí-la aqui (ou atualizá-la, se já estiver).</p>
   </section>
   <section id="cfg-pac"><h4>Pacotes de anotações</h4>
    <p class="mini">Anotações prontas (por exemplo, as do JusLegis e do Santo Graal) entram nas colunas Anotações e Jurisprudência de cada artigo. O arquivo do pacote fica no seu Google Drive; ele não vai para o site.</p>

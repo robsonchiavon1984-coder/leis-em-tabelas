@@ -160,7 +160,7 @@
     opt = opt || {};
     const adctAuto = opt.adct !== false;
     const doc = new DOMParser().parseFromString('<!DOCTYPE html><html><body>' + preHtml(html) + '</body></html>', 'text/html');
-    if (opt.manterDel) doc.querySelectorAll('del,s,strike').forEach(x => x.replaceWith(...x.childNodes));
+    if (opt.manterDel) { doc.querySelectorAll('del,s,strike').forEach(x => x.replaceWith(...x.childNodes)); doc.querySelectorAll('[style]').forEach(x => { if (/line-through/i.test(x.getAttribute('style'))) x.replaceWith(...x.childNodes); }); }
     // dispositivo revogado: o texto antigo vem riscado; fica só o rótulo e a nota
     doc.querySelectorAll('p').forEach(p => {
       const dels = p.querySelectorAll('del,s,strike');
@@ -214,7 +214,7 @@
       }
       const ehTag = /^h[1-6]$/.test(kind);
       const cls = bl.getAttribute('class') || '';
-      const ehCentro = kind === 'p' && (/\bcentralizado\b/.test(cls) || /center/i.test(bl.getAttribute('align') || '')) && txt.length < 220 && !RE_ART.test(txt);
+      const ehCentro = kind === 'p' && (/\bcentralizado\b/.test(cls) || /center/i.test(bl.getAttribute('align') || '') || (opt.centroEstilo && /text-align\s*:\s*center/i.test(bl.getAttribute('style') || ''))) && txt.length < 220 && !RE_ART.test(txt);
       const up = txt.toUpperCase();
       if (adctAuto && up.includes('ATO DAS DISPOSI') && up.includes('TRANSIT') && txt.length < 120) { adct = true; modo = 'corpo'; novoHead('ATO DAS DISPOSIÇÕES CONSTITUCIONAIS TRANSITÓRIAS', 1); continue; }
       if (/^PRE[ÂA]MBULO$/.test(up.replace(/[ .:]+$/, ''))) { cur = { t: 'p', id: 'preambulo', r: 'Preâmbulo', h: '' }; linhas.push(cur); continue; }
@@ -229,6 +229,10 @@
         if (RE_HEAD.test(txt) || ehTag) { novoHead(txt, RE_HEAD.test(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
         else { novoHead(txt, 4); pend = null; }
         continue;
+      }
+      // (fontes fora do Portal) nome do capítulo em parágrafo comum, logo depois do rótulo
+      if (opt.centroEstilo && pend && kind === 'p' && linhas.length && linhas[linhas.length - 1].t === 'h' && txt.length < 160 && !RE_ART.test(txt) && !RE_HEAD.test(txt) && (txt === txt.toUpperCase() || ehRubrica(bl, txt))) {
+        linhas[linhas.length - 1].x += ' — ' + ws(txt.replace(RE_NOTA, '')); pend = null; continue;
       }
       pend = null;
       // vários artigos revogados de uma vez ("Arts. 65 e 66 (Revogados...)")

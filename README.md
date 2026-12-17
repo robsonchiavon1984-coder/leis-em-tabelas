@@ -1,12 +1,13 @@
 # Leis em Tabelas
 
-Código anotado em tabelas: as leis cobradas nos concursos da magistratura estadual e federal (editais do TJSC, TJRS e TRF5), uma linha por artigo, com colunas para anotar.
+Código anotado em tabelas: as leis de estudo para concursos, uma linha por artigo, com colunas para anotar. Leis que faltarem podem ser incluídas pelo próprio aplicativo.
 
 Endereço: https://robsonchiavon1984-coder.github.io/leis-em-tabelas/
 
 ## O que tem
 
-- 336 normas (códigos, leis, decretos, emendas e tratados) com o texto do Portal da Legislação da Presidência da República, recolhido em 17/12/2026.
+- 372 normas (códigos, leis, decretos, emendas, tratados, resoluções e leis estaduais) com o texto oficial do Portal da Legislação da Presidência da República, do CNJ, da ALESC, da ANATEL, da ANEEL e do TSE, recolhido em 17/12/2026.
+- Leis que faltarem podem ser incluídas no próprio aplicativo: colando o texto da página oficial ou pelo favorito "Incluir no Leis em Tabelas".
 - Colunas padrão: Art. | Texto da lei | Anotações | Jurisprudência. As colunas podem ser renomeadas, incluídas, movidas e redimensionadas, para todas as leis ou só para uma.
 - Sumário à esquerda, como nas páginas novas do Portal da Legislação: lista de artigos (ou estrutura por títulos e capítulos), artigo atual destacado, "ir para o artigo", progresso de estudo.
 - Edição das células como no Word (negrito, cores, listas, links para outros artigos) e tabelas dentro das células como no Excel (inserir e excluir linhas e colunas, mesclar e dividir).
@@ -26,7 +27,7 @@ Anotações, canetas, mapas e configurações ficam só no navegador (IndexedDB)
 
 ## Pacotes de anotações
 
-O aplicativo importa pacotes locais (.json ou .json.gz) com anotações por artigo. Material de cursos licenciado para uso pessoal (como JusLegis e Santo Graal, da JusConc) fica apenas no arquivo do próprio usuário e nunca é publicado neste repositório.
+O aplicativo importa pacotes locais (.json ou .json.gz) com anotações por artigo. Material de cursos licenciado para uso pessoal fica apenas no arquivo do próprio usuário e nunca é publicado neste repositório.
 
 ## Ferramentas
 

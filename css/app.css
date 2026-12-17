@@ -193,7 +193,7 @@ body.sem-notas .c.txt .nt{display:none}
 .c.ed ul,.c.ed ol{margin:.2em 0 .4em;padding-left:1.4em}
 .c.ed .pk{border-left:3px solid #c9a227;padding:2px 0 2px 8px;margin:0 0 .6em}
 .c.ed .pk[data-src="Santo Graal"]{border-left-color:#2e6f73}
-.c.ed .pk-h{font-family:var(--sans);font-size:11px;font-weight:700;color:#8a6d0f;text-transform:uppercase;letter-spacing:.3px;margin-bottom:2px}
+.c.ed .pk-h{display:none;font-family:var(--sans);font-size:11px;font-weight:700;color:#8a6d0f;text-transform:uppercase;letter-spacing:.3px;margin-bottom:2px}
 .c.ed .pk[data-src="Santo Graal"] .pk-h{color:#2e6f73}
 .c.ed .pk-h small{font-weight:400;text-transform:none;color:var(--suave)}
 .c.txt[contenteditable=true]{box-shadow:inset 0 0 0 2px #b5651d;background:#fffaf2}
@@ -340,3 +340,4 @@ mark.hl.u1{background:none;text-decoration:underline 2px #c0392b;text-underline-
 @media (hover:hover){.c.art .ops{opacity:.55;transition:opacity .15s}.ln:hover .c.art .ops,.c.art .ops:focus-within{opacity:1}}
 
 @media (max-width:760px){.ln.cab .c[data-ci="0"] .cm{display:none}.ln.cab .c[data-ci="0"] .cn{overflow:visible}}
+.c.ed .pk[data-auto]::before{content:"⚑ ligado automaticamente — conferir";display:block;font-family:var(--sans);font-size:10.5px;color:#9b5d00}

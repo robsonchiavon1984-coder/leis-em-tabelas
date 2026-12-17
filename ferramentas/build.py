@@ -177,6 +177,10 @@ def main():
             for d2 in discs:
                 add(idn, None, d2, '', p)
 
+    # normas de outros sites (CNJ, ALESC, ANATEL, ANEEL, TSE) e do Portal recolhidas à parte
+    import complementar
+    complementar.adiciona(itens, usos)
+
     # grava
     cat = []
     for idn, it in itens.items():

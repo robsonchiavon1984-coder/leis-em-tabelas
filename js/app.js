@@ -125,13 +125,13 @@ APP.inicio = function () {
   document.documentElement.style.setProperty('--dcs', '#1f3a5f');
   APP.lei = null; APP.ud = null; APP.linhas = [];
   $('#tTit').textContent = 'Leis em Tabelas';
-  $('#tSub').textContent = 'código anotado em tabelas · magistratura estadual e federal';
+  $('#tSub').textContent = 'código anotado em tabelas';
   document.title = 'Leis em Tabelas — código anotado';
   const normas = Object.values(APP.leis).filter(l => !l.pk);
   const tot = normas.length;
   const nArt = normas.reduce((a, l) => a + (l.n || 0), 0);
   let h = `<section class="ini-cab"><h1>Leis em Tabelas</h1>
-   <p>${tot} normas dos editais da magistratura (TJSC, TJRS e TRF5), ${nArt.toLocaleString('pt-BR')} artigos, cada um numa linha para anotar. Texto oficial atualizado em ${dataBR(APP.cat.versao)}.</p>
+   <p>${tot} normas, ${nArt.toLocaleString('pt-BR')} artigos, cada um numa linha para anotar. Texto oficial atualizado em ${dataBR(APP.cat.versao)}. Falta alguma? Use “Incluir lei”.</p>
    <div class="ini-busca"><input type="search" id="qIni" placeholder="Procurar lei por nome, número ou sigla (ex.: CDC, 8.078, improbidade)" autocomplete="off">
    <button class="bt" id="bBuscaTodas" title="Procura o termo no texto e nas anotações de todas as leis">Buscar no texto de todas as leis</button></div></section>`;
   const ult = CFG.ultima && APP.leis[CFG.ultima.lei];
@@ -145,12 +145,12 @@ APP.inicio = function () {
     h += `<section class="grupo"><h2>${nome}</h2><div class="discs">`;
     ds.forEach(d => {
       const ls = APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1));
+      if (!ls.length && !d.nova) return; // disciplina do catálogo ainda sem normas
       h += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} norma${ls.length === 1 ? '' : 's'}</small></header><ul>`;
       ls.forEach((l, i) => {
         const r = APP.resumo[l.id] || {};
         const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
-        const eds = (l.e || '').split('').map(e => `<i>${{ R: 'TJRS', S: 'TJSC', F: 'TRF5' }[e] || e}</i>`).join('');
-        h += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span><span class="ed">${eds}</span>
+        h += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span>
           <span class="tb">${l.n || 0} art.${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
       });
       h += `</ul>${ls.length > 12 ? `<button class="mais" data-d="${d.k}">mostrar todas (${ls.length})</button>` : ''}</article>`;
@@ -315,11 +315,10 @@ APP.desenhaLei = function () {
   const cols = APP.cols();
   const arts = lei.linhas.filter(l => l.t === 'a');
   const alterados = Object.keys(ud.alt).filter(k => arts.some(a => a.id === k));
-  const eds = (meta.e || '').split('').map(e => `<i>${{ R: 'TJRS', S: 'TJSC', F: 'TRF5' }[e] || e}</i>`).join('');
   let h = `<section class="cartao lei-cab" style="--dc:${cor}"><h1>${esc(meta.nome)}</h1>
     ${lei.epi ? `<p class="epi">${esc(lei.epi)}</p>` : ''}${lei.ementa ? `<p class="ementa">${esc(lei.ementa)}</p>` : ''}
     <div class="meta"><span>${arts.length} ${lei.rotulo || 'artigos'}${arts.filter(a => a.rv).length ? ` (${arts.filter(a => a.rv).length} revogados ou vetados)` : ''}</span>
-    <span>· ${lei.pk ? 'material importado em pacote, versão de ' + dataBR(lei.col || meta.col) : 'texto oficial de ' + dataBR(lei.col || meta.col) + (lei.local ? ' (atualizado neste aparelho)' : '')}</span>${eds ? `<span class="ed">· ${eds}</span>` : ''}
+    <span>· ${lei.pk ? 'material importado em pacote, versão de ' + dataBR(lei.col || meta.col) : 'texto oficial de ' + dataBR(lei.col || meta.col) + (lei.local ? ' (atualizado neste aparelho)' : '')}</span>
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
     <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
     <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}
@@ -781,7 +780,7 @@ APP.importaPacote = async function (arq, prog) {
   let nLeis = 0, nAn = 0, novas = 0;
   // disciplinas e tabelas próprias do pacote (material sem artigo de lei)
   CFG.discNovas = CFG.discNovas || [];
-  (p.disciplinas || []).forEach(d => { if (!CFG.discNovas.some(x => x.k === d.k)) CFG.discNovas.push({ k: d.k, nome: d.nome, g: d.g, pk: p.id }); });
+  (p.disciplinas || []).forEach(d => { const x = CFG.discNovas.find(y => y.k === d.k); if (!x) CFG.discNovas.push({ k: d.k, nome: d.nome, g: d.g, pk: p.id }); else if (x.pk === p.id) x.nome = d.nome; });
   CFG.custom = CFG.custom || [];
   for (const [id, d] of Object.entries(p.docs || {})) {
     const doc = { id, nome: d.nome, epi: '', ementa: d.ementa || '', url: '', col: p.versao || hoje(), linhas: d.linhas, rotulo: d.rotulo || '', local: true, pk: p.id };
@@ -800,10 +799,21 @@ APP.importaPacote = async function (arq, prog) {
     for (const [art, lista] of Object.entries(p.leis[id])) {
       for (const a of lista) {
         nAn++;
+        if (!a.html) { // só relevância (estrelas), sem texto
+          if (a.imp && art !== '_geral') { const est = Math.min(3, Math.ceil(a.imp * 3 / 5)); if ((!ud.st[art] || (ud.stPk && ud.stPk[art] === p.id)) && est > (ud.st[art] || 0)) { ud.st[art] = est; ud.stPk = ud.stPk || {}; ud.stPk[art] = p.id; mexeu = true; } }
+          continue;
+        }
         const c = ud.c[art] = ud.c[art] || {};
         const col = a.col || 'an';
-        if ((c[col] || '').includes(`data-pk="${a.id}"`)) continue;
-        c[col] = (c[col] || '') + `<div class="pk" data-pk="${esc(a.id)}" data-src="${esc(a.src)}"><div class="pk-h">${esc(a.src)}${a.tipo ? `<small> · ${esc(a.tipo)}</small>` : ''}${a.auto ? '<small> · vínculo automático, conferir</small>' : ''}</div>${a.html}</div>`;
+        const bloco = `<div class="pk" data-pk="${esc(a.id)}" data-src="${esc(a.src || '')}"${a.auto ? ' data-auto="1" title="Ligado ao artigo automaticamente: conferir"' : ''}>${a.html}</div>`;
+        if ((c[col] || '').includes(`data-pk="${a.id}"`)) {
+          // já importada: troca pelo conteúdo novo (mantém o que você escreveu em volta)
+          const d = document.createElement('div'); d.innerHTML = c[col];
+          const velho = d.querySelector(`.pk[data-pk="${CSS.escape(a.id)}"]`);
+          if (velho) { const t = document.createElement('div'); t.innerHTML = bloco; if (velho.outerHTML !== t.firstElementChild.outerHTML) { velho.replaceWith(t.firstElementChild); c[col] = d.innerHTML; mexeu = true; } }
+          continue;
+        }
+        c[col] = (c[col] || '') + bloco;
         if (a.imp && art !== '_geral') {
           const est = Math.min(3, Math.ceil(a.imp * 3 / 5));
           if (!ud.st[art] || (ud.stPk && ud.stPk[art] === p.id)) { if (est > (ud.st[art] || 0)) { ud.st[art] = est; ud.stPk = ud.stPk || {}; ud.stPk[art] = p.id; } }

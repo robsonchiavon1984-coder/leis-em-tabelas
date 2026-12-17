@@ -288,12 +288,14 @@ def eh_rubrica(bl, txt):
     return len(norm_ws(bs)) >= len(txt) - 2
 
 
-def parse(html, adct_auto=True, cnj=False, manter_del=False):
+def parse(html, adct_auto=True, cnj=False, manter_del=False, centro_estilo=False):
     html = pre_html(html)
     soup = BeautifulSoup(html, 'lxml')
     if manter_del:
         # norma inteira riscada no Portal: mantém o texto para estudo
         for t in soup.find_all(['del', 's', 'strike']):
+            t.unwrap()
+        for t in soup.find_all(style=re.compile(r'line-through', re.I)):
             t.unwrap()
     # dispositivo revogado: o texto antigo vem riscado; fica só o rótulo e a nota de revogação
     for p in soup.find_all('p'):
@@ -407,7 +409,7 @@ def parse(html, adct_auto=True, cnj=False, manter_del=False):
             continue
         # cabeçalhos
         eh_head_tag = kind in ('h1', 'h2', 'h3', 'h4', 'h5', 'h6')
-        eh_central = kind == 'p' and ('centralizado' in cls or 'center' in str(bl.get('align', '')).lower()) and len(txt) < 220 and not RE_ART.match(txt)
+        eh_central = kind == 'p' and ('centralizado' in cls or 'center' in str(bl.get('align', '')).lower() or (centro_estilo and re.search(r'text-align\s*:\s*center', str(bl.get('style', '')), re.I))) and len(txt) < 220 and not RE_ART.match(txt)
         up = txt.upper()
         if adct_auto and 'ATO DAS DISPOSI' in up and 'TRANSIT' in up and len(txt) < 120:
             adct = True
@@ -442,6 +444,11 @@ def parse(html, adct_auto=True, cnj=False, manter_del=False):
                 # linha centralizada qualquer (ex.: nome de capítulo sem rótulo)
                 novo_head(txt, 4)
                 pend_head = None
+            continue
+        # (fontes fora do Portal) nome do capítulo em parágrafo comum, logo depois do rótulo
+        if centro_estilo and pend_head and kind == 'p' and linhas and linhas[-1]['t'] == 'h' and len(txt) < 160 and not RE_ART.match(txt) and not RE_HEAD.match(txt) and (txt == txt.upper() or eh_rubrica(bl, txt)):
+            linhas[-1]['x'] = linhas[-1]['x'] + ' — ' + norm_ws(RE_NOTA.sub('', txt))
+            pend_head = None
             continue
         pend_head = None
         # vários artigos revogados de uma vez ("Arts. 65 e 66 (Revogados...)")
