@@ -23,7 +23,9 @@ RE_ARTS_GRUPO = re.compile(r'^\s*Arts\.?\s*(\d[\d.]*)[ºo°]?(-[A-Z])?\.?\s*(?:,
 RE_TRACO = re.compile(r'^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|\d+)(?:-[A-Z])?)\s+(?![—–\-])(?=\S)', re.I)
 RE_ART = re.compile(r'^\s*(?:Art|ART)(?:igo|IGO|\s*\.)?\s*(\d[\d.]*\d|\d)\s*([º°ªo](?![a-zà-ú]))?\.?((?:-[A-Z]{1,2}(?![a-zà-ú\w]))*)\s*[.\-–—]?\s*')
 ORD = {'primeiro': 1, 'segundo': 2, 'terceiro': 3, 'quarto': 4, 'quinto': 5, 'sexto': 6, 'sétimo': 7, 'setimo': 7, 'oitavo': 8,
-       'nono': 9, 'décimo': 10, 'decimo': 10, 'único': 1, 'unico': 1}
+       'nono': 9, 'décimo': 10, 'decimo': 10, 'único': 1, 'unico': 1,
+       'dez': 10, 'onze': 11, 'doze': 12, 'treze': 13, 'catorze': 14, 'quatorze': 14, 'quinze': 15, 'dezesseis': 16, 'dezessete': 17,
+       'dezoito': 18, 'dezenove': 19, 'vinte': 20}
 RE_ARTIGO_SO = re.compile(r'^\s*(?:Artigo|ARTIGO)\s+(\d+|[IVXLC]+|[A-Za-zÀ-ú]+(?:\s+[A-Za-zÀ-ú]+)?)\s*[º°o]?\s*[.:\-–]?\s*$')
 ROM = {'I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100}
 

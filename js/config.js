@@ -94,6 +94,14 @@ Atualiza.codigoMarcador = function () {
   const appUrl = location.origin + location.pathname;
   return 'javascript:(' + f.toString().replace('__SITE__', appUrl).replace('__ORIG__', orig) + ')()';
 };
+/* anexos que o Portal só publica em PDF (linhas com fx): a atualização pelo Portal ou por texto colado os mantém */
+Atualiza.comFixas = (linhas, antigo) => {
+  const fx = antigo && Array.isArray(antigo.linhas) ? antigo.linhas.filter(l => l.fx) : [];
+  if (!fx.length) return linhas;
+  const ids = new Set(linhas.filter(l => l.t !== 'h').map(l => l.id));
+  return linhas.filter(l => !l.fx).concat(fx.filter(l => l.t === 'h' || !ids.has(l.id)));
+};
+Atualiza.avisoFixo = (avisoLei, antigo) => avisoLei || (antigo && Array.isArray(antigo.linhas) && antigo.linhas.some(l => l.fx) ? (antigo.aviso || '') : '');
 Atualiza.pathDe = id => { const u = (APP.leis[id] || {}).url || ''; const m = u.match(/\/ccivil_03\/[^?#]+/i); return m ? m[0].toLowerCase() : null; };
 let receb = null;
 Atualiza.portal = function (ids) {
@@ -136,7 +144,7 @@ window.addEventListener('message', async e => {
       const { linhas, aviso: avisoLei } = Atualiza.converte(m.html, id);
       if (!linhas.some(l => l.t === 'a')) { receb.erros.push([id, 'nenhum artigo reconhecido']); return; }
       const antigo = await APP.docDe(id).catch(() => null);
-      const doc = Object.assign({}, antigo || {}, { id, nome: APP.leis[id].nome, epi: m.epi || (antigo && antigo.epi) || '', ementa: m.ementa || (antigo && antigo.ementa) || '', url: PORTAL + par[1], col: hoje(), linhas, aviso: avisoLei, local: true });
+      const doc = Object.assign({}, antigo || {}, { id, nome: APP.leis[id].nome, epi: m.epi || (antigo && antigo.epi) || '', ementa: m.ementa || (antigo && antigo.ementa) || '', url: PORTAL + par[1], col: hoje(), linhas: Atualiza.comFixas(linhas, antigo), aviso: Atualiza.avisoFixo(avisoLei, antigo), local: true });
       let res = { alt: [], rem: [], nov: [] };
       if (antigo) res = await Atualiza.comparaEMarca(id, antigo, doc, 'portal');
       await DB.put('leis', id, { h: APP.leis[id].h, doc, local: true });
@@ -174,7 +182,7 @@ Atualiza.incluiLei = async function ({ nome, d, linhas, aviso: avisoLei, url, ep
 Atualiza.atualizaLei = async function (id, linhas, avisoLei) {
   const n = linhas.filter(l => l.t === 'a').length;
   const antigo = await APP.docDe(id).catch(() => null);
-  const doc = Object.assign({}, antigo || {}, { id, linhas, aviso: avisoLei || '', col: hoje(), local: true });
+  const doc = Object.assign({}, antigo || {}, { id, linhas: Atualiza.comFixas(linhas, antigo), aviso: Atualiza.avisoFixo(avisoLei, antigo), col: hoje(), local: true });
   const res = antigo ? await Atualiza.comparaEMarca(id, antigo, doc, 'colado') : { alt: [], nov: [], rem: [] };
   await DB.put('leis', id, { h: (APP.leis[id] || {}).h || 'local', doc, local: true });
   if (APP.lei && APP.lei.id === id) { APP.lei = Object.assign({}, doc, { id }); APP.ud = await APP.udDe(id); APP.redesenhaMantendo(); }

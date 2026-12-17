@@ -132,7 +132,27 @@ def unicos(linhas):
     return linhas
 
 
+ANEXOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'anexos')
+AVISO_ANEXO = {'d57663': 'O Anexo I (Lei Uniforme), o Anexo II (reservas) e a Convenção sobre conflitos de leis não estão em texto no Portal da Legislação, só no PDF digitalizado do DOU de 31/1/1966; foram incluídos a partir de transcrição desse texto. Em caso de dúvida sobre a redação, confira o PDF oficial.'}
+
+
+def anexos_fixos(itens):
+    """Acrescenta anexos que o Portal só publica em PDF (linhas marcadas com fx: a atualização pelo Portal as mantém)."""
+    for idn, aviso in AVISO_ANEXO.items():
+        arq = os.path.join(ANEXOS, idn + '.json')
+        if idn not in itens or not os.path.exists(arq):
+            print('anexos: faltando', idn)
+            continue
+        extra = json.load(open(arq))['linhas']
+        lin = [l for l in itens[idn]['_linhas'] if not l.get('fx')]
+        ids = {l['id'] for l in lin if l['t'] != 'h'}
+        assert not ids & {l['id'] for l in extra if l['t'] != 'h'}, 'anexo com id repetido'
+        itens[idn]['_linhas'] = lin + extra
+        itens[idn]['aviso'] = aviso
+
+
 def adiciona(itens, usos, ed_ordem='RSF'):
+    anexos_fixos(itens)
     if not os.path.exists(ARQ):
         print('complementar: arquivo não encontrado')
         return

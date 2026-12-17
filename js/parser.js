@@ -19,7 +19,7 @@
   const RE_REVOGADO = /^[\s.;:,–-]*\(?\s*(Revogad[oa]s?|VETAD[OA]S?|Vetad[oa]s?|Suprimid[oa])\b/i;
   const FIM = ['data-assinatura', 'assinatura', 'referenda', 'dou', 'chefe'];
   const ALLOWED = new Set(['P', 'B', 'I', 'U', 'SUP', 'SUB', 'BR', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'SPAN', 'UL', 'OL', 'LI']);
-  const ORD = { primeiro: 1, segundo: 2, terceiro: 3, quarto: 4, quinto: 5, sexto: 6, 'sétimo': 7, setimo: 7, oitavo: 8, nono: 9, 'décimo': 10, decimo: 10, 'único': 1, unico: 1 };
+  const ORD = { primeiro: 1, segundo: 2, terceiro: 3, quarto: 4, quinto: 5, sexto: 6, 'sétimo': 7, setimo: 7, oitavo: 8, nono: 9, 'décimo': 10, decimo: 10, 'único': 1, unico: 1, dez: 10, onze: 11, doze: 12, treze: 13, catorze: 14, quatorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20 };
   const BASE10 = { 'décimo': 10, decimo: 10, 'vigésimo': 20, vigesimo: 20, 'trigésimo': 30, trigesimo: 30 };
   const ROM = { I: 1, V: 5, X: 10, L: 50, C: 100 };
 
