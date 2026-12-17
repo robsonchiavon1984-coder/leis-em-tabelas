@@ -4,7 +4,7 @@
    ===================================================================== */
 'use strict';
 const Editor = { cel: null, orig: '', textoLei: false, faixa: null };
-const PERMITE = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUP', 'SUB', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'A', 'SPAN', 'FONT', 'DIV', 'H4', 'BLOCKQUOTE', 'MARK', 'SMALL', 'HR']);
+const PERMITE = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUP', 'SUB', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'A', 'SPAN', 'FONT', 'DIV', 'H4', 'BLOCKQUOTE', 'MARK', 'SMALL', 'HR', 'DETAILS', 'SUMMARY']);
 const ESTILOS_OK = ['color', 'background-color', 'text-align', 'font-weight', 'font-style', 'text-decoration', 'font-size'];
 
 Editor.limpaHTML = function (el, textoLei) {
@@ -22,7 +22,7 @@ Editor.limpaHTML = function (el, textoLei) {
       } else if (n === 'href' && t.tagName === 'A') {
         if (/^\s*javascript:/i.test(a.value)) t.removeAttribute('href');
       } else if (['class', 'colspan', 'rowspan', 'color', 'data-pk', 'data-src', 'data-pkg', 'data-h'].includes(n)) {
-        if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc)$/.test(a.value)) t.removeAttribute('class');
+        if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc|rec)$/.test(a.value)) t.removeAttribute('class');
       } else t.removeAttribute(a.name);
     });
     if (t.tagName === 'A' && t.getAttribute('href') && !/^#\/lei\//.test(t.getAttribute('href'))) { t.setAttribute('target', '_blank'); t.setAttribute('rel', 'noopener'); }
@@ -39,15 +39,21 @@ Editor.edita = function (cel, textoLei) {
   if (Busca.marcas.length) Busca.limpa();
   Editor.cel = cel; Editor.textoLei = !!textoLei; Editor.histT = []; Editor.selT = null; Editor.pick = null;
   if (textoLei) { $$('mark.hl', cel).forEach(m => m.replaceWith(...m.childNodes)); cel.normalize(); }
+  cel.querySelectorAll('details').forEach(d => { d.open = true; });
   Editor.orig = cel.innerHTML;
   cel.contentEditable = 'true';
   cel.spellcheck = true;
   $('#edbar').classList.add('on');
+  // célula vazia: começa num parágrafo, para cada linha ser um parágrafo (síntese, recolher, listas)
+  const vazia = !textoLei && !cel.textContent.trim() && !cel.querySelector('table,img,hr,details');
+  if (vazia) cel.innerHTML = '<p><br></p>';
   cel.focus({ preventScroll: true });
   const s = getSelection();
-  if (!cel.contains(s.anchorNode)) { const r = document.createRange(); r.selectNodeContents(cel); r.collapse(false); s.removeAllRanges(); s.addRange(r); }
+  if (vazia) { const r = document.createRange(); r.setStart(cel.firstChild, 0); r.collapse(true); s.removeAllRanges(); s.addRange(r); }
+  else if (!cel.contains(s.anchorNode)) { const r = document.createRange(); r.selectNodeContents(cel); r.collapse(false); s.removeAllRanges(); s.addRange(r); }
   try { document.execCommand('styleWithCSS', false, false); document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) { }
   Editor.estadoTabela();
+  Editor.estadoRec();
 };
 Editor.salva = function () {
   const cel = Editor.cel; if (!cel) return;
@@ -70,10 +76,11 @@ Editor.conclui = function () {
   Editor.salva();
   cel.removeAttribute('contenteditable');
   cel.querySelectorAll('.tsel').forEach(x => x.classList.remove('tsel'));
+  if (!Editor.textoLei) cel.querySelectorAll('details').forEach(d => { d.open = false; });
   Editor.selT = null; Editor.pick = null; Editor.histT = [];
   const row = APP.linhaDe(cel);
   Editor.cel = null;
-  $('#edbar').classList.remove('on', 'em-tabela');
+  $('#edbar').classList.remove('on', 'em-tabela', 'em-rec');
   if (Editor.textoLei && row && window.Canetas) Canetas.pintaLinha(row);
   Editor.textoLei = false;
   // marca no sumário que o artigo tem anotação
@@ -100,7 +107,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); Editor.conclui(); return; }
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); Editor.salva(); aviso('Salvo.', 'ok'); }
 });
-document.addEventListener('selectionchange', () => { if (Editor.cel) { const s = getSelection(); if (s.rangeCount && Editor.cel.contains(s.anchorNode)) Editor.faixa = s.getRangeAt(0).cloneRange(); Editor.estadoTabela(); } });
+document.addEventListener('selectionchange', () => { if (Editor.cel) { const s = getSelection(); if (s.rangeCount && Editor.cel.contains(s.anchorNode)) Editor.faixa = s.getRangeAt(0).cloneRange(); Editor.estadoTabela(); Editor.estadoRec(); } });
 /* colar: mantém a formatação útil e descarta o resto */
 document.addEventListener('paste', e => {
   if (!Editor.cel || !Editor.cel.contains(e.target)) return;
@@ -244,6 +251,128 @@ Editor.vinculaTrecho = function (cel, ini, fim, href) {
     const h = Editor.limpaHTML(cel); if (h) ud.c[k][col] = h; else delete ud.c[k][col];
   }
   APP.salvaUD(); aviso('Vínculo criado.', 'ok');
+};
+
+/* ---------------- recolher: a síntese fica à vista, o resto abre ao clicar ----------------
+   Guardado como <details class="rec"><summary>síntese</summary>conteúdo</details>, sempre fechado;
+   na edição todos ficam abertos. */
+const SINTESE = 'Síntese';
+const BLOCO = new Set(['P', 'DIV', 'UL', 'OL', 'TABLE', 'H4', 'BLOCKQUOTE', 'DETAILS', 'HR']);
+const elDe = n => n && (n.nodeType === 1 ? n : n.parentElement);
+function recDe(n) { const el = elDe(n); const d = el && el.closest('details'); return d && Editor.cel && Editor.cel.contains(d) ? d : null; }
+function sintDe(n) { const el = elDe(n); const s = el && el.closest('summary'); return s && Editor.cel && Editor.cel.contains(s) ? s : null; }
+Editor.estadoRec = function () {
+  const b = $('#edRec'); if (!b) return;
+  const s = getSelection(); const dentro = !!(Editor.cel && s.rangeCount && recDe(s.anchorNode) && (s.isCollapsed || sintDe(s.anchorNode)));
+  b.classList.toggle('on', dentro); b.textContent = dentro ? '▾ Desfazer' : '▸ Recolher';
+  b.title = dentro ? 'Desfazer este recolhido: a síntese volta a ser uma linha comum e o conteúdo fica sempre à vista' : 'Recolher: a 1ª linha (síntese ou número do recurso) fica à vista e o resto abre ao clicar. Selecione a síntese e o conteúdo; ou ponha o cursor na linha da síntese.';
+  b.style.display = Editor.textoLei ? 'none' : '';
+};
+/* blocos da seleção dentro do contêiner mais próximo (célula, bloco de pacote, citação ou corpo de outro recolhido) */
+function contDe(cel, n) {
+  let c = elDe(n);
+  while (c && c !== cel) {
+    if (['DIV', 'BLOCKQUOTE', 'DETAILS'].includes(c.tagName) && [...c.children].some(x => BLOCO.has(x.tagName))) return c;
+    c = c.parentElement;
+  }
+  return cel;
+}
+function unidades(cont, r) {
+  const us = []; let run = [];
+  const fim = () => { if (run.length) us.push({ run }); run = []; };
+  [...cont.childNodes].forEach(n => {
+    if (n.nodeType === 8) return;
+    if (n.nodeType === 1 && n.tagName === 'SUMMARY') return;
+    if (n.nodeType === 1 && BLOCO.has(n.tagName)) { fim(); us.push({ el: n }); return; }
+    if (n.nodeType === 1 && n.tagName === 'BR') { run.push(n); fim(); return; }
+    if (n.nodeType === 3 && !n.nodeValue.trim() && !run.length) return;
+    run.push(n);
+  });
+  fim();
+  return us.filter(u => (u.el ? [u.el] : u.run).some(n => r.intersectsNode(n)));
+}
+function paraBloco(u) {
+  if (u.el) return u.el;
+  const p = document.createElement('p'); u.run[0].before(p);
+  u.run.forEach((n, i) => { if (n.nodeType === 1 && n.tagName === 'BR' && i === u.run.length - 1) n.remove(); else p.appendChild(n); });
+  return p;
+}
+const linhaCurta = el => el && ['P', 'H4', 'DIV'].includes(el.tagName) && ![...el.children].some(x => BLOCO.has(x.tagName)) && el.textContent.trim().length > 0 && el.textContent.trim().length <= 250 && !el.querySelector('table,img');
+function caretEm(el, noFim) { const r = document.createRange(); r.selectNodeContents(el); if (noFim !== undefined) r.collapse(!noFim); const s = getSelection(); s.removeAllRanges(); s.addRange(r); Editor.faixa = r.cloneRange(); }
+function desfazRec(d) {
+  const s = d.querySelector(':scope > summary');
+  const frag = document.createDocumentFragment(); let foco = null;
+  if (s && s.textContent.trim() && s.textContent.trim() !== SINTESE) { const p = document.createElement('p'); p.append(...s.childNodes); frag.appendChild(p); foco = p; }
+  if (s) s.remove();
+  const resto = [...d.childNodes]; frag.append(...resto);
+  foco = foco || resto.find(n => n.nodeType === 1) || null;
+  d.replaceWith(frag);
+  if (foco) caretEm(foco, true);
+}
+Editor.recolher = function () {
+  const cel = Editor.cel; if (!cel) return;
+  if (Editor.textoLei) { aviso('Recolher é para as anotações e os julgados; o texto da lei fica sempre à vista.', 'aviso'); return; }
+  let r = Editor.faixa && cel.contains(Editor.faixa.startContainer) ? Editor.faixa.cloneRange() : null;
+  if (!r) { r = document.createRange(); r.selectNodeContents(cel); r.collapse(false); }
+  const d0 = recDe(r.startContainer);
+  if (d0 && d0 === recDe(r.endContainer) && (r.collapsed || (sintDe(r.startContainer) && sintDe(r.endContainer)))) { desfazRec(d0); salvaDepois(); Editor.estadoRec(); return; }
+  if (sintDe(r.startContainer) || sintDe(r.endContainer)) { aviso('A seleção começa ou termina na síntese de um recolhido; selecione só o conteúdo.', 'aviso'); return; }
+  const cont = contDe(cel, r.commonAncestorContainer);
+  const us = unidades(cont, r);
+  const det = document.createElement('details'); det.className = 'rec'; det.open = true;
+  const sum = document.createElement('summary'); det.appendChild(sum);
+  let marcaSint = false;
+  if (!us.length) {
+    // célula vazia ou cursor entre blocos: recolhido novo
+    sum.textContent = SINTESE; marcaSint = true;
+    const p = document.createElement('p'); p.appendChild(document.createElement('br')); det.appendChild(p);
+    let alvo = elDe(r.startContainer); while (alvo && alvo.parentElement !== cont && alvo !== cont) alvo = alvo.parentElement;
+    if (alvo && alvo !== cont) alvo.after(det); else cont.appendChild(det);
+  } else {
+    const els = us.map(paraBloco);
+    els[0].before(det);
+    if (els.length === 1 && r.collapsed && linhaCurta(els[0])) {
+      // cursor numa linha curta: ela vira a síntese e o conteúdo vem abaixo
+      sum.append(...els[0].childNodes); els[0].remove();
+      const p = document.createElement('p'); p.appendChild(document.createElement('br')); det.appendChild(p);
+      caretEm(p, false); salvaDepois(); Editor.estadoRec(); return;
+    }
+    if (els.length > 1 && linhaCurta(els[0])) { sum.append(...els[0].childNodes); els[0].remove(); els.shift(); }
+    else { sum.textContent = SINTESE; marcaSint = true; }
+    els.forEach(x => det.appendChild(x));
+  }
+  if (marcaSint) caretEm(sum); else caretEm(sum, true);
+  salvaDepois(); Editor.estadoRec();
+};
+$('#edRec').addEventListener('click', () => { devolveSelecao(); Editor.recolher(); });
+/* na edição: clicar na síntese põe o cursor (não abre nem fecha); Enter na síntese vai para o conteúdo */
+document.addEventListener('click', e => {
+  const s = e.target.closest && e.target.closest('summary');
+  if (!s) return;
+  if (Editor.cel && Editor.cel.contains(s)) { e.preventDefault(); return; }
+  // na leitura: selecionar texto da síntese não abre nem fecha
+  const sel = getSelection();
+  if (s.closest('#tab .c, #vpop') && sel && !sel.isCollapsed && s.contains(sel.anchorNode) && sel.toString().trim()) e.preventDefault();
+});
+document.addEventListener('keydown', e => {
+  if (!Editor.cel) return;
+  const s = getSelection(); if (!s.rangeCount) return;
+  const sum = sintDe(s.anchorNode); if (!sum) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const d = sum.parentElement; let p = [...d.children].find(x => x !== sum);
+    if (!p) { p = document.createElement('p'); p.appendChild(document.createElement('br')); d.appendChild(p); }
+    d.open = true; caretEm(p, false); salvaDepois();
+  } else if ((e.key === 'Backspace' || e.key === 'Delete') && !sum.textContent.length) e.preventDefault();
+  else if (e.key === ' ' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); document.execCommand('insertText', false, ' '); }
+}, true);
+document.addEventListener('keyup', e => { if (e.key === ' ' && Editor.cel && sintDe(getSelection().anchorNode)) e.preventDefault(); }, true);
+/* abrir ou fechar todos os recolhidos (da lei ou de uma célula) */
+Editor.recolhidos = function (raiz, abrir) {
+  const ds = [...(raiz || document).querySelectorAll('#tab .c details, .c details')].filter(d => !Editor.cel || !Editor.cel.contains(d));
+  if (abrir === undefined) abrir = ds.some(d => !d.open);
+  ds.forEach(d => { d.open = abrir; });
+  return { n: ds.length, abrir };
 };
 
 /* ---------------- tabelas dentro da célula ---------------- */

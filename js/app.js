@@ -328,6 +328,7 @@ APP.desenhaLei = function () {
     <button class="bt" id="bLeiCols" title="Colunas desta lei">▥ Colunas</button>
     <button class="bt" id="bLeiGeral" title="Anotação geral sobre a lei, no alto da tabela">✎ Anotação geral</button>
     <button class="bt" id="bLeiMapa" title="Mapa mental no alto da tabela">🗺 Mapa mental</button>
+    <button class="bt" id="bLeiRec" title="Abre ou fecha, de uma vez, todos os textos recolhidos (▸) das anotações e julgados desta lei">▸ Abrir recolhidos</button>
     <button class="bt" id="bLeiImp" title="Imprimir ou salvar em PDF">⎙ Imprimir</button>
     <button class="bt" id="bLeiWord" title="Baixar a lei com as anotações em Word">⤓ Word</button></div>
     ${lei.aviso ? `<p class="aviso-alt">${esc(lei.aviso)}</p>` : ''}
@@ -367,6 +368,11 @@ APP.desenhaLei = function () {
   $('#bLeiGeral').onclick = () => { if (!ud.c._geral) ud.c._geral = { an: '' }; APP.redesenhaMantendo(); setTimeout(() => { const c = $('#' + domId('_geral') + ' .c.ed'); if (c) Editor.edita(c); }, 60); };
   $('#bLeiMapa').onclick = () => Mapas.cria({ antes: '_topo' });
   $('#bLeiImp').onclick = () => APP.imprimir();
+  $('#bLeiRec').onclick = () => {
+    const r = Editor.recolhidos(document.getElementById('tab'));
+    if (!r.n) { aviso('Não há textos recolhidos nesta lei. Para criar: edite a anotação e use “▸ Recolher”.', 'aviso'); return; }
+    $('#bLeiRec').textContent = r.abrir ? '▾ Fechar recolhidos' : '▸ Abrir recolhidos';
+  };
   $('#bLeiWord').onclick = () => APP.exportaWord();
   const bv = $('#bAltVisto'); if (bv) bv.onclick = () => { ud.alt = {}; APP.salvaUD(); APP.redesenhaMantendo(); };
 };
@@ -722,6 +728,7 @@ Busca.vai = function (d) {
   const a = Busca.marcas[Busca.i]; if (a) a.classList.remove('atual');
   Busca.i = (Busca.i + d + Busca.marcas.length) % Busca.marcas.length;
   const m = Busca.marcas[Busca.i]; m.classList.add('atual');
+  for (let d = m.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
   const row = APP.linhaDe(m);
   if (row && row.classList.contains('rv') && !CFG.revogados) document.body.classList.remove('sem-revogados');
   const y = m.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3;
@@ -735,7 +742,8 @@ APP.imprimir = function () {
   Dlg.abre('Imprimir ou salvar em PDF', `
     <section><h4>Colunas</h4>${cols.map((c, i) => `<label class="lin"><input type="checkbox" class="impCol" data-i="${i}" ${c.k === 'art' || c.k === 'txt' || true ? 'checked' : ''} ${c.k === 'art' ? 'disabled' : ''}> ${esc(c.n)}</label>`).join('')}</section>
     <section><h4>Texto</h4><label class="lin"><input type="checkbox" id="impNotas" checked> notas de alteração (Redação dada pela…, Incluído pela…)</label>
-    <label class="lin"><input type="checkbox" id="impRev" ${CFG.revogados ? 'checked' : ''}> artigos revogados e vetados</label></section>
+    <label class="lin"><input type="checkbox" id="impRev" ${CFG.revogados ? 'checked' : ''}> artigos revogados e vetados</label>
+    <label class="lin"><input type="checkbox" id="impRec" checked> abrir os textos recolhidos (▸) das anotações e julgados</label></section>
     <p class="mini">No diálogo de impressão do navegador, escolha “Salvar como PDF” para gerar o arquivo. A tabela sai em retrato; para colunas largas, escolha paisagem.</p>`,
     [{ t: 'Cancelar' }, { t: '⎙ Imprimir', pri: true, fn: () => {
       const sel = $$('.impCol').map(x => x.checked);
@@ -747,7 +755,9 @@ APP.imprimir = function () {
       document.body.classList.toggle('imp-sem-notas', !$('#impNotas').checked);
       const rev = $('#impRev').checked; const antes = document.body.classList.contains('sem-revogados');
       document.body.classList.toggle('sem-revogados', !rev);
-      const fim = () => { st.remove(); document.body.classList.remove('imp-sem-notas'); document.body.classList.toggle('sem-revogados', antes); window.removeEventListener('afterprint', fim); };
+      const fechados = $('#impRec').checked ? $$('#tab .c details:not([open])') : [];
+      fechados.forEach(d => { d.open = true; });
+      const fim = () => { fechados.forEach(d => { d.open = false; }); st.remove(); document.body.classList.remove('imp-sem-notas'); document.body.classList.toggle('sem-revogados', antes); window.removeEventListener('afterprint', fim); };
       window.addEventListener('afterprint', fim);
       setTimeout(() => window.print(), 60);
     } }]);
@@ -755,12 +765,23 @@ APP.imprimir = function () {
 APP.exportaWord = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], cols = APP.cols(), ud = APP.ud;
   let h = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(meta.nome)}</title>
-   <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}</style></head><body>
+   <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}</style></head><body>
    <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc(lei.epi || '')}</p><p><i>${esc(lei.ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(c.n)}</th>`).join('')}</tr>`;
+  const semRec = x => {
+    if (!x || x.indexOf('<details') < 0) return x || '';
+    const d = document.createElement('div'); d.innerHTML = x;
+    [...d.querySelectorAll('details')].reverse().forEach(dt => {
+      const s = dt.querySelector(':scope > summary'); const p = document.createElement('p'); p.className = 'rs';
+      p.innerHTML = '▸ ' + (s ? s.innerHTML : ''); if (s) s.remove();
+      const corpo = document.createElement('div'); corpo.className = 'rc'; corpo.append(...dt.childNodes);
+      dt.replaceWith(p, corpo);
+    });
+    return d.innerHTML;
+  };
   lei.linhas.forEach(l => {
     if (l.t === 'h') { h += `<tr class="h"><td colspan="${cols.length}">${esc(l.x)}</td></tr>`; return; }
     const c = ud.c[l.id] || {};
-    h += '<tr>' + cols.map(col => col.k === 'art' ? `<td><b>${esc(l.r)}</b>${l.rb ? '<br><i>' + esc(l.rb) + '</i>' : ''}</td>` : col.k === 'txt' ? `<td>${c.txt != null ? c.txt : l.h}</td>` : `<td>${c[col.k] || ''}</td>`).join('') + '</tr>';
+    h += '<tr>' + cols.map(col => col.k === 'art' ? `<td><b>${esc(l.r)}</b>${l.rb ? '<br><i>' + esc(l.rb) + '</i>' : ''}</td>` : col.k === 'txt' ? `<td>${c.txt != null ? c.txt : l.h}</td>` : `<td>${semRec(c[col.k])}</td>`).join('') + '</tr>';
   });
   h += '</table></body></html>';
   const b = new Blob(['\ufeff' + h], { type: 'application/msword' });

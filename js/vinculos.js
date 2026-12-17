@@ -171,6 +171,8 @@ async function conteudo(lista, alvoLei, alvoArts) {
       if (m && m[1] === alvoLei && alvoArts.includes(decod(m[2]))) a.classList.add('vin-alvo');
     });
     box.querySelectorAll('mark.bs').forEach(x => x.replaceWith(...x.childNodes));
+    // abre o recolhido onde está o link para este artigo
+    box.querySelectorAll('.vin-alvo').forEach(a => { for (let d = a.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.setAttribute('open', ''); });
     const nome = (APP.leis[s.lei] || {}).nome || s.lei;
     const ir = `#/lei/${s.lei}/${encodeURIComponent(s.k.startsWith('u:') ? '' : s.k)}`.replace(/\/$/, '');
     partes.push(`<section class="vp-it"><a class="vp-de" href="${esc(ir)}">${esc(nome)} · ${esc(rotuloArt(s.lei, s.k))} · ${esc(nomeCol(ud, s.col))}</a><div class="vp-cel">${box.innerHTML}</div></section>`);

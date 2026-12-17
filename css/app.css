@@ -373,3 +373,19 @@ mark.hl.u1{background:none;text-decoration:underline 2px #c0392b;text-underline-
 #sum:hover #sumRz::after,body.redim-sum #sumRz::after{opacity:1}
 body.redim-sum,body.redim-sum *{cursor:col-resize!important;user-select:none!important}
 body.redim-sum #sum,body.redim-sum main{transition:none!important}
+
+/* recolhidos (▸): a síntese fica à vista; o resto abre ao clicar */
+.c.ed details,.c.txt details,#vpop .vp-cel details{margin:.15em 0 .45em;border-radius:8px}
+.c.ed summary,.c.txt summary,#vpop .vp-cel summary{list-style:none;cursor:pointer;position:relative;padding:3px 8px 3px 24px;border-radius:8px;
+ background:color-mix(in srgb,var(--dc,#1f3a5f) 8%,transparent);transition:background .15s}
+.c.ed summary::-webkit-details-marker,.c.txt summary::-webkit-details-marker,#vpop .vp-cel summary::-webkit-details-marker{display:none}
+.c.ed summary::before,.c.txt summary::before,#vpop .vp-cel summary::before{content:"▸";position:absolute;left:8px;top:3px;color:color-mix(in srgb,var(--dc,#1f3a5f) 80%,var(--tinta));font-family:var(--sans);transition:transform .15s}
+.c.ed details[open]>summary::before,.c.txt details[open]>summary::before,#vpop .vp-cel details[open]>summary::before{transform:rotate(90deg)}
+.c.ed summary:hover,.c.txt summary:hover,#vpop .vp-cel summary:hover{background:color-mix(in srgb,var(--dc,#1f3a5f) 15%,transparent)}
+.c.ed details[open],.c.txt details[open],#vpop .vp-cel details[open]{background:color-mix(in srgb,var(--dc,#1f3a5f) 4%,transparent);padding-bottom:4px}
+.c.ed details[open]>summary,.c.txt details[open]>summary,#vpop .vp-cel details[open]>summary{margin-bottom:.35em}
+.c.ed details>:not(summary),.c.txt details>:not(summary),#vpop .vp-cel details>:not(summary){margin-left:24px;margin-right:8px}
+.c.ed details>table,#vpop .vp-cel details>table{width:calc(100% - 32px)}
+.c.ed[contenteditable=true] summary{cursor:text;outline:1px dashed color-mix(in srgb,var(--dc,#1f3a5f) 50%,transparent);outline-offset:-1px}
+#edRec.on{background:color-mix(in srgb,var(--dc,#1f3a5f) 18%,transparent)}
+@media print{.c.ed summary,.c.txt summary{background:none!important;padding-left:14px}.c.ed summary::before{left:0}}
