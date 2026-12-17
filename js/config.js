@@ -260,7 +260,7 @@ Config.abre = function (secao) {
   const corpo = `
   <section id="cfg-apar"><h4>Aparência</h4>
    <label class="lin"><input type="checkbox" id="cfTema" ${CFG.tema === 'dark' ? 'checked' : ''}> tema escuro</label>
-   <label class="lin">Tamanho da letra <input type="range" id="cfFs" min="12" max="22" step="1" value="${CFG.fs || 15}"> <span id="cfFsV">${CFG.fs || 15}</span></label>
+   <label class="lin">Tamanho da letra <input type="range" id="cfFs" min="12" max="24" step="1" value="${CFG.fs || 15}"> <span id="cfFsV">${CFG.fs || 15}</span></label>
    <label class="lin"><input type="checkbox" id="cfNotas" ${CFG.notas ? 'checked' : ''}> mostrar as notas de alteração no texto (Redação dada pela…, Incluído pela…)</label>
    <label class="lin"><input type="checkbox" id="cfRev" ${CFG.revogados ? 'checked' : ''}> mostrar os artigos revogados e vetados</label>
   </section>

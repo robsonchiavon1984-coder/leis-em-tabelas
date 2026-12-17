@@ -11,8 +11,10 @@ const hoje = () => new Date().toISOString().slice(0, 10);
 const dataBR = iso => { if (!iso) return ''; const [a, m, d] = String(iso).slice(0, 10).split('-'); return `${+d}/${+m}/${a}`; };
 const domId = id => 'a-' + String(id).replace(/[^\w-]/g, '_');
 function deb(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
-function aviso(t, tipo, ms) {
-  const d = document.createElement('div'); d.className = tipo || ''; d.textContent = t; $('#avisos').appendChild(d);
+function aviso(t, tipo, ms, chave) {
+  // com "chave", um aviso novo substitui o anterior do mesmo tipo (ex.: tamanho da letra)
+  if (chave) { const v = document.querySelector(`#avisos [data-ch="${chave}"]`); if (v) v.remove(); }
+  const d = document.createElement('div'); d.className = tipo || ''; d.textContent = t; if (chave) d.dataset.ch = chave; $('#avisos').appendChild(d);
   setTimeout(() => d.remove(), ms || (tipo === 'erro' ? 7000 : 3800));
 }
 function carregando(t) { const c = $('#carregando'); if (t) { $('#carregandoTx').textContent = t; c.classList.add('on'); } else c.classList.remove('on'); }
@@ -765,7 +767,7 @@ APP.imprimir = function () {
 APP.exportaWord = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], cols = APP.cols(), ud = APP.ud;
   let h = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(meta.nome)}</title>
-   <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}</style></head><body>
+   <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}.sb{font-family:Arial,sans-serif;font-size:7.5pt;font-weight:bold;color:#fff;background:#5f6b7a;padding:0 3pt}${((typeof Editor !== 'undefined' && Editor.SIMBOLOS) || []).map(([k, , , c]) => `.sb-${k}{background:${c}}`).join('')}</style></head><body>
    <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc(lei.epi || '')}</p><p><i>${esc(lei.ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(c.n)}</th>`).join('')}</tr>`;
   const semRec = x => {
     if (!x || x.indexOf('<details') < 0) return x || '';
@@ -1000,7 +1002,14 @@ APP.ligaTopo = function () {
   q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (Busca.termo !== q.value.trim()) Busca.faz(q.value.trim()); else Busca.vai(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') { q.value = ''; Busca.limpa(); } });
   $('#qAnt').onclick = () => Busca.vai(-1); $('#qProx').onclick = () => Busca.vai(1);
   $('#bBuscaCel').onclick = () => { const b = $('#busca-lei'); b.classList.toggle('on'); if (b.classList.contains('on')) q.focus(); };
-  const fonte = d => { CFG.fs = Math.max(12, Math.min(22, (CFG.fs || 15) + d)); document.documentElement.style.setProperty('--fs', CFG.fs + 'px'); salvaCfg(); };
+  const fonte = d => {
+    const antes = CFG.fs || 15; CFG.fs = Math.max(12, Math.min(24, antes + d));
+    if (CFG.fs === antes) { aviso(d > 0 ? 'A letra já está no tamanho máximo (24).' : 'A letra já está no tamanho mínimo (12).', 'aviso', 2200, 'fs'); return; }
+    const y = APP.artAtual && document.getElementById(domId(APP.artAtual));
+    document.documentElement.style.setProperty('--fs', CFG.fs + 'px'); salvaCfg();
+    if (y) requestAnimationFrame(() => y.scrollIntoView({ block: 'start' }) || window.scrollBy(0, -(parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 46)));
+    aviso('Tamanho da letra: ' + CFG.fs, 'ok', 1800, 'fs');
+  };
   $('#bFonteMenos').onclick = () => fonte(-1); $('#bFonteMais').onclick = () => fonte(1);
   $('#bAnotar').onclick = () => { document.body.classList.toggle('anotando'); $('#bAnotar').classList.toggle('pri', document.body.classList.contains('anotando')); aviso(document.body.classList.contains('anotando') ? 'Modo anotação ligado: toque numa célula de anotação para escrever.' : 'Modo anotação desligado: dê dois cliques numa célula para escrever.', 'ok'); };
   $('#bLer').onclick = () => { const r = APP.artAtual && document.getElementById(domId(APP.artAtual)); Voz.lerDe(r || $('#tab .ln.a')); };
@@ -1016,6 +1025,7 @@ APP.ligaTopo = function () {
 
 /* ---------------- início ---------------- */
 APP.inicia = async function () {
+  if (CFG.fs && CFG.fs !== 15) document.documentElement.style.setProperty('--fs', Math.max(12, Math.min(24, +CFG.fs || 15)) + 'px');
   if (CFG.sumW) document.documentElement.style.setProperty('--side', Math.max(170, Math.min(620, +CFG.sumW || 300)) + 'px');
   APP.ligaTopo();
   try { await APP.carregaCatalogo(false); }

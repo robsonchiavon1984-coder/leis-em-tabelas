@@ -22,7 +22,7 @@ Editor.limpaHTML = function (el, textoLei) {
       } else if (n === 'href' && t.tagName === 'A') {
         if (/^\s*javascript:/i.test(a.value)) t.removeAttribute('href');
       } else if (['class', 'colspan', 'rowspan', 'color', 'data-pk', 'data-src', 'data-pkg', 'data-h'].includes(n)) {
-        if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc|rec)$/.test(a.value)) t.removeAttribute('class');
+        if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc|rec|sb|sb sb-[a-z]+)$/.test(a.value)) t.removeAttribute('class');
       } else t.removeAttribute(a.name);
     });
     if (t.tagName === 'A' && t.getAttribute('href') && !/^#\/lei\//.test(t.getAttribute('href'))) { t.setAttribute('target', '_blank'); t.setAttribute('rel', 'noopener'); }
@@ -40,6 +40,7 @@ Editor.edita = function (cel, textoLei) {
   Editor.cel = cel; Editor.textoLei = !!textoLei; Editor.histT = []; Editor.selT = null; Editor.pick = null;
   if (textoLei) { $$('mark.hl', cel).forEach(m => m.replaceWith(...m.childNodes)); cel.normalize(); }
   cel.querySelectorAll('details').forEach(d => { d.open = true; });
+  cel.querySelectorAll('.sb').forEach(s => { s.contentEditable = 'false'; });
   Editor.orig = cel.innerHTML;
   cel.contentEditable = 'true';
   cel.spellcheck = true;
@@ -77,10 +78,11 @@ Editor.conclui = function () {
   cel.removeAttribute('contenteditable');
   cel.querySelectorAll('.tsel').forEach(x => x.classList.remove('tsel'));
   if (!Editor.textoLei) cel.querySelectorAll('details').forEach(d => { d.open = false; });
+  cel.querySelectorAll('.sb[contenteditable]').forEach(s => s.removeAttribute('contenteditable'));
   Editor.selT = null; Editor.pick = null; Editor.histT = [];
   const row = APP.linhaDe(cel);
   Editor.cel = null;
-  $('#edbar').classList.remove('on', 'em-tabela', 'em-rec');
+  $('#edbar').classList.remove('on', 'em-tabela', 'em-rec'); sbPop.classList.remove('on');
   if (Editor.textoLei && row && window.Canetas) Canetas.pintaLinha(row);
   Editor.textoLei = false;
   // marca no sumário que o artigo tem anotação
@@ -98,7 +100,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest) return;
   const cel = e.target.closest('#tab .ln:not(.cab) .c.ed');
   if (cel && document.body.classList.contains('anotando') && !cel.isContentEditable) { Editor.edita(cel); return; }
-  if (Editor.cel && !Editor.cel.contains(e.target) && !e.target.closest('#edbar,#menu,#dlg,#selpop')) Editor.conclui();
+  if (Editor.cel && !Editor.cel.contains(e.target) && !e.target.closest('#edbar,#menu,#dlg,#selpop,#sbPop')) Editor.conclui();
   const a = e.target.closest('#tab .c.ed[contenteditable=true] a');
   if (a && (e.ctrlKey || e.metaKey)) { location.hash = a.getAttribute('href'); }
 });
@@ -374,6 +376,92 @@ Editor.recolhidos = function (raiz, abrir) {
   ds.forEach(d => { d.open = abrir; });
   return { n: ds.length, abrir };
 };
+
+/* ---------------- símbolos de alerta (caiu em prova, regra, exceção, súmula…) ----------------
+   Guardados como texto dentro de <span class="sb sb-chave"> (a busca acha, a leitura em voz lê,
+   o Word e a impressão mostram). Os seus ficam na configuração (entram na cópia de segurança). */
+const SIMBOLOS = [
+  ['prova', '✎', 'CAIU EM PROVA', '#b03a2e'], ['regra', '✓', 'REGRA', '#2e7d4f'], ['excecao', '✗', 'EXCEÇÃO', '#c8641e'],
+  ['atencao', '⚠\uFE0E', 'ATENÇÃO', '#a8730a'], ['importante', '★', 'IMPORTANTE', '#a0336e'], ['julgado', '⚖\uFE0E', 'JULGADO', '#2e6f73'],
+  ['vinculante', '⚖\uFE0E', 'JULGADO VINCULANTE', '#5b3a9a'], ['sumula', '◆', 'SÚMULA', '#2f5d8a'], ['sv', '◆', 'SÚMULA VINCULANTE', '#3d2a7a'],
+  ['doutrina', '❝', 'DOUTRINA', '#7a5230'], ['divergencia', '⇄', 'DIVERGÊNCIA', '#5f6b7a'], ['prazo', '⏱\uFE0E', 'PRAZO', '#1f6fb2'],
+  ['info', 'ℹ\uFE0E', 'INFORMATIVO', '#2b8aa0'], ['superado', '⊘', 'SUPERADO', '#7d7d7d']];
+Editor.SIMBOLOS = SIMBOLOS;
+const sbHTML = (k, s, t, cor) => k ? `<span class="sb sb-${k}">${esc(s)} ${esc(t)}</span>` : `<span class="sb" style="background-color:${esc(cor)}">${s ? esc(s) + ' ' : ''}${esc(t)}</span>`;
+const sbPop = document.createElement('div'); sbPop.id = 'sbPop'; sbPop.className = 'vidro'; sbPop.setAttribute('role', 'menu');
+document.body.appendChild(sbPop);
+sbPop.addEventListener('pointerdown', e => { if (!e.target.closest('input,select')) e.preventDefault(); });
+sbPop.addEventListener('mousedown', e => { if (!e.target.closest('input,select')) e.preventDefault(); });
+function montaSbPop() {
+  const meus = CFG.simbolos || [];
+  sbPop.innerHTML = `<div class="sb-tt">Inserir símbolo no ponto do cursor</div>
+    <div class="sb-grade">${SIMBOLOS.map(([k, s, t]) => `<button type="button" data-sb="${k}">${sbHTML(k, s, t)}</button>`).join('')}
+    ${meus.map(m => `<span class="sb-meu"><button type="button" data-sbu="${esc(m.id)}">${sbHTML('', m.s, m.t, m.c)}</button><button type="button" class="sb-x" data-sbx="${esc(m.id)}" title="Excluir este símbolo da lista (os já inseridos continuam)">×</button></span>`).join('')}</div>
+    <div class="sb-rod"><button type="button" class="bt" data-sbnovo="1">+ Criar o meu símbolo…</button><span class="mini">Para achar todos depois, use a busca da lei (ex.: “caiu em prova”).</span></div>`;
+}
+let sbFaixa = null;
+Editor.abreSimbolos = function (b) {
+  if (!Editor.cel) return;
+  if (sbPop.classList.contains('on')) { sbPop.classList.remove('on'); return; }
+  // guarda o ponto do cursor: a janela de criar símbolo tira o foco da célula
+  const s0 = getSelection();
+  sbFaixa = s0.rangeCount && Editor.cel.contains(s0.anchorNode) ? s0.getRangeAt(0).cloneRange() : (Editor.faixa ? Editor.faixa.cloneRange() : null);
+  montaSbPop(); sbPop.classList.add('on');
+  const r = (b || $('#edSb')).getBoundingClientRect(); const w = Math.min(470, window.innerWidth - 16);
+  sbPop.style.width = w + 'px';
+  sbPop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+  sbPop.style.top = (r.bottom + 6) + 'px';
+};
+const fechaSb = () => sbPop.classList.remove('on');
+Editor.insereSimbolo = function (html) {
+  if (!Editor.cel) return false;
+  Editor.cel.focus({ preventScroll: true });
+  const s = getSelection();
+  if (sbFaixa && Editor.cel.contains(sbFaixa.startContainer)) { s.removeAllRanges(); s.addRange(sbFaixa); } else devolveSelecao();
+  sbFaixa = null; if (!s.rangeCount || !Editor.cel || !Editor.cel.contains(s.anchorNode)) return false;
+  const r = s.getRangeAt(0);
+  const tmp = document.createElement('div'); tmp.innerHTML = html; const sb = tmp.firstChild; sb.contentEditable = 'false';
+  // dentro de um símbolo: põe depois dele
+  const dentro = elDe(r.startContainer) && elDe(r.startContainer).closest('.sb');
+  if (dentro && Editor.cel.contains(dentro)) { r.setStartAfter(dentro); r.collapse(true); }
+  r.deleteContents();
+  const esp = document.createTextNode('\u00a0');
+  r.insertNode(esp); r.insertNode(sb);
+  // espaço antes, se colado no texto anterior
+  const ant = sb.previousSibling;
+  if (ant && ant.nodeType === 3 && ant.nodeValue && !/[\s\u00a0]$/.test(ant.nodeValue)) ant.nodeValue += ' ';
+  const r2 = document.createRange(); r2.setStart(esp, 1); r2.collapse(true); s.removeAllRanges(); s.addRange(r2); Editor.faixa = r2.cloneRange();
+  salvaDepois();
+  return true;
+};
+sbPop.addEventListener('click', e => {
+  e.stopPropagation(); // a paleta não conclui a edição nem se fecha sozinha ao ser redesenhada
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.sb) { const d = SIMBOLOS.find(x => x[0] === b.dataset.sb); fechaSb(); Editor.insereSimbolo(sbHTML(d[0], d[1], d[2])); return; }
+  if (b.dataset.sbu) { const m = (CFG.simbolos || []).find(x => x.id === b.dataset.sbu); fechaSb(); if (m) Editor.insereSimbolo(sbHTML('', m.s, m.t, m.c)); return; }
+  if (b.dataset.sbx) { CFG.simbolos = (CFG.simbolos || []).filter(x => x.id !== b.dataset.sbx); salvaCfg(); montaSbPop(); return; }
+  if (b.dataset.sbnovo) {
+    fechaSb();
+    Dlg.abre('Criar um símbolo', `<label class="lin">Texto <input type="text" id="sbT" maxlength="28" placeholder="ex.: PEGADINHA, LEI SECA, STF" style="width:240px"></label>
+      <label class="lin">Sinal <input type="text" id="sbS" maxlength="4" placeholder="ex.: ! ✦ ☛ 🔥" style="width:90px"> <span class="mini">opcional</span></label>
+      <label class="lin">Cor <input type="color" id="sbC" value="#2f5d8a"></label>
+      <p class="mini">Como fica: <span id="sbPrev"></span></p>
+      <p class="mini" id="sbErr" style="color:#b03a2e;display:none"></p>`,
+      [{ t: 'Cancelar' }, { t: 'Criar e inserir', pri: true, fn: () => {
+        const t = $('#sbT').value.trim().toUpperCase(), s = $('#sbS').value.trim(), c = $('#sbC').value;
+        if (!t) { const p = $('#sbErr'); p.textContent = 'Escreva o texto do símbolo.'; p.style.display = ''; return false; }
+        CFG.simbolos = (CFG.simbolos || []).concat([{ id: 'u' + Date.now().toString(36), s, t, c }]); salvaCfg();
+        Editor.insereSimbolo(sbHTML('', s, t, c));
+      } }]);
+    const prev = () => { $('#sbPrev').innerHTML = sbHTML('', $('#sbS').value.trim(), $('#sbT').value.trim().toUpperCase() || 'TEXTO', $('#sbC').value); };
+    ['#sbT', '#sbS', '#sbC'].forEach(q => $(q).addEventListener('input', prev)); prev();
+    setTimeout(() => $('#sbT').focus(), 50);
+  }
+});
+$('#edSb').addEventListener('click', e => Editor.abreSimbolos(e.currentTarget));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sbPop.classList.contains('on')) { e.stopImmediatePropagation(); e.preventDefault(); fechaSb(); } }, true);
+document.addEventListener('click', e => { if (sbPop.classList.contains('on') && !e.target.closest('#sbPop,#edSb')) fechaSb(); });
+window.addEventListener('scroll', () => { if (sbPop.classList.contains('on')) fechaSb(); }, { passive: true });
 
 /* ---------------- tabelas dentro da célula ---------------- */
 Editor.celTab = function () {
