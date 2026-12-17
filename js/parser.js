@@ -1,0 +1,284 @@
+/* =====================================================================
+   Leis em Tabelas — conversor do texto oficial em linhas de tabela
+   Mesmo algoritmo usado para montar os dados do site (ferramentas/parser.py).
+   Entrada: HTML do texto da norma (Portal da Legislação, Planalto, CNJ...).
+   Saída: [{t:'h',n,x} | {t:'a',id,r,h,rv,rb} | {t:'p'|'x',id,r,h}]
+   ===================================================================== */
+(function (root) {
+  'use strict';
+  const NIVEIS = [[/^PARTE\b/i, 1], [/^LIVRO\b/i, 2], [/^T[ÍI]TULO\b/i, 3], [/^CAP[ÍI]TULO\b/i, 4], [/^SE[ÇC][ÃA]O\b/i, 5], [/^SUBSE[ÇC][ÃA]O\b/i, 6]];
+  const RE_HEAD = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\b/i;
+  const RE_SO_ROTULO = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+([IVXLCDM]+|[ÚU]NIC[OA]|\d+|[A-Z])(-[A-Z])?\s*$/i;
+  const RE_ARTS_GRUPO = /^\s*Arts\.?\s*(\d[\d.]*)[ºo°]?(-[A-Z])?\.?\s*(?:,\s*\d[\d.]*[ºo°]?(?:-[A-Z])?\.?\s*)*(?:e|a|até)\s+\d[\d.]*[ºo°]?(?:-[A-Z])?\.?/;
+  const RE_TRACO = /^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|\d+)(?:-[A-Z])?)\s+(?![—–-])(?=\S)/i;
+  const RE_ART = /^\s*(?:Art|ART)(?:igo|IGO|\s*\.)?\s*(\d[\d.]*\d|\d)\s*([º°ªo](?![a-zà-ú]))?\.?((?:-[A-Z]{1,2}(?![a-zà-ú\w]))*)\s*[.\-–—]?\s*/;
+  const RE_ARTIGO_SO = /^\s*(?:Artigo|ARTIGO)\s+(\d+|[IVXLC]+|[A-Za-zÀ-ú]+(?:\s+[A-Za-zÀ-ú]+)?)\s*[º°o]?\s*[.:\-–]?\s*$/;
+  const RE_ANEXO = /^\s*ANEXO\b/i;
+  const NOTA_KW = 'Reda[çc][ãa]o dada|Inclu[íi]d[oa]|Acrescid[oa]|Acrescentad[oa]|Revogad[oa]|Vide\\b|Vig[êe]ncia|Regulamento|Regulamenta[çc][ãa]o|Promulga[çc][ãa]o|Produ[çc][ãa]o de efeito|Renumerad[oa]|Vetad[oa]|VETAD[OA]|Suprimid[oa]|Express[ãa]o|Execu[çc][ãa]o suspensa|Declarad[oa]|Restabelecid[oa]|Convertid[oa]|Transformad[oa]|Inclus[ãa]o|Prorrogad[oa]|Revigorad[oa]|Mantid[oa]|Retificad[oa]|Republicad[oa]|Em vigor|Efic[áa]cia|Texto compilado|Alterad[oa]|Vide ADI|ADI|ADC|ADPF|Partes? mantida|Promulgad[oa]|Sem efeito|Ressalvad[oa]';
+  const RE_NOTA = new RegExp('\\((?:\\s|&nbsp;)*(?:' + NOTA_KW + ')(?:[^()]|\\([^()]*\\))*\\)', 'g');
+  const RE_REVOGADO = /^[\s.;:,–-]*\(?\s*(Revogad[oa]s?|VETAD[OA]S?|Vetad[oa]s?|Suprimid[oa])\b/i;
+  const FIM = ['data-assinatura', 'assinatura', 'referenda', 'dou', 'chefe'];
+  const ALLOWED = new Set(['P', 'B', 'I', 'U', 'SUP', 'SUB', 'BR', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'SPAN', 'UL', 'OL', 'LI']);
+  const ORD = { primeiro: 1, segundo: 2, terceiro: 3, quarto: 4, quinto: 5, sexto: 6, 'sétimo': 7, setimo: 7, oitavo: 8, nono: 9, 'décimo': 10, decimo: 10, 'único': 1, unico: 1 };
+  const BASE10 = { 'décimo': 10, decimo: 10, 'vigésimo': 20, vigesimo: 20, 'trigésimo': 30, trigesimo: 30 };
+  const ROM = { I: 1, V: 5, X: 10, L: 50, C: 100 };
+
+  const ws = s => String(s || '').replace(/[ \t\r\n\u00a0]+/g, ' ').trim();
+  function romano(x) { let t = 0; for (let i = 0; i < x.length; i++) { const v = ROM[x[i]]; t += (i + 1 < x.length && ROM[x[i + 1]] > v) ? -v : v; } return t; }
+  function nivel(t) { for (const [rx, n] of NIVEIS) if (rx.test(t)) return n; return 3; }
+  function preHtml(h) {
+    return String(h).replace(/<sup>\s*(?:<u>)?\s*o\s*(?:<\/u>)?\s*<\/sup>/gi, 'º').replace(/<sup>\s*(?:<u>)?\s*a\s*(?:<\/u>)?\s*<\/sup>/gi, 'ª').replace(/&nbsp;/g, ' ');
+  }
+  function temClasse(el, lista) { const c = (el.getAttribute && el.getAttribute('class')) || ''; return lista.some(x => (' ' + c + ' ').indexOf(' ' + x + ' ') >= 0); }
+
+  function limpa(el) {
+    const box = el.ownerDocument.createElement('div');
+    box.appendChild(el.cloneNode(true));
+    box.querySelectorAll('s,strike,del,script,style,img,iframe,button,input').forEach(x => x.remove());
+    box.querySelectorAll('a').forEach(a => {
+      const cls = a.getAttribute('class') || '';
+      if (/marca/.test(cls) && !ws(a.textContent).replace(/[\[\]]/g, '')) a.remove(); else a.replaceWith(...a.childNodes);
+    });
+    for (const t of [...box.querySelectorAll('*')].reverse()) {
+      const nome = t.tagName;
+      if (nome === 'STRONG' || nome === 'EM') {
+        const n = box.ownerDocument.createElement(nome === 'STRONG' ? 'b' : 'i');
+        n.append(...t.childNodes); t.replaceWith(n); continue;
+      }
+      if (!ALLOWED.has(nome)) { t.replaceWith(...t.childNodes); continue; }
+      const cls = t.getAttribute('class') || '';
+      const keep = {};
+      if (nome === 'SPAN') {
+        if (/\brotulo\b/.test(cls)) keep['class'] = 'r'; else { t.replaceWith(...t.childNodes); continue; }
+      }
+      if (nome === 'TD' || nome === 'TH') ['colspan', 'rowspan'].forEach(k => { if (t.getAttribute(k)) keep[k] = t.getAttribute(k); });
+      [...t.attributes].forEach(a => t.removeAttribute(a.name));
+      Object.entries(keep).forEach(([k, v]) => t.setAttribute(k, v));
+    }
+    return box.innerHTML.replace(/\s+/g, ' ').replace(/<p>\s*<\/p>/g, '').replace(/<b>\s*<\/b>/g, '').replace(/<span class="r">\s*<\/span>/g, '').trim();
+  }
+  function marcaNotas(h) {
+    return h.split(/(<[^>]+>)/).map(p => p.startsWith('<') ? p : p.replace(RE_NOTA, m => '<span class="nt">' + m + '</span>')).join('');
+  }
+  function artReal(b) {
+    if (!/^art\d/.test(b.getAttribute('id') || '') || !b.querySelector('span.rotulo')) return false;
+    const t = textoBloco(b).replace(/\u00a0/g, ' ').replace(/^\s+/, '');
+    return !!t && !'“"‘«'.includes(t[0]) && RE_ART.test(t);
+  }
+  function* blocos(raiz) {
+    for (const c of [...raiz.childNodes]) {
+      if (c.nodeType === 3) { if (ws(c.nodeValue)) yield ['txt', c]; continue; }
+      if (c.nodeType !== 1) continue;
+      const n = c.tagName.toLowerCase();
+      if (n === 'table' && [...c.querySelectorAll('p')].filter(p => RE_ART.test(p.textContent.replace(/\u00a0/g, ' '))).length >= 2) {
+        for (const td of c.querySelectorAll('td,th')) yield* blocos(td);
+        continue;
+      }
+      if (['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'blockquote', 'ul', 'ol', 'pre'].includes(n)) { yield [n, c]; continue; }
+      if (n === 'div') {
+        const cls = c.getAttribute('class') || '';
+        if (/\balteracao\b/.test(cls) && !(c.parentElement && c.parentElement.closest('div.alteracao'))) {
+          // texto que altera outra norma: fica dentro do artigo corrente (salvo artigo verdadeiro posto ali por engano)
+          let real = false;
+          for (const [kk, b] of blocos(c)) { if (!real && kk === 'p' && artReal(b)) real = true; yield [real ? kk : 'alt', b]; }
+          continue;
+        }
+        if (c.querySelector('table') && !c.querySelector(':scope>p,:scope>h2,:scope>h3,:scope>h4') && /\brolagem\b/.test(cls)) yield ['table', c];
+        else yield* blocos(c);
+        continue;
+      }
+      if (['center', 'font', 'span', 'section', 'article', 'main', 'b', 'strong', 'i', 'em', 'u', 'small'].includes(n)) {
+        if (c.querySelector('p,h2,h3,h4,table,div')) yield* blocos(c); else yield ['p', c];
+        continue;
+      }
+      if (n === 'br') continue;
+      yield ['p', c];
+    }
+  }
+  function rotuloArt(bl) {
+    const txt = bl.textContent.replace(/\u00a0/g, ' ');
+    const t2 = txt.replace(/^\s+/, '');
+    if (!t2 || '“"\'‘«'.includes(t2[0])) return null;
+    const m = RE_ART.exec(txt);
+    if (!m) return null;
+    const n = parseInt(m[1].replace(/\./g, ''), 10);
+    const suf = (m[3] || '').replace(/\s/g, '').toUpperCase();
+    const ordn = n <= 9 ? 'º' : '';
+    const fmt = n >= 1000 ? n.toLocaleString('pt-BR') : String(n);
+    return { id: n + suf, r: 'Art. ' + fmt + ordn + suf, fim: m[0].length };
+  }
+  function cortaChars(bl, n) {
+    const c = bl.cloneNode(true);
+    let falta = n;
+    const w = c.ownerDocument.createTreeWalker(c, 4);
+    const nos = []; let x; while ((x = w.nextNode())) nos.push(x);
+    for (const tn of nos) {
+      if (falta <= 0) break;
+      const s = tn.nodeValue;
+      if (s.length <= falta) { falta -= s.length; tn.nodeValue = ''; }
+      else { tn.nodeValue = s.slice(falta).replace(/^\s+/, ''); falta = 0; }
+    }
+    c.querySelectorAll('span.rotulo').forEach(sp => { if (!ws(sp.textContent)) sp.remove(); });
+    return c;
+  }
+  function artigoSo(txt) {
+    const m = RE_ARTIGO_SO.exec(txt);
+    if (!m) return null;
+    const g = m[1]; let n;
+    if (/^\d+$/.test(g)) n = +g;
+    else if (/^[IVXLC]+$/.test(g)) n = romano(g);
+    else {
+      const p = g.toLowerCase().split(/\s+/);
+      if (p.length === 2 && BASE10[p[0]] && ORD[p[1]]) n = BASE10[p[0]] + ORD[p[1]];
+      else if (p.length === 1 && ORD[p[0]]) n = ORD[p[0]];
+      else if (p.length === 1 && BASE10[p[0]]) n = BASE10[p[0]];
+      else return null;
+    }
+    let rot = ws(txt).replace(/[.:\-– ]+$/, '');
+    if (/^ARTIGO/.test(rot)) rot = 'Artigo ' + rot.split(/\s+/).slice(1).join(' ');
+    rot = rot.replace(/\s+([º°ª])/g, '$1');
+    return [n, rot];
+  }
+  function fechaAspas(txt) {
+    const t = txt.replace(/\s+$/, '');
+    return /[”"»]\s*(\((NR|AC)\))?\s*[;.,]?\s*(\([^()]*\))?\s*$/.test(t) || /\((NR|AC)\)\s*[;.,]?\s*(\([^()]*\))?\s*$/.test(t);
+  }
+  /* texto do bloco: elementos em linha sem separador; <br> vira espaço (tabelas: tudo separado por espaço) */
+  function textoBloco(bl, tabela) {
+    const out = []; const w = bl.ownerDocument.createTreeWalker(bl, 5); let x;
+    while ((x = w.nextNode())) { if (x.nodeType === 3) out.push(x.nodeValue); else if (x.nodeName === 'BR') out.push(' '); }
+    return out.join(tabela ? ' ' : '');
+  }
+  function ehRubrica(bl, txt) {
+    if (txt.length > 110 || txt.length < 3 || RE_ART.test(txt) || bl.querySelector('span.rotulo')) return false;
+    if (RE_HEAD.test(txt) || /:$/.test(txt) || /^(§|[IVXLC]+\s*[-–]|[a-z]\))/.test(txt)) return false;
+    const bs = [...bl.querySelectorAll('b,strong')].map(b => textoBloco(b)).join('');
+    return ws(bs).length >= txt.length - 2;
+  }
+
+  function parse(html, opt) {
+    opt = opt || {};
+    const adctAuto = opt.adct !== false;
+    const doc = new DOMParser().parseFromString('<!DOCTYPE html><html><body>' + preHtml(html) + '</body></html>', 'text/html');
+    if (opt.manterDel) doc.querySelectorAll('del,s,strike').forEach(x => x.replaceWith(...x.childNodes));
+    // dispositivo revogado: o texto antigo vem riscado; fica só o rótulo e a nota
+    doc.querySelectorAll('p').forEach(p => {
+      const dels = p.querySelectorAll('del,s,strike');
+      if (!dels.length) return;
+      let fora = '';
+      const w = doc.createTreeWalker(p, 4); let x;
+      while ((x = w.nextNode())) if (!x.parentElement.closest('del,s,strike')) fora += x.nodeValue;
+      const sp = dels[0].querySelector('span.rotulo');
+      if (sp && /Revogad|VETAD|Vetad|Suprimid/.test(fora)) dels[0].replaceWith(sp);
+    });
+    doc.querySelectorAll('del,s,strike').forEach(x => x.remove());
+    doc.querySelectorAll('[style]').forEach(x => { if (/line-through/i.test(x.getAttribute('style'))) x.remove(); });
+    const raiz = doc.body;
+    const linhas = []; let cur = null, modo = 'pre', adct = false, pend = null, anexos = 0, aspas = false, nAspas = 0, pendRub = null;
+    const ids = {};
+    const novoHead = (x, n, bruto) => {
+      if (bruto != null && /\b[A-ZÁÉÍÓÚÂÊÔÃÕÇ] [A-ZÁÉÍÓÚÂÊÔÃÕÇ] [A-ZÁÉÍÓÚÂÊÔÃÕÇ]\b/.test(bruto)) {
+        x = bruto.trim().replace(/[ \t\r\n\u00a0]{2,}/g, '|').replace(/([A-ZÁÉÍÓÚÂÊÔÃÕÇ]) (?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/g, '$1').replace(/\|/g, ' ');
+      }
+      linhas.push({ t: 'h', n, x: ws(x.replace(RE_NOTA, '')).replace(RE_TRACO, '$1 — ') }); cur = null;
+    };
+    const unico = base => { let id = base, k = 2; while (ids[id]) id = base + '~' + (k++); ids[id] = 1; return id; };
+    for (const [kind, bl] of blocos(raiz)) {
+      if (kind === 'alt') {
+        if (cur && modo !== 'fim') {
+          if (bl.nodeType === 3) { const t = ws(bl.nodeValue); if (t) cur.h += '<p>' + t + '</p>'; }
+          else if (/^H[1-6]$/.test(bl.tagName)) { const t = limpa(bl); if (t) cur.h += '<p><b>' + t + '</b></p>'; }
+          else cur.h += limpa(bl);
+        }
+        aspas = false; continue;
+      }
+      if (kind === 'txt') { const t = ws(bl.nodeValue); if (cur && t) cur.h += '<p>' + t + '</p>'; continue; }
+      const txt = ws(textoBloco(bl, kind === 'table'));
+      if (!txt && (kind !== 'table' || !bl.querySelector('img,td'))) continue;
+      if ((temClasse(bl, FIM) || (bl.querySelector('.data-assinatura,.referenda') && txt.length < 400)) && !(kind === 'p' && rotuloArt(bl))) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
+      if (kind === 'p' && txt.length < 200 && /^(Bras[íi]lia|Rio de Janeiro|Florian[óo]polis|Porto Alegre|Pal[áa]cio)\b.{0,80}\d{4}/.test(txt)) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
+      const abre = !!txt && '“"‘«'.includes(txt[0]);
+      if (aspas) {
+        nAspas++;
+        if ((/^h[1-4]$/.test(kind) && !abre) || nAspas > 400) aspas = false;
+        else { if (cur) cur.h += limpa(bl); if (fechaAspas(txt)) aspas = false; continue; }
+      }
+      if (abre && cur && cur.t === 'a') { cur.h += limpa(bl); aspas = !fechaAspas(txt); nAspas = 0; continue; }
+      if (kind === 'p' && modo === 'corpo' && ehRubrica(bl, txt)) { if (pendRub && cur) cur.h += '<p><b>' + pendRub + '</b></p>'; pendRub = txt; continue; }
+      const aso = (['p', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(kind) && txt.length < 40) ? artigoSo(txt) : null;
+      if (aso && (modo !== 'pre' || (anexos === 0 && aso[0] === 1))) {
+        const id = unico((anexos ? 'x' + anexos + '-' : 'c') + aso[0]);
+        cur = { t: 'a', id, r: aso[1], h: '' }; linhas.push(cur);
+        if (modo === 'pre' || modo === 'fim') modo = 'corpo';
+        pend = null; continue;
+      }
+      const ehTag = /^h[1-6]$/.test(kind);
+      const cls = bl.getAttribute('class') || '';
+      const ehCentro = kind === 'p' && (/\bcentralizado\b/.test(cls) || /center/i.test(bl.getAttribute('align') || '')) && txt.length < 220 && !RE_ART.test(txt);
+      const up = txt.toUpperCase();
+      if (adctAuto && up.includes('ATO DAS DISPOSI') && up.includes('TRANSIT') && txt.length < 120) { adct = true; modo = 'corpo'; novoHead('ATO DAS DISPOSIÇÕES CONSTITUCIONAIS TRANSITÓRIAS', 1); continue; }
+      if (/^PRE[ÂA]MBULO$/.test(up.replace(/[ .:]+$/, ''))) { cur = { t: 'p', id: 'preambulo', r: 'Preâmbulo', h: '' }; linhas.push(cur); continue; }
+      if (RE_ANEXO.test(txt) && txt.length < 200 && (ehTag || ehCentro || modo === 'fim' || txt === txt.toUpperCase())) {
+        anexos++; modo = 'anexo'; cur = { t: 'x', id: 'anexo-' + anexos, r: txt.slice(0, 60), h: '' }; linhas.push(cur); continue;
+      }
+      if ((ehTag || ehCentro || (kind === 'p' && RE_HEAD.test(txt) && txt.length < 200 && !bl.querySelector('span.rotulo'))) && modo !== 'anexo') {
+        if (modo === 'fim' && !RE_HEAD.test(txt)) continue;
+        if (modo === 'pre' && !RE_HEAD.test(txt) && !ehTag) continue;
+        if (modo !== 'pre' || RE_HEAD.test(txt) || ehTag) modo = 'corpo';
+        if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && !RE_HEAD.test(txt)) { linhas[linhas.length - 1].x += ' — ' + ws(txt.replace(RE_NOTA, '')); pend = null; continue; }
+        if (RE_HEAD.test(txt) || ehTag) { novoHead(txt, RE_HEAD.test(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
+        else { novoHead(txt, 4); pend = null; }
+        continue;
+      }
+      pend = null;
+      // vários artigos revogados de uma vez ("Arts. 65 e 66 (Revogados...)")
+      const mg = kind === 'p' && modo !== 'fim' ? RE_ARTS_GRUPO.exec(txt) : null;
+      if (mg) {
+        const n1 = parseInt(mg[1].replace(/\./g, ''), 10); const suf = (mg[2] || '').toUpperCase();
+        const id = unico((adct ? 'ADCT-' : (modo === 'anexo' ? 'x' + anexos + '-' : '')) + n1 + suf);
+        const corpo = mg[0].replace(/^\s*Arts\.?/, '').replace(/(\d)\.(?!\d)/g, '$1');
+        const rot = 'Arts. ' + corpo.replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '');
+        const resto = ws(txt.slice(mg[0].length)).replace(/^[\s.;:,–-]+/, '');
+        cur = { t: 'a', id, r: (adct ? 'ADCT ' : '') + rot, h: resto ? '<p>' + resto + '</p>' : '' }; linhas.push(cur);
+        modo = 'corpo'; continue;
+      }
+      const ra = kind === 'p' ? rotuloArt(bl) : null;
+      if (ra) {
+        let id = ra.id, r = ra.r;
+        if (modo === 'anexo') id = 'x' + anexos + '-' + id;
+        else if (adct) { id = 'ADCT-' + id; r = 'ADCT ' + r; }
+        id = unico(id);
+        cur = { t: 'a', id, r, h: limpa(cortaChars(bl, ra.fim)) };
+        if (pendRub) { cur.rb = pendRub; pendRub = null; }
+        linhas.push(cur); modo = 'corpo'; continue;
+      }
+      if (pendRub && cur) cur.h += '<p><b>' + pendRub + '</b></p>';
+      pendRub = null;
+      if (modo === 'fim' || !cur) continue;
+      cur.h += limpa(bl);
+    }
+    const out = [];
+    for (const l of linhas) {
+      if (l.t === 'h') { out.push(l); continue; }
+      let h = l.h;
+      if (h && !h.startsWith('<')) h = '<p>' + h + '</p>';
+      h = marcaNotas(h); l.h = h;
+      if (l.t === 'a') {
+        const semNota = h.replace(/<span class="nt">.*?<\/span>/g, '');
+        const semRot = semNota.replace(/<span class="r">.*?<\/span>/g, '');
+        const puro = ws(semNota.replace(/<[^>]+>/g, ' '));
+        const resto = semRot.replace(/<[^>]+>/g, ' ').replace(/[\s.;:,–\-()]+/g, '');
+        l.rv = (!resto || /^(Revogad[oa]s?|VETAD[OA]S?|Vetad[oa]s?|Suprimid[oa])+$/i.test(resto) || (RE_REVOGADO.test(puro) && puro.length < 120)) ? 1 : 0;
+      }
+      out.push(l);
+    }
+    while (out.length && out[out.length - 1].t === 'h') out.pop();
+    if (!out.some(l => l.t !== 'h')) out.splice(0, out.length, { t: 'x', id: 'texto', r: 'Texto', h: marcaNotas(limpa(raiz)) });
+    return out;
+  }
+  /* texto puro de uma célula (para busca e voz) */
+  function textoDe(html) {
+    const d = document.createElement('div'); d.innerHTML = html || ''; return ws(d.textContent);
+  }
+  root.Parser = { parse, textoDe, ws };
+})(typeof window !== 'undefined' ? window : globalThis);

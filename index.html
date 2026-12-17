@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leis em Tabelas — código anotado</title>
+<meta name="description" content="Leis cobradas nos concursos da magistratura estadual e federal, artigo por artigo, em tabelas para anotar.">
+<meta name="theme-color" content="#1f3a5f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/mapas.css">
+<script>try{var c=JSON.parse(localStorage.getItem('lt-cfg')||'{}');if(c.tema==='dark')document.documentElement.dataset.theme='dark';if(c.fs)document.documentElement.style.setProperty('--fs',c.fs+'px')}catch(e){}</script>
+</head>
+<body>
+<header id="topo">
+ <button class="bt ico so-lei" id="bSum" title="Mostrar ou esconder o sumário">☰</button>
+ <a class="bt ico" id="bIni" href="#/" title="Página inicial">⌂</a>
+ <div class="tt"><b id="tTit">Leis em Tabelas</b><small id="tSub">código anotado em tabelas</small></div>
+ <div class="grp so-lei topo-larga">
+  <button class="bt ico" id="bAnt" title="Artigo anterior (Alt+↑)">↑</button>
+  <button class="bt ico" id="bProx" title="Próximo artigo (Alt+↓)">↓</button>
+ </div>
+ <div id="busca-lei" class="so-lei">
+  <input type="search" id="qLei" placeholder="Buscar nesta lei" autocomplete="off">
+  <span class="cont" id="qCont"></span>
+  <button class="bt ico" id="qAnt" title="Resultado anterior">‹</button>
+  <button class="bt ico" id="qProx" title="Próximo resultado">›</button>
+ </div>
+ <div class="grp">
+  <button class="bt ico so-lei" id="bBuscaCel" title="Buscar nesta lei">⌕</button>
+  <button class="bt ico so-lei topo-larga" id="bFonteMenos" title="Diminuir a letra">A−</button>
+  <button class="bt ico so-lei topo-larga" id="bFonteMais" title="Aumentar a letra">A+</button>
+  <button class="bt ico so-lei" id="bAnotar" title="Modo anotação: um toque numa célula já começa a escrever">✎</button>
+  <button class="bt ico so-lei" id="bLer" title="Ler em voz alta a partir do artigo na tela">🔊</button>
+  <button class="bt ico" id="pontoBk" title="Configurações">⚙</button>
+ </div>
+</header>
+
+<nav id="sum" aria-label="Sumário de artigos">
+ <div class="sum-cab">
+  <div class="sum-tt"><span id="sumTit">Sumário</span><button class="bt ico" id="bSumX" title="Fechar o sumário" style="width:28px;min-height:28px;background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.2)">×</button></div>
+  <div class="abas"><button data-aba="art" class="on">Artigos</button><button data-aba="est">Estrutura</button></div>
+  <form class="ir" id="irForm"><input id="irArt" inputmode="text" placeholder="Ir para o art. (ex.: 5, 1.358-A)" autocomplete="off"><button type="submit">Ir</button></form>
+  <div class="prog" id="sumProg"><span>0%</span><i><b style="width:0"></b></i></div>
+ </div>
+ <div class="lista" id="sumLista"></div>
+</nav>
+
+<main id="main"></main>
+
+<div id="edbar" class="vidro" role="toolbar" aria-label="Formatação">
+ <div class="grp">
+  <button data-cmd="undo" title="Desfazer (Ctrl+Z)">↶</button><button data-cmd="redo" title="Refazer (Ctrl+Y)">↷</button>
+ </div><span class="sep"></span>
+ <div class="grp">
+  <button data-cmd="bold" title="Negrito (Ctrl+B)"><b>N</b></button>
+  <button data-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
+  <button data-cmd="underline" title="Sublinhado (Ctrl+U)"><u>S</u></button>
+  <button data-cmd="strikeThrough" title="Tachado"><s>T</s></button>
+  <button data-cmd="superscript" title="Sobrescrito">x²</button>
+ </div><span class="sep"></span>
+ <div class="grp">
+  <input type="color" id="edCor" value="#c0392b" title="Cor da letra">
+  <button data-cmd="foreColor" title="Aplicar a cor da letra">A</button>
+  <input type="color" id="edFundo" value="#fff176" title="Cor do marca-texto">
+  <button data-cmd="hiliteColor" title="Aplicar o marca-texto">▮</button>
+  <select id="edTam" title="Tamanho da letra"><option value="">Tam.</option><option value="2">pequena</option><option value="3">normal</option><option value="4">grande</option><option value="5">maior</option></select>
+ </div><span class="sep"></span>
+ <div class="grp">
+  <button data-cmd="insertUnorderedList" title="Lista com marcadores">•≡</button>
+  <button data-cmd="insertOrderedList" title="Lista numerada">1≡</button>
+  <button data-cmd="justifyLeft" title="Alinhar à esquerda">⇤</button>
+  <button data-cmd="justifyFull" title="Justificar">☰</button>
+  <button data-cmd="justifyCenter" title="Centralizar">↔</button>
+ </div><span class="sep"></span>
+ <div class="grp">
+  <button id="edLink" title="Vincular a um artigo (desta ou de outra lei)">🔗</button>
+  <button id="edTabela" title="Inserir uma tabela nesta célula">⊞</button>
+  <button data-cmd="removeFormat" title="Limpar a formatação">⌫ᶠ</button>
+ </div>
+ <div class="grp tbl-ops"><span class="sep"></span>
+  <button data-t="linAcima" title="Inserir linha acima">↥</button><button data-t="linAbaixo" title="Inserir linha abaixo">↧</button>
+  <button data-t="colEsq" title="Inserir coluna à esquerda">⇠</button><button data-t="colDir" title="Inserir coluna à direita">⇢</button>
+  <button data-t="mesclaDir" title="Mesclar com a célula à direita">⊟→</button><button data-t="mesclaBaixo" title="Mesclar com a célula de baixo">⊟↓</button>
+  <button data-t="divide" title="Dividir a célula mesclada">⊞÷</button>
+  <button data-t="delLin" title="Excluir a linha">✕≡</button><button data-t="delCol" title="Excluir a coluna">✕‖</button><button data-t="delTab" title="Excluir a tabela">✕⊞</button>
+ </div>
+ <span class="sep"></span><button id="edOk" class="bt pri" title="Concluir (Esc)">Concluir</button>
+</div>
+
+<div id="menu" class="menu vidro" role="menu"></div>
+
+<div id="selpop" class="vidro" role="toolbar" aria-label="Canetas">
+ <button class="m1" data-p="m1" title="Marca-texto amarelo"></button><button class="m2" data-p="m2" title="Marca-texto verde"></button>
+ <button class="m3" data-p="m3" title="Marca-texto azul"></button><button class="m4" data-p="m4" title="Marca-texto rosa"></button>
+ <button class="f1" data-p="f1" title="Letra vermelha">A</button><button class="f2" data-p="f2" title="Letra azul">A</button><button class="f3" data-p="f3" title="Letra verde">A</button>
+ <button class="u1" data-p="u1" title="Sublinhar">S</button>
+ <button data-p="x" title="Tirar a caneta do trecho">⌫</button>
+ <button data-p="ler" title="Ler o trecho em voz alta">🔊</button>
+ <button data-p="copiar" title="Copiar com a referência">⧉</button>
+</div>
+
+<div id="leitor" class="vidro" role="region" aria-label="Leitura em voz">
+ <button id="tPrev" title="Trecho anterior">⏮</button><button id="tPlay" title="Ler / pausar">▶</button><button id="tNext" title="Próximo trecho">⏭</button><button id="tStop" title="Parar">⏹</button>
+ <select id="tVel" title="Velocidade"><option value="0.8">0,8×</option><option value="0.9">0,9×</option><option value="1" selected>1×</option><option value="1.15">1,15×</option><option value="1.3">1,3×</option><option value="1.5">1,5×</option><option value="1.75">1,75×</option><option value="2">2×</option></select>
+ <span id="tSt"></span>
+</div>
+<div id="tInst" class="vidro"><div id="tInstTx">A voz Faber precisa ser instalada uma vez neste navegador (cerca de 93 MB). Depois funciona sem internet.</div><div class="barra"><b id="tBar"></b></div>
+ <div style="display:flex;gap:8px;justify-content:flex-end"><button class="bt" id="tInstNo">Usar a voz do sistema</button><button class="bt pri" id="tInstOk">Instalar a voz Faber</button></div></div>
+
+<div id="dlg" class="dlg" role="dialog" aria-modal="true"><div class="box vidro"><header><h3 id="dlgTit"></h3><button class="bt ico" id="dlgX" title="Fechar (Esc)">×</button></header><div class="corpo" id="dlgCorpo"></div><div class="rod" id="dlgRod"></div></div></div>
+
+<div id="avisos" aria-live="polite"></div>
+<div id="carregando"><div class="vidro" id="carregandoTx">Carregando…</div></div>
+
+<div id="mapa-ed" role="dialog" aria-label="Editar mapa mental"><div class="me-box vidro" tabindex="-1">
+ <div class="me-top">
+  <div class="me-tt"><small>Mapa mental</small><b id="me-titulo"></b></div>
+  <div class="me-grp">
+   <button data-me="filho" title="Cria um ramo abaixo do nó selecionado (Tab)"><i>↳</i><span>Ramo abaixo</span></button>
+   <button data-me="irmao" title="Cria um ramo ao lado, no mesmo nível (Enter)"><i>⇉</i><span>Ramo ao lado</span></button>
+   <button data-me="acima" title="Cria um nível intermediário acima do nó (Shift+Enter)"><i>⤒</i><span>Nível acima</span></button>
+   <button data-me="rec" id="me-rec-b" title="Recolhe ou expande os ramos do nó (espaço)"><i>⊖</i><span>Recolher</span></button>
+   <button data-me="del" class="warn" title="Exclui o nó selecionado; os ramos dele sobem (Delete)"><i>⌫</i><span>Excluir</span></button>
+  </div>
+  <div class="me-grp">
+   <button data-me="ligar" title="Cria uma seta do nó selecionado para outro nó"><i>↗</i><span>Ligar</span></button>
+   <button data-me="mover" title="Muda o ramo de lugar: depois clique no nó que vai ficar acima dele"><i>✥</i><span>Mover</span></button>
+   <button data-me="antes" title="Passa o ramo para antes do anterior"><i>◂</i><span>Antes</span></button>
+   <button data-me="depois" title="Passa o ramo para depois do seguinte"><i>▸</i><span>Depois</span></button>
+  </div>
+  <div class="me-grp">
+   <button id="me-undo" title="Desfazer (Ctrl+Z)"><i>↶</i><span>Desfazer</span></button>
+   <button id="me-redo" title="Refazer (Ctrl+Y)"><i>↷</i><span>Refazer</span></button>
+  </div>
+  <div class="me-grp me-zoom"><button id="me-zmenos" title="Diminuir">−</button><span id="me-zv">100%</span><button id="me-zmais" title="Aumentar">+</button><button id="me-zfit" title="Caber na tela">⤢</button></div>
+ </div>
+ <div class="me-corpo">
+  <div id="me-tela"></div>
+  <aside class="me-lado">
+   <div id="me-pno" hidden>
+    <h4>Nó selecionado</h4>
+    <label>Título<textarea id="me-tit" rows="2" placeholder="título do nó (cada linha é uma linha no mapa)"></textarea></label>
+    <label>Texto<textarea id="me-txt" rows="3" placeholder="explicação, em letra menor"></textarea></label>
+    <label>Base legal<textarea id="me-base" rows="1" placeholder="sai em itálico (ex.: art. 1.015 do CPC)"></textarea></label>
+    <div class="me-neg"><label class="chk"><input type="checkbox" id="me-ntit"> título em negrito</label><label class="chk"><input type="checkbox" id="me-ntxt"> texto em negrito</label></div>
+    <div class="me-rot">Estilo</div><div id="me-estilos" class="me-estilos"></div>
+    <div class="me-cores"><label>Fundo<input type="color" id="me-fundo"></label><label>Borda<input type="color" id="me-borda"></label><label>Título<input type="color" id="me-ctit"></label><label>Texto<input type="color" id="me-ctxt"></label></div>
+    <label>Forma<select id="me-forma"><option value="rbox">caixa arredondada</option><option value="box">retângulo</option><option value="nota">nota (observação)</option><option value="losango">losango</option><option value="elipse">elipse</option></select></label>
+    <div class="me-acoes"><button id="me-rec" data-me="rec">⊖ Recolher ramo</button><button id="me-delramo" data-me="delramo" class="warn">Excluir o ramo inteiro</button></div>
+   </div>
+   <div id="me-plig" hidden>
+    <h4>Seta selecionada</h4>
+    <label>Rótulo<input id="me-erot" type="text" placeholder="ex.: sim, não, 15 dias"></label>
+    <div class="me-rot">Cor</div><div id="me-esetas" class="me-estilos setas"></div>
+    <div class="me-cores"><label>Outra cor<input type="color" id="me-ecor"></label></div>
+    <label class="chk"><input type="checkbox" id="me-etrac"> tracejada</label>
+    <label class="chk"><input type="checkbox" id="me-elado"> destino ao lado (no mesmo nível)</label>
+    <div class="me-acoes"><button id="me-edel" class="warn">Excluir a seta</button></div>
+   </div>
+   <div id="me-pmapa">
+    <h4>Mapa</h4>
+    <label>Direção<select id="me-dir"><option value="TB">de cima para baixo</option><option value="LR">da esquerda para a direita</option></select></label>
+    <label>Espaçamento<select id="me-esp"><option value="compacto">compacto</option><option value="normal">normal</option><option value="amplo">amplo</option></select></label>
+    <div class="me-acoes"><button data-me="tudo">⊕ Expandir todos os ramos</button></div>
+    <p class="me-dica">Clique num nó para editar o texto, as cores e a forma, ou numa seta para mudar o rótulo e o estilo. Tab cria um ramo abaixo, Enter um ramo ao lado, Delete exclui, espaço recolhe ou expande.</p>
+   </div>
+  </aside>
+ </div>
+ <div class="me-rod"><div id="me-st"></div>
+  <button id="me-orig" class="me-sec" title="Apaga este mapa">✕ Excluir mapa</button>
+  <button id="me-no" class="me-sec" title="Fecha sem salvar (Esc)">Cancelar</button>
+  <button id="me-ok" class="me-pri" title="Salva o mapa neste navegador">✓ Salvar</button></div>
+</div></div>
+
+<script src="js/frases.js"></script>
+<script src="js/abreviaturas.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/app.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/canetas.js"></script>
+<script src="js/mapas.js"></script>
+<script src="js/voz.js"></script>
+<script src="js/config.js"></script>
+<script>APP.inicia()</script>
+</body>
+</html>

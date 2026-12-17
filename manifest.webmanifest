@@ -1,0 +1,16 @@
+{
+  "name": "Leis em Tabelas — código anotado",
+  "short_name": "Leis em Tabelas",
+  "description": "Leis cobradas nos concursos da magistratura, artigo por artigo, em tabelas para anotar.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#1f3a5f",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icone.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icone-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

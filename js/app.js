@@ -1,0 +1,887 @@
+/* =====================================================================
+   Leis em Tabelas — núcleo: dados, rotas, início, lei em tabela, sumário,
+   navegação, estudado, busca, progresso, cópia de segurança e pacotes.
+   ===================================================================== */
+'use strict';
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
+const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const hoje = () => new Date().toISOString().slice(0, 10);
+const dataBR = iso => { if (!iso) return ''; const [a, m, d] = String(iso).slice(0, 10).split('-'); return `${+d}/${+m}/${a}`; };
+const domId = id => 'a-' + String(id).replace(/[^\w-]/g, '_');
+function deb(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+function aviso(t, tipo, ms) {
+  const d = document.createElement('div'); d.className = tipo || ''; d.textContent = t; $('#avisos').appendChild(d);
+  setTimeout(() => d.remove(), ms || (tipo === 'erro' ? 7000 : 3800));
+}
+function carregando(t) { const c = $('#carregando'); if (t) { $('#carregandoTx').textContent = t; c.classList.add('on'); } else c.classList.remove('on'); }
+
+/* ---------------- armazenamento ---------------- */
+const DB = {
+  _p: null,
+  abre() {
+    if (this._p) return this._p;
+    this._p = new Promise((res, rej) => {
+      const r = indexedDB.open('leis-em-tabelas', 1);
+      r.onupgradeneeded = () => { const d = r.result; ['ud', 'leis', 'kv'].forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s); }); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return this._p;
+  },
+  async get(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const q = d.transaction(st).objectStore(st).get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async put(st, k, v) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  async del(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).delete(k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  async tudo(st) {
+    const d = await this.abre();
+    return new Promise((res, rej) => {
+      const out = {}; const q = d.transaction(st).objectStore(st).openCursor();
+      q.onsuccess = () => { const c = q.result; if (c) { out[c.key] = c.value; c.continue(); } else res(out); }; q.onerror = () => rej(q.error);
+    });
+  },
+};
+const COLS0 = [{ k: 'art', n: 'Art.', w: 96 }, { k: 'txt', n: 'Texto da lei', w: 3 }, { k: 'an', n: 'Anotações', w: 2.2 }, { k: 'jur', n: 'Jurisprudência', w: 1.8 }];
+const CFG0 = { tema: 'light', fs: 15, notas: true, revogados: true, cols: COLS0, disc: {}, discNovas: [], leiDisc: {}, voz: { voz: 'faber', vel: '1', seg: true, an: false, par: true }, bk: 0, ultima: null, mudou: 0 };
+const CFG = (() => { let c = {}; try { c = JSON.parse(localStorage.getItem('lt-cfg') || '{}'); } catch (e) { } return Object.assign(JSON.parse(JSON.stringify(CFG0)), c); })();
+function salvaCfg() { try { localStorage.setItem('lt-cfg', JSON.stringify(CFG)); } catch (e) { aviso('Não foi possível gravar a configuração neste navegador.', 'erro'); } }
+function marcaMudanca() { CFG.mudou = Date.now(); salvaCfg(); APP.pontoBackup(); }
+
+/* ---------------- estado ---------------- */
+const APP = {
+  cat: null, leis: {}, disc: [], lei: null, ud: null, linhas: [], rowsAtivas: [], resumo: {}, artAtual: null,
+  CORES: { constitucional: '#22407a', administrativo: '#5e4587', civil: '#2e6f73', proccivil: '#2e5c8a', consumidor: '#8a6418', eca: '#8d3560', empresarial: '#76472c',
+    penal: '#9b2c2c', procpenal: '#8f4a24', eleitoral: '#6b3a79', tributario: '#4c6b2e', previdenciario: '#8a4a2e', ambiental: '#276841', internacional: '#3f4683',
+    dh: '#853241', humanistica: '#57493d', cnj: '#2d5f76', sc: '#2e6b58', rs: '#6d2338' },
+  CORX: ['#3d6b8c', '#7a5c2e', '#5b7d3a', '#8c3d6b', '#2f7a7a', '#6b4f9c', '#9c5b2f', '#4a6b8a'],
+  GRUPOS: [['privado', 'Direito Privado'], ['publico', 'Direito Público'], ['penal', 'Direito Penal']],
+};
+
+/* ---------------- dados do usuário (por lei) ---------------- */
+function udNovo() { return { c: {}, ins: [], est: {}, hl: {}, mapas: {}, alt: {}, sp: {}, st: {}, orf: {}, pk: {}, cols: null, t: 0 }; }
+APP.udDe = async id => { const u = await DB.get('ud', id); return Object.assign(udNovo(), u || {}); };
+APP.salvaUD = deb(async () => {
+  if (!APP.lei || !APP.ud) return;
+  APP.ud.t = Date.now();
+  try { await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); }
+  catch (e) { aviso('Não foi possível salvar neste navegador: ' + e.message, 'erro'); }
+}, 350);
+APP.salvaUDJa = async () => { if (!APP.lei || !APP.ud) return; APP.ud.t = Date.now(); await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); };
+
+/* ---------------- catálogo e disciplinas ---------------- */
+APP.carregaCatalogo = async function (fresco) {
+  let cat = null;
+  try {
+    const r = await fetch('dados/catalogo.json' + (fresco ? '?t=' + Date.now() : ''), { cache: fresco ? 'no-store' : 'default' });
+    if (r.ok) { cat = await r.json(); await DB.put('kv', 'catalogo', cat); }
+  } catch (e) { }
+  if (!cat) cat = await DB.get('kv', 'catalogo');
+  if (!cat) throw new Error('não foi possível carregar o catálogo de leis (sem internet e sem cópia neste aparelho)');
+  APP.cat = cat;
+  APP.montaLeis();
+  return cat;
+};
+APP.montaLeis = function () {
+  const leis = {};
+  APP.cat.leis.forEach(l => { leis[l.id] = Object.assign({}, l); });
+  (CFG.custom || []).forEach(l => { leis[l.id] = Object.assign({ custom: true, tb: [], e: '' }, l); });
+  Object.entries(CFG.leiDisc || {}).forEach(([id, d]) => { if (leis[id]) leis[id].d = d; });
+  APP.leis = leis;
+  const base = APP.cat.disciplinas.map((d, i) => ({ k: d.k, nome: d.nome, g: d.g, o: i * 10 }));
+  (CFG.discNovas || []).forEach((d, i) => base.push({ k: d.k, nome: d.nome, g: d.g, o: 1000 + i * 10, nova: true }));
+  base.forEach(d => { const o = (CFG.disc || {})[d.k]; if (o) Object.assign(d, o); d.cor = d.cor || APP.CORES[d.k] || APP.CORX[Math.abs([...d.k].reduce((a, c) => a + c.charCodeAt(0), 0)) % APP.CORX.length]; });
+  base.sort((a, b) => a.o - b.o);
+  APP.disc = base;
+};
+APP.discDe = k => APP.disc.find(d => d.k === k);
+APP.corLei = id => { const l = APP.leis[id]; const d = l && APP.discDe(l.d); return d ? d.cor : '#2e6f73'; };
+APP.leisDaDisc = k => Object.values(APP.leis).filter(l => l.d === k || (l.tb || []).includes(k));
+
+/* ---------------- resumo (progresso e anotações por lei) ---------------- */
+APP.carregaResumo = async () => { APP.resumo = (await DB.get('kv', 'resumo')) || {}; };
+APP.atualizaResumo = deb(async () => {
+  if (!APP.lei || !APP.ud) return;
+  const arts = APP.lei.linhas.filter(l => l.t === 'a' && !l.rv);
+  const e = arts.filter(a => APP.ud.est[a.id]).length;
+  const an = Object.values(APP.ud.c).filter(c => c && Object.values(c).some(v => v && String(v).replace(/<[^>]+>/g, '').trim())).length;
+  APP.resumo[APP.lei.id] = { e, n: arts.length, a: an, t: Date.now() };
+  await DB.put('kv', 'resumo', APP.resumo);
+  APP.mostraProgresso();
+}, 500);
+
+/* ---------------- rotas ---------------- */
+APP.rota = async function () {
+  const h = decodeURIComponent(location.hash || '#/');
+  const m = h.match(/^#\/lei\/([^/]+)(?:\/(.+))?$/);
+  if (window.Voz) Voz.parar && Voz.parar(false);
+  Dlg.fecha(); Menu.fecha(); if (window.Editor && Editor.cel) Editor.conclui();
+  if (m) { await APP.abreLei(m[1], m[2]); return; }
+  if (/^#\/receber/.test(h)) { APP.inicio(); Atualiza.receberPortal(); return; }
+  APP.inicio();
+};
+
+/* ---------------- página inicial ---------------- */
+APP.inicio = function () {
+  document.body.classList.remove('em-lei', 'sum-aberto');
+  document.documentElement.style.setProperty('--dcs', '#1f3a5f');
+  APP.lei = null; APP.ud = null; APP.linhas = [];
+  $('#tTit').textContent = 'Leis em Tabelas';
+  $('#tSub').textContent = 'código anotado em tabelas · magistratura estadual e federal';
+  document.title = 'Leis em Tabelas — código anotado';
+  const normas = Object.values(APP.leis).filter(l => !l.pk);
+  const tot = normas.length;
+  const nArt = normas.reduce((a, l) => a + (l.n || 0), 0);
+  let h = `<section class="ini-cab"><h1>Leis em Tabelas</h1>
+   <p>${tot} normas dos editais da magistratura (TJSC, TJRS e TRF5), ${nArt.toLocaleString('pt-BR')} artigos, cada um numa linha para anotar. Texto oficial atualizado em ${dataBR(APP.cat.versao)}.</p>
+   <div class="ini-busca"><input type="search" id="qIni" placeholder="Procurar lei por nome, número ou sigla (ex.: CDC, 8.078, improbidade)" autocomplete="off">
+   <button class="bt" id="bBuscaTodas" title="Procura o termo no texto e nas anotações de todas as leis">Buscar no texto de todas as leis</button></div></section>`;
+  const ult = CFG.ultima && APP.leis[CFG.ultima.lei];
+  h += `<div class="ini-cont">${ult ? `<a class="bt" href="#/lei/${ult.id}${CFG.ultima.art ? '/' + encodeURIComponent(CFG.ultima.art) : ''}">↩ Continuar: ${esc(ult.nome)}${CFG.ultima.art ? ' · art. ' + esc(CFG.ultima.art) : ''}</a>` : ''}
+   <button class="bt" id="bIniCfg">⚙ Configurações</button><button class="bt" id="bIniPacote">⇪ Importar anotações (pacote)</button>
+   <button class="bt" id="bIniAtualiza">⟳ Verificar atualizações</button><button class="bt" id="bIniNova">＋ Incluir lei</button></div>
+   <div id="resBusca" class="cartao oculto"></div>`;
+  APP.GRUPOS.forEach(([g, nome]) => {
+    const ds = APP.disc.filter(d => d.g === g);
+    if (!ds.length) return;
+    h += `<section class="grupo"><h2>${nome}</h2><div class="discs">`;
+    ds.forEach(d => {
+      const ls = APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1));
+      h += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} norma${ls.length === 1 ? '' : 's'}</small></header><ul>`;
+      ls.forEach((l, i) => {
+        const r = APP.resumo[l.id] || {};
+        const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
+        const eds = (l.e || '').split('').map(e => `<i>${{ R: 'TJRS', S: 'TJSC', F: 'TRF5' }[e] || e}</i>`).join('');
+        h += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span><span class="ed">${eds}</span>
+          <span class="tb">${l.n || 0} art.${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
+      });
+      h += `</ul>${ls.length > 12 ? `<button class="mais" data-d="${d.k}">mostrar todas (${ls.length})</button>` : ''}</article>`;
+    });
+    h += '</div></section>';
+  });
+  const main = $('#main'); main.innerHTML = h; window.scrollTo(0, 0);
+  $$('.disc .mais').forEach(b => b.onclick = () => { const art = b.closest('.disc'); const ab = !art.classList.contains('aberta'); art.classList.toggle('aberta', ab); $$('li', art).forEach((li, i) => li.classList.toggle('oculta', !ab && i >= 12)); b.textContent = ab ? 'mostrar menos' : `mostrar todas (${$$('li', art).length})`; });
+  const q = $('#qIni');
+  q.oninput = deb(() => {
+    const t = semAcento(q.value.trim()).replace(/\./g, '');
+    $$('.disc').forEach(art => {
+      let n = 0;
+      $$('li', art).forEach((li, i) => { const ok = !t || li.dataset.nome.replace(/\./g, '').includes(t); li.classList.toggle('oculta', !ok || (!t && i >= 12 && !art.classList.contains('aberta'))); if (ok) n++; });
+      art.classList.toggle('oculto', !!t && !n);
+    });
+  }, 120);
+  q.onkeydown = e => { if (e.key === 'Enter') { const li = $('.disc:not(.oculto) li:not(.oculta) a'); if (li) location.hash = li.getAttribute('href'); } };
+  $('#bBuscaTodas').onclick = () => APP.buscaTodas(q.value.trim());
+  $('#bIniCfg').onclick = () => Config.abre();
+  $('#bIniPacote').onclick = () => Config.abre('pacotes');
+  $('#bIniAtualiza').onclick = () => Atualiza.verifica(true);
+  $('#bIniNova').onclick = () => Atualiza.dialogoColar(null);
+};
+
+/* ---------------- busca em todas as leis ---------------- */
+APP.buscaTodas = async function (termo) {
+  const box = $('#resBusca');
+  if (!termo || termo.length < 3) { aviso('Digite pelo menos 3 letras para buscar no texto das leis.', 'aviso'); return; }
+  const t = semAcento(termo);
+  box.classList.remove('oculto');
+  box.innerHTML = `<h3>Procurando “${esc(termo)}” no texto e nas anotações… <button class="bt" id="bParaBusca">Parar</button></h3><div id="resLista"></div>`;
+  let parar = false; $('#bParaBusca').onclick = () => { parar = true; };
+  const lista = $('#resLista'); let tot = 0, n = 0;
+  const ids = Object.keys(APP.leis);
+  for (const id of ids) {
+    if (parar) break;
+    n++; $('h3', box).firstChild.textContent = `Procurando “${termo}”… ${n} de ${ids.length} leis · ${tot} resultados `;
+    let doc; try { doc = await APP.docDe(id); } catch (e) { continue; }
+    const ud = await APP.udDe(id);
+    for (const l of doc.linhas) {
+      if (l.t === 'h') continue;
+      const partes = [Parser.textoDe((ud.c[l.id] || {}).txt || l.h)];
+      Object.entries(ud.c[l.id] || {}).forEach(([k, v]) => { if (k !== 'txt') partes.push(Parser.textoDe(v)); });
+      const txt = partes.join(' · '); const i = semAcento(txt).indexOf(t);
+      if (i < 0) continue;
+      tot++;
+      if (tot <= 400) {
+        const a = Math.max(0, i - 90), trecho = txt.slice(a, i + termo.length + 150);
+        const j = semAcento(trecho).indexOf(t);
+        lista.insertAdjacentHTML('beforeend', `<div class="it"><a href="#/lei/${id}/${encodeURIComponent(l.id)}">${esc(APP.leis[id].nome)} · ${esc(l.r || '')}</a><p>${a ? '… ' : ''}${esc(trecho.slice(0, j))}<mark class="bs">${esc(trecho.slice(j, j + termo.length))}</mark>${esc(trecho.slice(j + termo.length))} …</p></div>`);
+      }
+    }
+    await new Promise(r => setTimeout(r, 0));
+  }
+  $('h3', box).innerHTML = `${tot} resultado${tot === 1 ? '' : 's'} para “${esc(termo)}”${tot > 400 ? ' (mostrando os 400 primeiros)' : ''}${parar ? ' — busca interrompida' : ''}`;
+};
+
+/* ---------------- texto da lei (com cópia local) ---------------- */
+APP.docDe = async function (id) {
+  const meta = APP.leis[id];
+  if (!meta) throw new Error('lei não encontrada');
+  const c = await DB.get('leis', id);
+  if (meta.custom) { if (c && c.doc) return c.doc; throw new Error('texto desta lei não está neste aparelho'); }
+  if (c && c.doc && (c.h === meta.h || c.local)) return c.doc;
+  try {
+    const r = await fetch('dados/leis/' + id + '.json?v=' + meta.h);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const doc = await r.json();
+    if (c && c.doc && c.h !== meta.h) await Atualiza.comparaEMarca(id, c.doc, doc, 'site');
+    await DB.put('leis', id, { h: meta.h, doc });
+    return doc;
+  } catch (e) {
+    if (c && c.doc) return c.doc;
+    throw e;
+  }
+};
+
+/* ---------------- abrir a lei ---------------- */
+APP.abreLei = async function (id, art) {
+  if (!APP.leis[id]) { aviso('Lei não encontrada: ' + id, 'erro'); location.hash = '#/'; return; }
+  const mesma = APP.lei && APP.lei.id === id;
+  if (!mesma) {
+    carregando('Abrindo ' + APP.leis[id].nome + '…');
+    try {
+      const doc = await APP.docDe(id);
+      APP.lei = Object.assign({}, doc, { id });
+      APP.ud = await APP.udDe(id);
+      APP.desenhaLei();
+    } catch (e) { carregando(); aviso('Não foi possível abrir a lei: ' + e.message, 'erro'); location.hash = '#/'; return; }
+    carregando();
+  }
+  if (art) APP.vaiPara(decodeURIComponent(art), !mesma); else if (!mesma) window.scrollTo(0, 0);
+};
+APP.cols = () => (APP.ud && APP.ud.cols) || CFG.cols;
+APP.aplicaCols = function () {
+  const cols = APP.cols();
+  const tpl = cols.map(c => c.k === 'art' ? Math.max(56, c.w) + 'px' : Math.max(0.3, c.w) + 'fr').join(' ');
+  document.documentElement.style.setProperty('--cols', tpl);
+};
+APP.linhaHTML = function (l, i) {
+  const ud = APP.ud, cols = APP.cols();
+  if (l.t === 'h') return `<div class="ln h n${l.n}" data-k="h:${i}" id="h-${i}"><div class="c">${esc(l.x)}</div></div>`;
+  const c = ud.c[l.id] || {};
+  const sp = ud.sp[l.id] || {};
+  let cel = '', pula = 0;
+  cols.forEach((col, ci) => {
+    if (pula) { pula--; return; }
+    const span = sp[col.k] ? Math.min(sp[col.k], cols.length - ci) : 1;
+    if (span > 1) pula = span - 1;
+    const cl = span > 1 ? ' sp' + span : '';
+    if (col.k === 'art') {
+      const st = ud.st[l.id] || 0;
+      cel += `<div class="c art${cl}"><div class="rot">${esc(l.r || '')}</div>${l.rb ? `<div class="rub">${esc(l.rb)}</div>` : ''}
+        <div class="estr" title="Relevância">${[1, 2, 3].map(n => `<button data-st="${n}" class="${st >= n ? '' : 'v'}" title="${n} estrela${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
+        <div class="ops">${l.t === 'a' ? `<label title="Marcar como estudado"><input type="checkbox" class="cEst"${ud.est[l.id] ? ' checked' : ''}></label>` : ''}<button class="bLer" title="Ler em voz alta a partir daqui">▶</button><button class="bMn" title="Mais opções">⋮</button></div></div>`;
+    } else if (col.k === 'txt') {
+      cel += `<div class="c txt${cl}" data-k="txt">${c.txt != null ? c.txt : (l.h || '')}</div>`;
+    } else {
+      cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(col.n)}…">${c[col.k] || ''}</div>`;
+    }
+  });
+  const cls = ['ln', 'a'];
+  if (l.rv) cls.push('rv'); if (ud.est[l.id]) cls.push('est'); if (ud.alt[l.id]) cls.push('alt');
+  if (l.t === 'x' || l.t === 'p') cls.push('xa');
+  return `<div class="${cls.join(' ')}" data-k="${esc(l.id)}" id="${domId(l.id)}">${cel}</div>`;
+};
+APP.insHTML = function (ins) {
+  const ud = APP.ud, cols = APP.cols();
+  if (ins.k === 'mapa') {
+    const mp = ud.mapas[ins.id] || {};
+    return `<div class="ln m" data-k="u:${ins.id}" data-ins="${ins.id}"><div class="c"><div class="mtt"><span>🗺 ${esc(mp.titulo || 'Mapa mental')}</span><button class="bt me-abre" data-mapa="${ins.id}">✎ editar mapa</button><button class="bt bMn" title="Mais opções">⋮</button></div><div class="dwrap">${mp.svg || '<p class="mini">Mapa vazio — clique em “editar mapa”.</p>'}</div></div></div>`;
+  }
+  const c = ud.c['u:' + ins.id] || {};
+  const sp = ud.sp['u:' + ins.id] || {};
+  let cel = '', pula = 0;
+  cols.forEach((col, ci) => {
+    if (pula) { pula--; return; }
+    const span = sp[col.k] ? Math.min(sp[col.k], cols.length - ci) : 1;
+    if (span > 1) pula = span - 1;
+    const cl = span > 1 ? ' sp' + span : '';
+    if (col.k === 'art') cel += `<div class="c art${cl}"><div class="rot">${esc(c.rot || 'nota')}</div><div class="ops"><button class="bMn" title="Mais opções">⋮</button></div></div>`;
+    else cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(col.n)}…">${c[col.k] || ''}</div>`;
+  });
+  return `<div class="ln u" data-k="u:${ins.id}" data-ins="${ins.id}">${cel}</div>`;
+};
+APP.desenhaLei = function () {
+  const lei = APP.lei, meta = APP.leis[lei.id], ud = APP.ud;
+  const cor = APP.corLei(lei.id);
+  document.documentElement.style.setProperty('--dcs', cor);
+  document.body.classList.add('em-lei');
+  document.body.classList.toggle('sem-notas', !CFG.notas);
+  document.body.classList.toggle('sem-revogados', !CFG.revogados);
+  $('#tTit').textContent = meta.nome;
+  $('#tSub').textContent = (APP.discDe(meta.d) || {}).nome || '';
+  document.title = meta.nome + ' — Leis em Tabelas';
+  APP.aplicaCols();
+  const cols = APP.cols();
+  const arts = lei.linhas.filter(l => l.t === 'a');
+  const alterados = Object.keys(ud.alt).filter(k => arts.some(a => a.id === k));
+  const eds = (meta.e || '').split('').map(e => `<i>${{ R: 'TJRS', S: 'TJSC', F: 'TRF5' }[e] || e}</i>`).join('');
+  let h = `<section class="cartao lei-cab" style="--dc:${cor}"><h1>${esc(meta.nome)}</h1>
+    ${lei.epi ? `<p class="epi">${esc(lei.epi)}</p>` : ''}${lei.ementa ? `<p class="ementa">${esc(lei.ementa)}</p>` : ''}
+    <div class="meta"><span>${arts.length} ${lei.rotulo || 'artigos'}${arts.filter(a => a.rv).length ? ` (${arts.filter(a => a.rv).length} revogados ou vetados)` : ''}</span>
+    <span>· ${lei.pk ? 'material importado em pacote, versão de ' + dataBR(lei.col || meta.col) : 'texto oficial de ' + dataBR(lei.col || meta.col) + (lei.local ? ' (atualizado neste aparelho)' : '')}</span>${eds ? `<span class="ed">· ${eds}</span>` : ''}
+    ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
+    <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
+    <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}
+    <button class="bt" id="bLeiCols" title="Colunas desta lei">▥ Colunas</button>
+    <button class="bt" id="bLeiGeral" title="Anotação geral sobre a lei, no alto da tabela">✎ Anotação geral</button>
+    <button class="bt" id="bLeiMapa" title="Mapa mental no alto da tabela">🗺 Mapa mental</button>
+    <button class="bt" id="bLeiImp" title="Imprimir ou salvar em PDF">⎙ Imprimir</button>
+    <button class="bt" id="bLeiWord" title="Baixar a lei com as anotações em Word">⤓ Word</button></div>
+    ${lei.aviso ? `<p class="aviso-alt">${esc(lei.aviso)}</p>` : ''}
+    ${alterados.length ? `<p class="aviso-alt">O texto de ${alterados.length} artigo${alterados.length > 1 ? 's' : ''} mudou na última atualização: ${alterados.slice(0, 30).map(k => `<a href="#/lei/${lei.id}/${encodeURIComponent(k)}">${esc((arts.find(a => a.id === k) || {}).r || k)}</a>`).join(', ')}${alterados.length > 30 ? '…' : ''}. A marca some quando você clica em “visto” no artigo. <button class="bt" id="bAltVisto">Marcar todos como vistos</button></p>` : ''}
+  </section>`;
+  h += `<div id="tab" style="--dc:${cor}"><div class="ln cab">${cols.map((c, i) => `<div class="c" data-ci="${i}"><span class="cn">${esc(c.n)}</span><button class="cm" data-ci="${i}" title="Opções da coluna">⌄</button>${i < cols.length - 1 ? `<span class="rz" data-ci="${i}" title="Arraste para mudar a largura"></span>` : ''}</div>`).join('')}</div>`;
+  const ins = ud.ins || [];
+  const insDepois = {}, insAntes = {};
+  ins.forEach(x => { if (x.antes) (insAntes[x.antes] = insAntes[x.antes] || []).push(x); else (insDepois[x.depois] = insDepois[x.depois] || []).push(x); });
+  const partes = [];
+  (insAntes['_topo'] || []).forEach(x => partes.push(APP.insHTML(x)));
+  if (ud.c._geral && Object.values(ud.c._geral).some(v => v)) partes.push(APP.linhaHTML({ t: 'x', id: '_geral', r: 'Visão geral' }, -1));
+  lei.linhas.forEach((l, i) => {
+    if (l.t !== 'h') (insAntes[l.id] || []).forEach(x => partes.push(APP.insHTML(x)));
+    partes.push(APP.linhaHTML(l, i));
+    if (l.t !== 'h') (insDepois[l.id] || []).forEach(x => partes.push(APP.insHTML(x)));
+  });
+  // anotações de artigos que deixaram de existir no texto atual
+  const ids = new Set(lei.linhas.map(l => l.id));
+  Object.keys(ud.orf || {}).forEach(k => { if (!ids.has(k)) partes.push(APP.linhaHTML({ t: 'x', id: k, r: ud.orf[k].r + ' (não existe mais no texto atual)', h: ud.orf[k].h || '' }, -1).replace('class="ln a', 'class="ln a orf')); });
+  h += partes.join('') + '</div>';
+  $('#main').innerHTML = h;
+  APP.linhas = lei.linhas;
+  if (window.Canetas) Canetas.pintaTudo();
+  APP.sumario();
+  APP.observa();
+  APP.mostraProgresso();
+  if ($('#bLeiAtualiza')) $('#bLeiAtualiza').onclick = () => Atualiza.portal([lei.id]);
+  if ($('#bLeiColar')) $('#bLeiColar').onclick = () => Atualiza.dialogoColar(lei.id);
+  $('#bLeiCols').onclick = () => Config.colunas(true);
+  $('#bLeiGeral').onclick = () => { if (!ud.c._geral) ud.c._geral = { an: '' }; APP.redesenhaMantendo(); setTimeout(() => { const c = $('#' + domId('_geral') + ' .c.ed'); if (c) Editor.edita(c); }, 60); };
+  $('#bLeiMapa').onclick = () => Mapas.cria({ antes: '_topo' });
+  $('#bLeiImp').onclick = () => APP.imprimir();
+  $('#bLeiWord').onclick = () => APP.exportaWord();
+  const bv = $('#bAltVisto'); if (bv) bv.onclick = () => { ud.alt = {}; APP.salvaUD(); APP.redesenhaMantendo(); };
+};
+APP.redesenhaMantendo = function () {
+  const y = window.scrollY; const at = APP.artAtual;
+  APP.desenhaLei(); window.scrollTo(0, y); APP.artAtual = at; APP.marcaSumario(at);
+};
+
+/* ---------------- sumário (como no Portal da Legislação) ---------------- */
+let abaSum = 'art';
+APP.sumario = function () {
+  const lei = APP.lei, ud = APP.ud;
+  const arts = lei.linhas.filter(l => l.t !== 'h');
+  $('#sumTit').textContent = `Sumário (${lei.linhas.filter(l => l.t === 'a').length} ${lei.rotulo || 'artigos'})`;
+  const lk = l => `<a href="#/lei/${lei.id}/${encodeURIComponent(l.id)}" data-id="${esc(l.id)}" class="${l.rv ? 'rv' : ''}">${esc(l.r || l.id)}${ud.c[l.id] && Object.values(ud.c[l.id]).some(v => v) ? '<span class="an" title="tem anotação"></span>' : ''}${ud.est[l.id] ? '<span class="ok">✓</span>' : ''}</a>`;
+  let h = '';
+  if (abaSum === 'art') h = arts.map(lk).join('');
+  else {
+    const pilha = [{ n: 0, html: '' }];
+    const fecha = () => { const t = pilha.pop(); pilha[pilha.length - 1].html += t.abre + t.html + '</div></details>'; };
+    lei.linhas.forEach((l, i) => {
+      if (l.t === 'h') {
+        while (pilha.length > 1 && pilha[pilha.length - 1].n >= l.n) fecha();
+        pilha.push({ n: l.n, abre: `<details class="n${l.n}" data-h="${i}"><summary data-h="${i}">${esc(l.x)}</summary><div>`, html: '' });
+      } else pilha[pilha.length - 1].html += lk(l);
+    });
+    while (pilha.length > 1) fecha();
+    h = pilha[0].html;
+  }
+  $('#sumLista').innerHTML = h || '<p class="mini" style="padding:10px">Sem artigos.</p>';
+  if (APP.artAtual) APP.marcaSumario(APP.artAtual, true);
+};
+APP.marcaSumario = function (id, rolar) {
+  const lista = $('#sumLista'); if (!lista) return;
+  const a0 = $('a.on', lista); if (a0) a0.classList.remove('on');
+  const a = lista.querySelector(`a[data-id="${CSS.escape(id)}"]`);
+  if (!a) return;
+  a.classList.add('on');
+  if (abaSum === 'est') { let d = a.parentElement && a.parentElement.closest('details'); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); } }
+  if (rolar !== false && !lista.matches(':hover')) {
+    const r = a.getBoundingClientRect(), rl = lista.getBoundingClientRect();
+    if (r.top < rl.top + 20 || r.bottom > rl.bottom - 20) lista.scrollTop += (r.top - rl.top) - rl.height / 2;
+  }
+};
+let obs = null;
+APP.observa = function () {
+  if (obs) obs.disconnect();
+  const vis = new Map();
+  obs = new IntersectionObserver(ents => {
+    ents.forEach(e => { if (e.isIntersecting) vis.set(e.target, e.boundingClientRect.top); else vis.delete(e.target); });
+    let melhor = null, top = Infinity;
+    vis.forEach((t, el) => { const y = el.getBoundingClientRect().top; if (y < top) { top = y; melhor = el; } });
+    if (melhor) { const id = melhor.dataset.k; if (id !== APP.artAtual) { APP.artAtual = id; APP.marcaSumario(id); APP.lembra(); } }
+  }, { rootMargin: `-${parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 54}px 0px -55% 0px` });
+  $$('#tab .ln.a').forEach(el => obs.observe(el));
+};
+APP.lembra = deb(() => { if (APP.lei) { CFG.ultima = { lei: APP.lei.id, art: APP.artAtual }; salvaCfg(); } }, 1200);
+APP.vaiPara = function (id, inicial) {
+  let el = document.getElementById(domId(id));
+  if (!el) {
+    // aceita "5", "art 5", "1358a", "1.358-A", "adct 3"
+    const t = semAcento(id).replace(/^art(igo)?\.?\s*/, '').replace(/\./g, '').replace(/\s+/g, '').toUpperCase().replace(/º|°/g, '');
+    const alvo = APP.lei.linhas.find(l => l.t !== 'h' && (String(l.id).toUpperCase() === t || String(l.id).toUpperCase().replace(/-/g, '') === t.replace(/-/g, '') || String(l.id).toUpperCase() === 'ADCT-' + t.replace(/^ADCT-?/, '') && /^ADCT/.test(t)));
+    if (alvo) el = document.getElementById(domId(alvo.id));
+    else {
+      // artigo dentro de um grupo revogado ("Arts. 112 a 115")
+      const n = parseInt(t.replace(/^ADCT-?/, ''), 10);
+      const g = !isNaN(n) && APP.lei.linhas.find(l => /^(ADCT )?Arts\./.test(l.r || '') && (() => { const ns = (l.r.match(/\d[\d.]*/g) || []).map(x => parseInt(x.replace(/\./g, ''), 10)); return / a /.test(l.r) ? n >= ns[0] && n <= ns[ns.length - 1] : ns.includes(n); })());
+      if (g) el = document.getElementById(domId(g.id));
+    }
+  }
+  if (!el) { aviso('Artigo não encontrado nesta lei: ' + id, 'aviso'); return false; }
+  if (el.classList.contains('rv') && !CFG.revogados) { document.body.classList.remove('sem-revogados'); }
+  const alvoY = () => el.getBoundingClientRect().top + window.scrollY - parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) - 46;
+  window.scrollTo(0, alvoY());
+  el.classList.remove('alvo'); void el.offsetWidth; el.classList.add('alvo');
+  APP.artAtual = el.dataset.k; APP.marcaSumario(el.dataset.k);
+  if (window.matchMedia('(max-width:1020px)').matches) document.body.classList.remove('sum-aberto');
+  // as linhas acima só ganham a altura real quando são desenhadas: corrige a posição algumas vezes
+  let n = 0; const corrige = () => { const y2 = alvoY(); if (Math.abs(y2 - window.scrollY) > 3) window.scrollTo(0, y2); if (++n < 6) requestAnimationFrame(() => setTimeout(corrige, 40)); };
+  requestAnimationFrame(corrige);
+  void inicial;
+  return true;
+};
+APP.vizinho = function (d) {
+  const rows = $$('#tab .ln.a').filter(r => r.offsetParent !== null);
+  let i = rows.findIndex(r => r.dataset.k === APP.artAtual);
+  if (i < 0) i = 0; else i = Math.max(0, Math.min(rows.length - 1, i + d));
+  const r = rows[i]; if (r) { history.replaceState(null, '', `#/lei/${APP.lei.id}/${encodeURIComponent(r.dataset.k)}`); APP.vaiPara(r.dataset.k); }
+};
+APP.mostraProgresso = function () {
+  if (!APP.lei) return;
+  const arts = APP.lei.linhas.filter(l => l.t === 'a' && !l.rv);
+  const e = arts.filter(a => APP.ud.est[a.id]).length;
+  const p = arts.length ? Math.round(100 * e / arts.length) : 0;
+  $('#sumProg').innerHTML = `<span>${p}% estudado (${e} de ${arts.length})</span><i><b style="width:${p}%"></b></i>`;
+};
+
+/* ---------------- interações na tabela ---------------- */
+APP.linhaDe = el => el && el.closest && el.closest('#tab .ln');
+APP.chave = row => row.dataset.k;
+document.addEventListener('change', e => {
+  const cb = e.target.closest && e.target.closest('input.cEst');
+  if (!cb) return;
+  const row = APP.linhaDe(cb); const id = row.dataset.k;
+  if (cb.checked) APP.ud.est[id] = hoje(); else delete APP.ud.est[id];
+  row.classList.toggle('est', cb.checked);
+  const a = $(`#sumLista a[data-id="${CSS.escape(id)}"]`);
+  if (a) { const ok = $('.ok', a); if (cb.checked && !ok) a.insertAdjacentHTML('beforeend', '<span class="ok">✓</span>'); if (!cb.checked && ok) ok.remove(); }
+  APP.salvaUD(); APP.mostraProgresso();
+});
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (!t.closest) return;
+  const st = t.closest('#tab .estr button');
+  if (st) { const row = APP.linhaDe(st); const id = row.dataset.k; const n = +st.dataset.st; const cur = APP.ud.st[id] || 0; if (cur === n) delete APP.ud.st[id]; else APP.ud.st[id] = n; if (APP.ud.stPk) delete APP.ud.stPk[id]; $$('.estr button', row).forEach(b => b.classList.toggle('v', (APP.ud.st[id] || 0) < +b.dataset.st)); APP.salvaUD(); return; }
+  const ler = t.closest('#tab .bLer');
+  if (ler) { Voz.lerDe(APP.linhaDe(ler)); return; }
+  const mn = t.closest('#tab .bMn');
+  if (mn) { APP.menuLinha(APP.linhaDe(mn), mn); return; }
+  const cm = t.closest('#tab .ln.cab .cm');
+  if (cm) { APP.menuColuna(+cm.dataset.ci, cm); return; }
+  const lk = t.closest('#sumLista a');
+  if (lk) { e.preventDefault(); history.replaceState(null, '', lk.getAttribute('href')); APP.vaiPara(lk.dataset.id); return; }
+  const vinc = t.closest('#tab .c.ed a[href^="#/lei/"]');
+  if (vinc && !t.closest('[contenteditable=true]')) { /* deixa a rota cuidar */ return; }
+  if (!t.closest('#menu')) Menu.fecha();
+});
+/* largura das colunas: arrastar o divisor do cabeçalho */
+document.addEventListener('pointerdown', e => {
+  const rz = e.target.closest && e.target.closest('#tab .rz');
+  if (!rz) return;
+  e.preventDefault();
+  const ci = +rz.dataset.ci; const cols = JSON.parse(JSON.stringify(APP.cols()));
+  const cab = $('#tab .ln.cab'); const cels = $$('.c', cab);
+  const larg = cels.map(c => c.getBoundingClientRect().width);
+  const x0 = e.clientX;
+  const mover = ev => {
+    const dx = ev.clientX - x0;
+    const a = Math.max(48, larg[ci] + dx), b = Math.max(48, larg[ci + 1] - dx);
+    const tot = larg.reduce((s, v) => s + v, 0);
+    const novos = larg.slice(); novos[ci] = a; novos[ci + 1] = b;
+    const frTot = novos.filter((_, i) => cols[i].k !== 'art').reduce((s, v) => s + v, 0);
+    cols.forEach((c, i) => { c.w = c.k === 'art' ? Math.round(novos[i]) : +(novos[i] / frTot * (cols.length - 1) * 2).toFixed(2); });
+    void tot;
+    const tpl = cols.map(c => c.k === 'art' ? Math.max(56, c.w) + 'px' : Math.max(0.3, c.w) + 'fr').join(' ');
+    document.documentElement.style.setProperty('--cols', tpl);
+  };
+  const solta = () => {
+    window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', solta);
+    if (APP.ud.cols) { APP.ud.cols = cols; APP.salvaUD(); } else { CFG.cols = cols; salvaCfg(); }
+  };
+  window.addEventListener('pointermove', mover); window.addEventListener('pointerup', solta);
+});
+
+/* ---------------- menus ---------------- */
+const Menu = {
+  abre(itens, ancora) {
+    const m = $('#menu');
+    m.innerHTML = itens.map((it, i) => it === '-' ? '<hr>' : it.tit ? `<div class="tit">${esc(it.tit)}</div>` : `<button data-i="${i}"${it.off ? ' disabled' : ''}>${it.ico ? `<span>${it.ico}</span>` : ''}${esc(it.t)}</button>`).join('');
+    m.classList.add('on');
+    const r = ancora.getBoundingClientRect();
+    const w = m.offsetWidth, h = m.offsetHeight;
+    let x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left));
+    let y = r.bottom + 4; if (y + h > window.innerHeight - 8) y = Math.max(8, r.top - h - 4);
+    m.style.left = x + 'px'; m.style.top = y + 'px';
+    $$('button[data-i]', m).forEach(b => b.onclick = ev => { ev.stopPropagation(); Menu.fecha(); const it = itens[+b.dataset.i]; it.fn && it.fn(); });
+  },
+  fecha() { $('#menu').classList.remove('on'); },
+};
+APP.menuLinha = function (row, ancora) {
+  const k = row.dataset.k, ud = APP.ud;
+  const ehIns = k.startsWith('u:');
+  const ehMapa = row.classList.contains('m');
+  const l = APP.lei.linhas.find(x => x.id === k);
+  const cols = APP.cols();
+  const itens = [];
+  if (!ehIns && l) {
+    itens.push({ tit: l.r || '' });
+    itens.push({ ico: '▶', t: 'Ler em voz alta a partir daqui', fn: () => Voz.lerDe(row) });
+    itens.push({ ico: '⧉', t: 'Copiar o artigo com a referência', fn: () => APP.copiaArtigo(k) });
+    itens.push({ ico: '🔗', t: 'Copiar o link deste artigo', fn: () => { APP.copia(location.href.split('#')[0] + `#/lei/${APP.lei.id}/${encodeURIComponent(k)}`); } });
+    itens.push('-');
+  }
+  itens.push({ ico: '＋', t: 'Inserir linha de anotação abaixo', fn: () => APP.insereLinha(row, 'depois') });
+  itens.push({ ico: '＋', t: 'Inserir linha de anotação acima', fn: () => APP.insereLinha(row, 'antes') });
+  itens.push({ ico: '🗺', t: 'Inserir mapa mental abaixo', fn: () => Mapas.cria(APP.posicaoDe(row, 'depois')) });
+  if (!ehMapa) {
+    itens.push('-');
+    const sp = ud.sp[k] || {};
+    const editaveis = cols.map((c, i) => [c, i]).filter(([c]) => c.k !== 'art' && (c.k !== 'txt' || ehIns));
+    editaveis.forEach(([c, i]) => {
+      const prox = cols[i + 1];
+      if (prox && !sp[c.k] && prox.k !== 'art' && (prox.k !== 'txt' || ehIns)) itens.push({ ico: '⊟', t: `Mesclar “${c.n}” com “${prox.n}”`, fn: () => APP.mescla(k, c.k, prox.k) });
+      if (sp[c.k]) itens.push({ ico: '⊞', t: `Separar as células mescladas de “${c.n}”`, fn: () => { delete sp[c.k]; if (!Object.keys(sp).length) delete ud.sp[k]; APP.salvaUD(); APP.redesenhaMantendo(); } });
+    });
+  }
+  if (!ehIns && l && l.t === 'a') {
+    itens.push('-');
+    itens.push({ ico: '✎', t: 'Editar o texto da lei neste artigo', fn: () => Editor.edita($('.c.txt', row), true) });
+    if (ud.c[k] && ud.c[k].txt != null) itens.push({ ico: '↺', t: 'Voltar ao texto oficial', fn: () => { delete ud.c[k].txt; APP.salvaUD(); APP.redesenhaMantendo(); } });
+    if (ud.alt[k]) itens.push({ ico: '✓', t: 'Marcar a alteração do texto como vista', fn: () => { delete ud.alt[k]; APP.salvaUD(); row.classList.remove('alt'); } });
+    if (Canetas.temNaLinha(k)) itens.push({ ico: '⌫', t: 'Tirar todas as canetas deste artigo', fn: () => Canetas.limpaLinha(k) });
+  }
+  if (ehIns || row.classList.contains('orf') || k === '_geral') {
+    itens.push('-');
+    if (ehIns && !ehMapa) itens.push({ ico: '✎', t: 'Dar um rótulo a esta linha', fn: () => { const v = prompt('Rótulo da linha (aparece na coluna do artigo):', (ud.c[k] || {}).rot || 'nota'); if (v != null) { ud.c[k] = ud.c[k] || {}; ud.c[k].rot = v.trim() || 'nota'; APP.salvaUD(); APP.redesenhaMantendo(); } } });
+    itens.push({ ico: '✕', t: ehMapa ? 'Excluir este mapa mental' : 'Excluir esta linha', fn: () => APP.excluiLinha(row) });
+  }
+  Menu.abre(itens, ancora);
+};
+APP.posicaoDe = function (row, lado) {
+  const k = row.dataset.k;
+  if (k.startsWith('u:')) { const x = APP.ud.ins.find(i => 'u:' + i.id === k); if (x) return x.antes ? { antes: x.antes, apos: x.id } : { depois: x.depois, apos: x.id }; }
+  if (k === '_geral') return { antes: '_topo' };
+  return lado === 'antes' ? { antes: k } : { depois: k };
+};
+APP.novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+APP.insereLinha = function (row, lado) {
+  const p = APP.posicaoDe(row, lado);
+  const ins = { id: APP.novoId(), k: 'nota' };
+  if (p.antes) ins.antes = p.antes; else ins.depois = p.depois;
+  const ud = APP.ud;
+  if (p.apos) { const i = ud.ins.findIndex(x => x.id === p.apos); ud.ins.splice(lado === 'antes' ? i : i + 1, 0, ins); }
+  else if (lado === 'antes') ud.ins.push(ins); else { let j = -1; ud.ins.forEach((x, i) => { if (x.depois === p.depois) j = i; }); ud.ins.splice(j < 0 ? ud.ins.length : 0, 0, ins); }
+  APP.salvaUD(); APP.redesenhaMantendo();
+  setTimeout(() => { const r = $(`#tab .ln[data-k="u:${ins.id}"] .c.ed`); if (r) Editor.edita(r); }, 60);
+};
+APP.excluiLinha = function (row) {
+  const k = row.dataset.k, ud = APP.ud;
+  const temTexto = ud.c[k] && Object.values(ud.c[k]).some(v => v && String(v).replace(/<[^>]+>/g, '').trim());
+  if ((temTexto || row.classList.contains('m')) && !confirm('Excluir esta linha e o que estiver escrito nela?')) return;
+  if (k.startsWith('u:')) { const id = k.slice(2); ud.ins = ud.ins.filter(x => x.id !== id); delete ud.mapas[id]; }
+  delete ud.c[k]; delete ud.sp[k]; delete ud.orf[k];
+  APP.salvaUD(); APP.redesenhaMantendo();
+};
+APP.mescla = function (k, a, b) {
+  const ud = APP.ud; const c = ud.c[k] = ud.c[k] || {};
+  if (c[b] && String(c[b]).replace(/<[^>]+>/g, '').trim()) c[a] = (c[a] || '') + c[b];
+  delete c[b];
+  const cols = APP.cols(); const ia = cols.findIndex(x => x.k === a), ib = cols.findIndex(x => x.k === b);
+  const sp = ud.sp[k] = ud.sp[k] || {};
+  sp[a] = (sp[a] || 1) + (sp[b] || 1) + (ib - ia - 1); delete sp[b];
+  APP.salvaUD(); APP.redesenhaMantendo();
+};
+APP.menuColuna = function (ci, ancora) {
+  const cols = APP.cols(), c = cols[ci];
+  const propria = !!APP.ud.cols;
+  const altera = fn => { const novo = JSON.parse(JSON.stringify(cols)); fn(novo); if (propria) APP.ud.cols = novo; else CFG.cols = novo; propria ? APP.salvaUD() : salvaCfg(); APP.redesenhaMantendo(); };
+  const itens = [{ tit: c.n + (propria ? ' (só nesta lei)' : ' (todas as leis)') }];
+  if (c.k !== 'art' && c.k !== 'txt') itens.push({ ico: '✎', t: 'Renomear a coluna', fn: () => { const v = prompt('Nome da coluna:', c.n); if (v && v.trim()) altera(n => { n[ci].n = v.trim(); }); } });
+  itens.push({ ico: '⇠', t: 'Inserir coluna à esquerda', fn: () => { const v = prompt('Nome da nova coluna:', 'Nova coluna'); if (v && v.trim()) altera(n => n.splice(ci === 0 ? 1 : ci, 0, { k: 'x' + APP.novoId(), n: v.trim(), w: 1.6 })); } });
+  itens.push({ ico: '⇢', t: 'Inserir coluna à direita', fn: () => { const v = prompt('Nome da nova coluna:', 'Nova coluna'); if (v && v.trim()) altera(n => n.splice(ci + 1, 0, { k: 'x' + APP.novoId(), n: v.trim(), w: 1.6 })); } });
+  if (ci > 1) itens.push({ ico: '◂', t: 'Mover para a esquerda', fn: () => altera(n => { const [x] = n.splice(ci, 1); n.splice(ci - 1, 0, x); }) });
+  if (ci > 0 && ci < cols.length - 1) itens.push({ ico: '▸', t: 'Mover para a direita', fn: () => altera(n => { const [x] = n.splice(ci, 1); n.splice(ci + 1, 0, x); }) });
+  if (c.k !== 'art' && c.k !== 'txt') itens.push({ ico: '✕', t: 'Excluir a coluna', fn: () => { if (confirm(`Excluir a coluna “${c.n}”${propria ? ' desta lei' : ' de todas as leis'}? O que foi escrito nela fica guardado e volta se você criar de novo uma coluna com o mesmo nome.`)) altera(n => n.splice(ci, 1)); } });
+  itens.push('-');
+  itens.push({ ico: '↔', t: 'Larguras iguais', fn: () => altera(n => n.forEach(x => { if (x.k !== 'art') x.w = 2; })) });
+  if (propria) itens.push({ ico: '↺', t: 'Usar as colunas padrão (de todas as leis)', fn: () => { APP.ud.cols = null; APP.salvaUD(); APP.redesenhaMantendo(); } });
+  else itens.push({ ico: '◧', t: 'Colunas próprias só para esta lei', fn: () => { APP.ud.cols = JSON.parse(JSON.stringify(cols)); APP.salvaUD(); aviso('Agora esta lei tem colunas próprias.', 'ok'); } });
+  Menu.abre(itens, ancora);
+};
+
+/* ---------------- copiar ---------------- */
+APP.copia = async function (txt, html) {
+  try {
+    if (html && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([txt], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
+    else await navigator.clipboard.writeText(txt);
+    aviso('Copiado.', 'ok');
+  } catch (e) { prompt('Copie o texto:', txt); }
+};
+APP.referencia = id => { const l = APP.lei.linhas.find(x => x.id === id); return `${l ? l.r : id} — ${APP.leis[APP.lei.id].nome}`; };
+APP.copiaArtigo = function (id) {
+  const l = APP.lei.linhas.find(x => x.id === id); if (!l) return;
+  const h = (APP.ud.c[id] && APP.ud.c[id].txt) || l.h;
+  const d = document.createElement('div'); d.innerHTML = h; d.querySelectorAll('.nt').forEach(x => x.remove());
+  const txt = `${l.r} ${Parser.ws(d.innerText || d.textContent)}\n(${APP.leis[APP.lei.id].nome})`;
+  APP.copia(txt, `<p><b>${esc(l.r)}</b> ${d.innerHTML}</p><p>(${esc(APP.leis[APP.lei.id].nome)})</p>`);
+};
+
+/* ---------------- busca nesta lei ---------------- */
+const Busca = { marcas: [], i: -1, termo: '' };
+Busca.limpa = function () {
+  $$('#tab mark.bs').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
+  Busca.marcas = []; Busca.i = -1; $('#qCont').textContent = '';
+};
+Busca.faz = function (termo) {
+  Busca.limpa(); Busca.termo = termo;
+  if (!termo || termo.length < 2) return;
+  const t = semAcento(termo);
+  const cels = $$('#tab .ln:not(.cab) .c.txt, #tab .ln:not(.cab) .c.ed, #tab .ln:not(.cab) .c.art .rot');
+  cels.forEach(cel => {
+    if (cel.isContentEditable) return;
+    const w = document.createTreeWalker(cel, NodeFilter.SHOW_TEXT); const nos = []; let n;
+    while ((n = w.nextNode())) nos.push(n);
+    nos.forEach(tn => {
+      const s = tn.nodeValue; const sa = semAcento(s); let pos = 0, idx; const frag = []; let achou = false;
+      while ((idx = sa.indexOf(t, pos)) >= 0) { frag.push(document.createTextNode(s.slice(pos, idx))); const m = document.createElement('mark'); m.className = 'bs'; m.textContent = s.slice(idx, idx + t.length); frag.push(m); pos = idx + t.length; achou = true; }
+      if (!achou) return;
+      frag.push(document.createTextNode(s.slice(pos)));
+      const p = tn.parentNode; frag.forEach(f => p.insertBefore(f, tn)); p.removeChild(tn);
+    });
+  });
+  Busca.marcas = $$('#tab mark.bs');
+  $('#qCont').textContent = Busca.marcas.length ? `0 de ${Busca.marcas.length}` : 'nada';
+  if (Busca.marcas.length) Busca.vai(1);
+};
+Busca.vai = function (d) {
+  if (!Busca.marcas.length) return;
+  const a = Busca.marcas[Busca.i]; if (a) a.classList.remove('atual');
+  Busca.i = (Busca.i + d + Busca.marcas.length) % Busca.marcas.length;
+  const m = Busca.marcas[Busca.i]; m.classList.add('atual');
+  const row = APP.linhaDe(m);
+  if (row && row.classList.contains('rv') && !CFG.revogados) document.body.classList.remove('sem-revogados');
+  const y = m.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3;
+  window.scrollTo({ top: y, behavior: 'smooth' });
+  $('#qCont').textContent = `${Busca.i + 1} de ${Busca.marcas.length}`;
+};
+
+/* ---------------- impressão e Word ---------------- */
+APP.imprimir = function () {
+  const cols = APP.cols();
+  Dlg.abre('Imprimir ou salvar em PDF', `
+    <section><h4>Colunas</h4>${cols.map((c, i) => `<label class="lin"><input type="checkbox" class="impCol" data-i="${i}" ${c.k === 'art' || c.k === 'txt' || true ? 'checked' : ''} ${c.k === 'art' ? 'disabled' : ''}> ${esc(c.n)}</label>`).join('')}</section>
+    <section><h4>Texto</h4><label class="lin"><input type="checkbox" id="impNotas" checked> notas de alteração (Redação dada pela…, Incluído pela…)</label>
+    <label class="lin"><input type="checkbox" id="impRev" ${CFG.revogados ? 'checked' : ''}> artigos revogados e vetados</label></section>
+    <p class="mini">No diálogo de impressão do navegador, escolha “Salvar como PDF” para gerar o arquivo. A tabela sai em retrato; para colunas largas, escolha paisagem.</p>`,
+    [{ t: 'Cancelar' }, { t: '⎙ Imprimir', pri: true, fn: () => {
+      const sel = $$('.impCol').map(x => x.checked);
+      const usadas = cols.filter((c, i) => sel[i] || c.k === 'art');
+      const tpl = usadas.map(c => c.k === 'art' ? Math.max(56, c.w) + 'px' : Math.max(0.3, c.w) + 'fr').join(' ');
+      const st = document.createElement('style'); st.id = 'impCss';
+      st.textContent = '@media print{' + cols.map((c, i) => sel[i] || c.k === 'art' ? '' : `#tab .ln:not(.h):not(.m) > .c[data-k="${c.k}"], #tab .ln.cab > .c[data-ci="${i}"]{display:none!important}`).join('') + `#tab .ln:not(.h):not(.m){grid-template-columns:${tpl}!important}}`;
+      document.head.appendChild(st);
+      document.body.classList.toggle('imp-sem-notas', !$('#impNotas').checked);
+      const rev = $('#impRev').checked; const antes = document.body.classList.contains('sem-revogados');
+      document.body.classList.toggle('sem-revogados', !rev);
+      const fim = () => { st.remove(); document.body.classList.remove('imp-sem-notas'); document.body.classList.toggle('sem-revogados', antes); window.removeEventListener('afterprint', fim); };
+      window.addEventListener('afterprint', fim);
+      setTimeout(() => window.print(), 60);
+    } }]);
+};
+APP.exportaWord = function () {
+  const lei = APP.lei, meta = APP.leis[lei.id], cols = APP.cols(), ud = APP.ud;
+  let h = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(meta.nome)}</title>
+   <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}</style></head><body>
+   <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc(lei.epi || '')}</p><p><i>${esc(lei.ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(c.n)}</th>`).join('')}</tr>`;
+  lei.linhas.forEach(l => {
+    if (l.t === 'h') { h += `<tr class="h"><td colspan="${cols.length}">${esc(l.x)}</td></tr>`; return; }
+    const c = ud.c[l.id] || {};
+    h += '<tr>' + cols.map(col => col.k === 'art' ? `<td><b>${esc(l.r)}</b>${l.rb ? '<br><i>' + esc(l.rb) + '</i>' : ''}</td>` : col.k === 'txt' ? `<td>${c.txt != null ? c.txt : l.h}</td>` : `<td>${c[col.k] || ''}</td>`).join('') + '</tr>';
+  });
+  h += '</table></body></html>';
+  const b = new Blob(['\ufeff' + h], { type: 'application/msword' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = meta.nome.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 90) + ' (anotada).doc'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+
+/* ---------------- janela genérica ---------------- */
+const Dlg = {
+  abre(tit, corpo, botoes) {
+    $('#dlgTit').textContent = tit; $('#dlgCorpo').innerHTML = corpo;
+    const rod = $('#dlgRod'); rod.innerHTML = '';
+    (botoes || [{ t: 'Fechar' }]).forEach(b => { const el = document.createElement('button'); el.className = 'bt' + (b.pri ? ' pri' : '') + (b.warn ? ' warn' : ''); el.textContent = b.t; el.onclick = async () => { if (b.fn) { const r = await b.fn(); if (r === false) return; } if (!b.fica) Dlg.fecha(); }; rod.appendChild(el); });
+    rod.style.display = (botoes && !botoes.length) ? 'none' : '';
+    $('#dlg').classList.add('on');
+  },
+  fecha() { $('#dlg').classList.remove('on'); },
+};
+$('#dlgX').onclick = () => Dlg.fecha();
+$('#dlg').addEventListener('mousedown', e => { if (e.target.id === 'dlg') Dlg.fecha(); });
+
+/* ---------------- cópia de segurança ---------------- */
+APP.backup = async function () {
+  const ud = await DB.tudo('ud');
+  const leisLocais = {};
+  const todas = await DB.tudo('leis');
+  Object.entries(todas).forEach(([k, v]) => { if (v && (v.local || (APP.leis[k] && APP.leis[k].custom))) leisLocais[k] = v; });
+  const pac = { app: 'leis-em-tabelas', v: 1, em: new Date().toISOString(), cfg: CFG, ud, leisLocais };
+  const b = new Blob([JSON.stringify(pac)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `leis-em-tabelas-meus-dados-${hoje()}.json`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  CFG.bk = Date.now(); salvaCfg(); APP.pontoBackup();
+};
+APP.restaura = async function (arq, modo) {
+  const txt = await arq.text(); let pac;
+  try { pac = JSON.parse(txt); } catch (e) { throw new Error('o arquivo não é uma cópia válida'); }
+  if (pac.app !== 'leis-em-tabelas' || !pac.ud) throw new Error('o arquivo não é uma cópia do Leis em Tabelas');
+  if (modo === 'substituir') { const atuais = await DB.tudo('ud'); for (const k of Object.keys(atuais)) await DB.del('ud', k); }
+  for (const [k, v] of Object.entries(pac.ud)) {
+    if (modo === 'substituir') { await DB.put('ud', k, v); continue; }
+    const cur = await APP.udDe(k);
+    const novo = Object.assign(udNovo(), cur);
+    ['c', 'est', 'hl', 'mapas', 'alt', 'sp', 'st', 'orf', 'pk'].forEach(f => {
+      Object.entries(v[f] || {}).forEach(([kk, vv]) => { if (f === 'c') novo.c[kk] = Object.assign({}, novo.c[kk] || {}, vv); else novo[f][kk] = vv; });
+    });
+    const ids = new Set(novo.ins.map(x => x.id)); (v.ins || []).forEach(x => { if (!ids.has(x.id)) novo.ins.push(x); });
+    if (v.cols) novo.cols = v.cols;
+    novo.t = Date.now();
+    await DB.put('ud', k, novo);
+  }
+  for (const [k, v] of Object.entries(pac.leisLocais || {})) await DB.put('leis', k, v);
+  if (pac.cfg) { const manter = { bk: Date.now() }; Object.assign(CFG, pac.cfg, manter); salvaCfg(); }
+  APP.montaLeis();
+};
+APP.pontoBackup = function () {
+  const b = $('#pontoBk'); if (!b) return;
+  const atrasado = CFG.mudou && (!CFG.bk || (CFG.mudou > CFG.bk && Date.now() - CFG.bk > 3 * 864e5));
+  b.classList.toggle('alerta', !!atrasado);
+  b.title = atrasado ? 'Configurações — a cópia de segurança está atrasada' : 'Configurações';
+};
+
+/* ---------------- pacotes de anotações (JusLegis, Santo Graal...) ---------------- */
+APP.importaPacote = async function (arq, prog) {
+  let txt;
+  if (/\.gz$/i.test(arq.name)) txt = await new Response(arq.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  else txt = await arq.text();
+  let p; try { p = JSON.parse(txt); } catch (e) { throw new Error('o arquivo não é um pacote válido'); }
+  if (p.app !== 'leis-em-tabelas-pacote' || !p.id || (!p.leis && !p.docs)) throw new Error('o arquivo não é um pacote de anotações do Leis em Tabelas');
+  let nLeis = 0, nAn = 0, novas = 0;
+  // disciplinas e tabelas próprias do pacote (material sem artigo de lei)
+  CFG.discNovas = CFG.discNovas || [];
+  (p.disciplinas || []).forEach(d => { if (!CFG.discNovas.some(x => x.k === d.k)) CFG.discNovas.push({ k: d.k, nome: d.nome, g: d.g, pk: p.id }); });
+  CFG.custom = CFG.custom || [];
+  for (const [id, d] of Object.entries(p.docs || {})) {
+    const doc = { id, nome: d.nome, epi: '', ementa: d.ementa || '', url: '', col: p.versao || hoje(), linhas: d.linhas, rotulo: d.rotulo || '', local: true, pk: p.id };
+    await DB.put('leis', id, { h: 'pacote', doc, local: true, pk: p.id });
+    const reg = { id, nome: d.nome, d: d.d, n: d.linhas.filter(l => l.t === 'a').length, col: p.versao || hoje(), h: 'pacote', pk: p.id, rotulo: d.rotulo || '' };
+    const i = CFG.custom.findIndex(x => x.id === id); if (i >= 0) CFG.custom[i] = reg; else CFG.custom.push(reg);
+    nAn += reg.n; novas += reg.n;
+  }
+  salvaCfg(); APP.montaLeis();
+  const ids = Object.keys(p.leis || {});
+  for (const id of ids) {
+    if (prog) prog(ids.indexOf(id) + 1, ids.length);
+    if (!APP.leis[id]) { nAn += Object.values(p.leis[id]).reduce((a, l) => a + l.length, 0); continue; }
+    const ud = (APP.lei && APP.lei.id === id && APP.ud) ? APP.ud : await APP.udDe(id);
+    let mexeu = false;
+    for (const [art, lista] of Object.entries(p.leis[id])) {
+      for (const a of lista) {
+        nAn++;
+        const c = ud.c[art] = ud.c[art] || {};
+        const col = a.col || 'an';
+        if ((c[col] || '').includes(`data-pk="${a.id}"`)) continue;
+        c[col] = (c[col] || '') + `<div class="pk" data-pk="${esc(a.id)}" data-src="${esc(a.src)}"><div class="pk-h">${esc(a.src)}${a.tipo ? `<small> · ${esc(a.tipo)}</small>` : ''}${a.auto ? '<small> · vínculo automático, conferir</small>' : ''}</div>${a.html}</div>`;
+        if (a.imp && art !== '_geral') {
+          const est = Math.min(3, Math.ceil(a.imp * 3 / 5));
+          if (!ud.st[art] || (ud.stPk && ud.stPk[art] === p.id)) { if (est > (ud.st[art] || 0)) { ud.st[art] = est; ud.stPk = ud.stPk || {}; ud.stPk[art] = p.id; } }
+        }
+        novas++; mexeu = true;
+      }
+    }
+    ud.pk[p.id] = p.versao;
+    if (mexeu) { ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
+  }
+  const imp = CFG.pacotes || {}; imp[p.id] = { nome: p.nome, versao: p.versao, em: hoje(), n: novas }; CFG.pacotes = imp; marcaMudanca();
+  if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.inicio();
+  return { nLeis, nAn, novas, nDocs: Object.keys(p.docs || {}).length };
+};
+APP.removePacote = async function (pid) {
+  const todas = await DB.tudo('ud'); let n = 0;
+  const docs = (CFG.custom || []).filter(x => x.pk === pid).map(x => x.id);
+  for (const [k, ud] of Object.entries(todas)) {
+    if (docs.includes(k)) continue;
+    let mexeu = false;
+    Object.values(ud.c || {}).forEach(c => Object.keys(c).forEach(col => {
+      if (!c[col] || !String(c[col]).includes('data-pk')) return;
+      const d = document.createElement('div'); d.innerHTML = c[col];
+      d.querySelectorAll('.pk').forEach(x => { if (String(x.dataset.pk).startsWith(pid + '-')) { x.remove(); mexeu = true; n++; } });
+      c[col] = d.innerHTML.trim();
+      if (!c[col]) delete c[col];
+    }));
+    if (ud.pk && ud.pk[pid]) { delete ud.pk[pid]; mexeu = true; }
+    Object.keys(ud.stPk || {}).forEach(art => { if (ud.stPk[art] === pid) { delete ud.st[art]; delete ud.stPk[art]; mexeu = true; } });
+    if (mexeu) await DB.put('ud', k, ud);
+  }
+  for (const id of docs) { n += ((CFG.custom.find(x => x.id === id) || {}).n || 0); await DB.del('leis', id); await DB.del('ud', id); delete APP.resumo[id]; }
+  await DB.put('kv', 'resumo', APP.resumo);
+  CFG.custom = (CFG.custom || []).filter(x => x.pk !== pid);
+  CFG.discNovas = (CFG.discNovas || []).filter(x => x.pk !== pid);
+  if (CFG.pacotes) delete CFG.pacotes[pid]; marcaMudanca(); APP.montaLeis();
+  if (APP.lei && docs.includes(APP.lei.id)) location.hash = '#/';
+  else if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.inicio();
+  return n;
+};
+
+/* ---------------- barra do alto ---------------- */
+APP.ligaTopo = function () {
+  $('#bSum').onclick = () => {
+    if (window.matchMedia('(max-width:1020px)').matches) document.body.classList.toggle('sum-aberto');
+    else document.body.classList.toggle('sum-fechado');
+  };
+  $('#bSumX').onclick = () => { document.body.classList.remove('sum-aberto'); if (!window.matchMedia('(max-width:1020px)').matches) document.body.classList.add('sum-fechado'); };
+  $('#bAnt').onclick = () => APP.vizinho(-1);
+  $('#bProx').onclick = () => APP.vizinho(1);
+  $$('#sum .abas button').forEach(b => b.onclick = () => { abaSum = b.dataset.aba; $$('#sum .abas button').forEach(x => x.classList.toggle('on', x === b)); APP.sumario(); });
+  $('#irForm').onsubmit = e => { e.preventDefault(); const v = $('#irArt').value.trim(); if (!v) return; if (APP.vaiPara(v)) { $('#irArt').value = ''; } };
+  const q = $('#qLei');
+  q.addEventListener('input', deb(() => Busca.faz(q.value.trim()), 350));
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (Busca.termo !== q.value.trim()) Busca.faz(q.value.trim()); else Busca.vai(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') { q.value = ''; Busca.limpa(); } });
+  $('#qAnt').onclick = () => Busca.vai(-1); $('#qProx').onclick = () => Busca.vai(1);
+  $('#bBuscaCel').onclick = () => { const b = $('#busca-lei'); b.classList.toggle('on'); if (b.classList.contains('on')) q.focus(); };
+  const fonte = d => { CFG.fs = Math.max(12, Math.min(22, (CFG.fs || 15) + d)); document.documentElement.style.setProperty('--fs', CFG.fs + 'px'); salvaCfg(); };
+  $('#bFonteMenos').onclick = () => fonte(-1); $('#bFonteMais').onclick = () => fonte(1);
+  $('#bAnotar').onclick = () => { document.body.classList.toggle('anotando'); $('#bAnotar').classList.toggle('pri', document.body.classList.contains('anotando')); aviso(document.body.classList.contains('anotando') ? 'Modo anotação ligado: toque numa célula de anotação para escrever.' : 'Modo anotação desligado: dê dois cliques numa célula para escrever.', 'ok'); };
+  $('#bLer').onclick = () => { const r = APP.artAtual && document.getElementById(domId(APP.artAtual)); Voz.lerDe(r || $('#tab .ln.a')); };
+  $('#pontoBk').onclick = () => Config.abre();
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !(window.Editor && Editor.cel) && !document.querySelector('#mapa-ed.on')) { if ($('#dlg.on')) { Dlg.fecha(); return; } Menu.fecha(); }
+    if (!APP.lei || e.target.closest && e.target.closest('input,textarea,select,[contenteditable=true]')) return;
+    if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); APP.vizinho(1); }
+    else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); APP.vizinho(-1); }
+    else if ((e.ctrlKey || e.metaKey) && e.key === 'f' && !e.shiftKey) { e.preventDefault(); const b = $('#busca-lei'); b.classList.add('on'); q.focus(); q.select(); }
+  });
+};
+
+/* ---------------- início ---------------- */
+APP.inicia = async function () {
+  APP.ligaTopo();
+  try { await APP.carregaCatalogo(false); }
+  catch (e) { $('#main').innerHTML = `<section class="cartao" style="padding:20px"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p></section>`; return; }
+  await APP.carregaResumo();
+  APP.pontoBackup();
+  window.addEventListener('hashchange', () => APP.rota());
+  await APP.rota();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  // atualização silenciosa do catálogo (texto novo publicado no site)
+  setTimeout(() => Atualiza.verifica(false), 4000);
+};
+window.APP = APP; window.Dlg = Dlg; window.Menu = Menu; window.Busca = Busca;
