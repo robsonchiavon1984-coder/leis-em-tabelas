@@ -369,7 +369,7 @@ Config.ligaResto = function () {
   $('#cfColar').onclick = () => Atualiza.dialogoColar(null);
   $('#cfPac').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; const st = $('#cfPacSt'); st.className = 'st'; st.textContent = 'Importando…';
-    try { const r = await APP.importaPacote(f, (i, n) => { st.textContent = `Importando… ${i} de ${n} leis`; }); st.className = 'st ok'; st.textContent = `Pronto: ${r.novas} anotações e julgados importados (${r.nLeis} leis anotadas${r.nDocs ? ', ' + r.nDocs + ' tabelas de julgados sem artigo' : ''}).`; }
+    try { const r = await APP.importaPacote(f, (i, n) => { st.textContent = `Importando… ${i} de ${n} leis`; }); st.className = 'st ok'; st.textContent = `Pronto: ${r.novas} anotações e julgados importados (${r.nLeis} leis anotadas${r.nDocs ? ', ' + r.nDocs + ' tabelas de julgados sem artigo' : ''}${r.nMapas ? ', ' + r.nMapas + ' mapas mentais' : ''}).`; }
     catch (x) { st.className = 'st erro'; st.textContent = 'Não foi possível importar: ' + x.message; }
     e.target.value = '';
   };

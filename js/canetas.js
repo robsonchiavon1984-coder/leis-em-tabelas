@@ -61,6 +61,13 @@ $$('#selpop [data-p]').forEach(b => b.addEventListener('click', () => {
   const row = APP.linhaDe(cel); const k = row.dataset.k;
   if (p === 'ler') { const t = r.toString(); fechaPop(); getSelection().removeAllRanges(); Voz.lerTexto(t); return; }
   if (p === 'copiar') { const t = r.toString().trim(); fechaPop(); APP.copia(`“${t}” (${APP.referencia(k)})`); return; }
+  if (p === 'vinc') {
+    const s = posTexto(cel, r.startContainer, r.startOffset), e = posTexto(cel, r.endContainer, r.endOffset);
+    const t = r.toString(); fechaPop(); getSelection().removeAllRanges();
+    if (e <= s) return;
+    Editor.dialogoLink({ texto: t.trim() ? t : '', fixo: true, aoVincular: href => Editor.vinculaTrecho(cel, s, e, href) });
+    return;
+  }
   if (cel.classList.contains('txt')) {
     const s = posTexto(cel, r.startContainer, r.startOffset), e = posTexto(cel, r.endContainer, r.endOffset);
     if (e <= s) { fechaPop(); return; }

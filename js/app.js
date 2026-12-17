@@ -62,10 +62,10 @@ APP.udDe = async id => { const u = await DB.get('ud', id); return Object.assign(
 APP.salvaUD = deb(async () => {
   if (!APP.lei || !APP.ud) return;
   APP.ud.t = Date.now();
-  try { await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); }
+  try { await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); if (window.Vinc) Vinc.atualiza(APP.lei.id, APP.ud); }
   catch (e) { aviso('Não foi possível salvar neste navegador: ' + e.message, 'erro'); }
 }, 350);
-APP.salvaUDJa = async () => { if (!APP.lei || !APP.ud) return; APP.ud.t = Date.now(); await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); };
+APP.salvaUDJa = async () => { if (!APP.lei || !APP.ud) return; APP.ud.t = Date.now(); await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); if (window.Vinc) Vinc.atualiza(APP.lei.id, APP.ud); };
 
 /* ---------------- catálogo e disciplinas ---------------- */
 APP.carregaCatalogo = async function (fresco) {
@@ -333,7 +333,12 @@ APP.desenhaLei = function () {
   h += `<div id="tab" style="--dc:${cor}"><div class="ln cab">${cols.map((c, i) => `<div class="c" data-ci="${i}"><span class="cn">${esc(c.n)}</span><button class="cm" data-ci="${i}" title="Opções da coluna">⌄</button>${i < cols.length - 1 ? `<span class="rz" data-ci="${i}" title="Arraste para mudar a largura"></span>` : ''}</div>`).join('')}</div>`;
   const ins = ud.ins || [];
   const insDepois = {}, insAntes = {};
-  ins.forEach(x => { if (x.antes) (insAntes[x.antes] = insAntes[x.antes] || []).push(x); else (insDepois[x.depois] = insDepois[x.depois] || []).push(x); });
+  const idsLei = new Set(lei.linhas.filter(l => l.t !== 'h').map(l => l.id));
+  ins.forEach(x => {
+    const alvo = x.antes || x.depois;
+    if (alvo !== '_topo' && !idsLei.has(alvo)) { (insAntes['_topo'] = insAntes['_topo'] || []).push(x); return; } /* artigo que não existe mais: vai para o alto */
+    if (x.antes) (insAntes[x.antes] = insAntes[x.antes] || []).push(x); else (insDepois[x.depois] = insDepois[x.depois] || []).push(x);
+  });
   const partes = [];
   (insAntes['_topo'] || []).forEach(x => partes.push(APP.insHTML(x)));
   if (ud.c._geral && Object.values(ud.c._geral).some(v => v)) partes.push(APP.linhaHTML({ t: 'x', id: '_geral', r: 'Visão geral' }, -1));
@@ -349,6 +354,7 @@ APP.desenhaLei = function () {
   $('#main').innerHTML = h;
   APP.linhas = lei.linhas;
   if (window.Canetas) Canetas.pintaTudo();
+  if (window.Vinc) Vinc.pinta();
   APP.sumario();
   APP.observa();
   APP.mostraProgresso();
@@ -565,6 +571,7 @@ APP.menuLinha = function (row, ancora) {
   if (ehIns || row.classList.contains('orf') || k === '_geral') {
     itens.push('-');
     if (ehIns && !ehMapa) itens.push({ ico: '✎', t: 'Dar um rótulo a esta linha', fn: () => { const v = prompt('Rótulo da linha (aparece na coluna do artigo):', (ud.c[k] || {}).rot || 'nota'); if (v != null) { ud.c[k] = ud.c[k] || {}; ud.c[k].rot = v.trim() || 'nota'; APP.salvaUD(); APP.redesenhaMantendo(); } } });
+    if (ehMapa) itens.push({ ico: '↕', t: 'Mudar este mapa de lugar (antes de outro artigo)…', fn: () => APP.moveMapa(k.slice(2)) });
     itens.push({ ico: '✕', t: ehMapa ? 'Excluir este mapa mental' : 'Excluir esta linha', fn: () => APP.excluiLinha(row) });
   }
   Menu.abre(itens, ancora);
@@ -585,6 +592,25 @@ APP.insereLinha = function (row, lado) {
   else if (lado === 'antes') ud.ins.push(ins); else { let j = -1; ud.ins.forEach((x, i) => { if (x.depois === p.depois) j = i; }); ud.ins.splice(j < 0 ? ud.ins.length : 0, 0, ins); }
   APP.salvaUD(); APP.redesenhaMantendo();
   setTimeout(() => { const r = $(`#tab .ln[data-k="u:${ins.id}"] .c.ed`); if (r) Editor.edita(r); }, 60);
+};
+APP.moveMapa = function (iid) {
+  const ud = APP.ud; const ins = ud.ins.find(x => x.id === iid); if (!ins) return;
+  const v = prompt('Colocar o mapa antes de qual artigo? (ex.: 5, 1.358-A; deixe em branco para o alto da tabela)', '');
+  if (v == null) return;
+  const alvo = APP.idDoArtigo(v);
+  if (v.trim() && !alvo) { aviso('Artigo não encontrado nesta lei: ' + v, 'aviso'); return; }
+  delete ins.depois; ins.antes = alvo || '_topo'; ins.movido = 1;
+  ud.ins = ud.ins.filter(x => x !== ins); ud.ins.push(ins);
+  APP.salvaUD(); APP.redesenhaMantendo();
+  setTimeout(() => { const r = document.querySelector(`#tab .ln[data-k="u:${CSS.escape(iid)}"]`); if (r) r.scrollIntoView({ block: 'center' }); }, 80);
+};
+APP.idDoArtigo = function (v) {
+  const t = String(v || '').trim().replace(/^art(igo)?\.?\s*/i, '').replace(/[º°o]$/i, '').replace(/\s+/g, '').replace(/\./g, '').toUpperCase();
+  if (!t) return null;
+  const ids = new Set(APP.lei.linhas.filter(l => l.t !== 'h').map(l => l.id));
+  for (const c of [t, t.replace(/^ADCT/, 'ADCT-').replace('--', '-')]) if (ids.has(c)) return c;
+  const l = APP.lei.linhas.find(x => x.t !== 'h' && (x.r || '').replace(/[º°.\s]/g, '').toUpperCase() === ('ART' + t));
+  return l ? l.id : null;
 };
 APP.excluiLinha = function (row) {
   const k = row.dataset.k, ud = APP.ud;
@@ -762,6 +788,7 @@ APP.restaura = async function (arq, modo) {
   for (const [k, v] of Object.entries(pac.leisLocais || {})) await DB.put('leis', k, v);
   if (pac.cfg) { const manter = { bk: Date.now() }; Object.assign(CFG, pac.cfg, manter); salvaCfg(); }
   APP.montaLeis();
+  if (window.Vinc) Vinc.reconstroi();
 };
 APP.pontoBackup = function () {
   const b = $('#pontoBk'); if (!b) return;
@@ -776,7 +803,7 @@ APP.importaPacote = async function (arq, prog) {
   if (/\.gz$/i.test(arq.name)) txt = await new Response(arq.stream().pipeThrough(new DecompressionStream('gzip'))).text();
   else txt = await arq.text();
   let p; try { p = JSON.parse(txt); } catch (e) { throw new Error('o arquivo não é um pacote válido'); }
-  if (p.app !== 'leis-em-tabelas-pacote' || !p.id || (!p.leis && !p.docs)) throw new Error('o arquivo não é um pacote de anotações do Leis em Tabelas');
+  if (p.app !== 'leis-em-tabelas-pacote' || !p.id || (!p.leis && !p.docs && !p.mapas)) throw new Error('o arquivo não é um pacote de anotações do Leis em Tabelas');
   let nLeis = 0, nAn = 0, novas = 0;
   // disciplinas e tabelas próprias do pacote (material sem artigo de lei)
   CFG.discNovas = CFG.discNovas || [];
@@ -824,9 +851,31 @@ APP.importaPacote = async function (arq, prog) {
     ud.pk[p.id] = p.versao;
     if (mexeu) { ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
   }
+  // mapas mentais: cada um vira uma linha de mapa antes do artigo indicado (o que você editou não é substituído)
+  let nMapas = 0;
+  const idsM = Object.keys(p.mapas || {});
+  for (const id of idsM) {
+    if (!APP.leis[id]) continue;
+    const ud = (APP.lei && APP.lei.id === id && APP.ud) ? APP.ud : await APP.udDe(id);
+    let mexeu = false;
+    for (const mp of p.mapas[id] || []) {
+      if (!mp || !mp.id || !mp.svg) continue;
+      const iid = `${p.id}-${mp.id}`;
+      const atual = ud.mapas[iid];
+      nAn++; nMapas++;
+      if (atual && !atual.pk) continue;
+      if (!atual || atual.svg !== mp.svg || atual.titulo !== mp.titulo) { ud.mapas[iid] = { svg: mp.svg, titulo: mp.titulo || 'Mapa mental', pk: p.id }; mexeu = true; if (!atual) novas++; }
+      const antes = mp.antes || '_topo';
+      const ins = ud.ins.find(x => x.id === iid);
+      if (!ins) { ud.ins.push({ id: iid, k: 'mapa', antes, pk: p.id }); mexeu = true; }
+      else if (ins.pk === p.id && ins.antes !== antes && !ins.movido) { ins.antes = antes; delete ins.depois; mexeu = true; }
+    }
+    if (mexeu) { ud.pk[p.id] = p.versao; ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
+  }
   const imp = CFG.pacotes || {}; imp[p.id] = { nome: p.nome, versao: p.versao, em: hoje(), n: novas }; CFG.pacotes = imp; marcaMudanca();
+  if (window.Vinc) Vinc.reconstroi();
   if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.inicio();
-  return { nLeis, nAn, novas, nDocs: Object.keys(p.docs || {}).length };
+  return { nLeis, nAn, novas, nDocs: Object.keys(p.docs || {}).length, nMapas };
 };
 APP.removePacote = async function (pid) {
   const todas = await DB.tudo('ud'); let n = 0;
@@ -841,6 +890,11 @@ APP.removePacote = async function (pid) {
       c[col] = d.innerHTML.trim();
       if (!c[col]) delete c[col];
     }));
+    (ud.ins || []).filter(x => x.pk === pid).forEach(x => {
+      const mp = ud.mapas && ud.mapas[x.id];
+      if (mp && !mp.pk) { delete x.pk; mexeu = true; return; } /* mapa editado por você: fica */
+      ud.ins = ud.ins.filter(y => y !== x); if (ud.mapas) delete ud.mapas[x.id]; mexeu = true; n++;
+    });
     if (ud.pk && ud.pk[pid]) { delete ud.pk[pid]; mexeu = true; }
     Object.keys(ud.stPk || {}).forEach(art => { if (ud.stPk[art] === pid) { delete ud.st[art]; delete ud.stPk[art]; mexeu = true; } });
     if (mexeu) await DB.put('ud', k, ud);
@@ -852,6 +906,7 @@ APP.removePacote = async function (pid) {
   if (CFG.pacotes) delete CFG.pacotes[pid]; marcaMudanca(); APP.montaLeis();
   if (APP.lei && docs.includes(APP.lei.id)) location.hash = '#/';
   else if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.inicio();
+  if (window.Vinc) Vinc.reconstroi();
   return n;
 };
 
@@ -891,6 +946,7 @@ APP.inicia = async function () {
   try { await APP.carregaCatalogo(false); }
   catch (e) { $('#main').innerHTML = `<section class="cartao" style="padding:20px"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p></section>`; return; }
   await APP.carregaResumo();
+  if (window.Vinc) await Vinc.carrega();
   APP.pontoBackup();
   window.addEventListener('hashchange', () => APP.rota());
   await APP.rota();

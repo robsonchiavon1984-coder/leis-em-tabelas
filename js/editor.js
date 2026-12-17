@@ -37,7 +37,7 @@ Editor.edita = function (cel, textoLei) {
   if (Editor.cel === cel) return;
   if (Editor.cel) Editor.conclui();
   if (Busca.marcas.length) Busca.limpa();
-  Editor.cel = cel; Editor.textoLei = !!textoLei;
+  Editor.cel = cel; Editor.textoLei = !!textoLei; Editor.histT = []; Editor.selT = null; Editor.pick = null;
   if (textoLei) { $$('mark.hl', cel).forEach(m => m.replaceWith(...m.childNodes)); cel.normalize(); }
   Editor.orig = cel.innerHTML;
   cel.contentEditable = 'true';
@@ -69,6 +69,8 @@ Editor.conclui = function () {
   const cel = Editor.cel; if (!cel) return;
   Editor.salva();
   cel.removeAttribute('contenteditable');
+  cel.querySelectorAll('.tsel').forEach(x => x.classList.remove('tsel'));
+  Editor.selT = null; Editor.pick = null; Editor.histT = [];
   const row = APP.linhaDe(cel);
   Editor.cel = null;
   $('#edbar').classList.remove('on', 'em-tabela');
@@ -143,21 +145,87 @@ $('#edTabela').addEventListener('click', () => {
       setTimeout(() => { Editor.cel.focus(); const s = getSelection(); if (f) { s.removeAllRanges(); s.addRange(f); } document.execCommand('insertHTML', false, h); salvaDepois(); Editor.estadoTabela(); }, 30);
     } }]);
 });
+/* ---------------- vincular a um artigo ---------------- */
+Editor.dialogoLink = function (op) {
+  const texto = (op && op.texto) || '';
+  const g = window.Vinc ? Vinc.adivinha(texto) : { art: '', lei: '' };
+  const leiSel = g.lei || (APP.lei && APP.lei.id);
+  const ops = Object.values(APP.leis).sort((a, b) => a.nome.localeCompare(b.nome)).map(l => `<option value="${l.id}"${l.id === leiSel ? ' selected' : ''}>${esc(l.nome)}</option>`).join('');
+  Dlg.abre('Vincular a um artigo', `<label class="lin">Lei <select id="lkLei" style="max-width:520px">${ops}</select></label>
+    <label class="lin">Artigo <input type="text" id="lkArt" value="${esc(g.art)}" placeholder="ex.: 5, 1.358-A, ADCT 3" style="width:180px"></label>
+    ${op.fixo ? `<p class="mini">O trecho selecionado vira o link: “${esc(texto.length > 120 ? texto.slice(0, 117) + '…' : texto)}”.</p>` : `<label class="lin">Texto do link <input type="text" id="lkTxt" value="${esc(texto)}" placeholder="ex.: art. 5º da CF" style="width:320px"></label>`}
+    <label class="lin">ou endereço da internet <input type="text" id="lkUrl" placeholder="https://…" style="width:320px"></label>
+    <p class="mini">No artigo de destino aparece a marca ↩; passando o mouse nela, você vê este quadro inteiro.</p>`,
+    [{ t: 'Cancelar' }, { t: 'Vincular', pri: true, fn: () => {
+      const url = $('#lkUrl').value.trim(); const lei = $('#lkLei').value;
+      const art = $('#lkArt').value.trim().replace(/^art(igo)?\.?\s*/i, '').replace(/\s+/g, '').replace(/º|°/g, '');
+      let href, txt = op.fixo ? texto : ($('#lkTxt').value.trim());
+      if (url) { href = /^https?:\/\//.test(url) ? url : 'https://' + url; txt = txt || url; }
+      else {
+        let id = art.replace(/\./g, '').toUpperCase().replace(/^ADCT/, 'ADCT-').replace('--', '-');
+        if (id && lei === (APP.lei && APP.lei.id) && APP.idDoArtigo) id = APP.idDoArtigo(art) || id;
+        href = `#/lei/${lei}${id ? '/' + encodeURIComponent(id) : ''}`; txt = txt || ((art ? 'art. ' + art + ' — ' : '') + APP.leis[lei].nome);
+      }
+      op.aoVincular(href, txt);
+    } }]);
+  setTimeout(() => { const i = $('#lkArt'); if (i && !i.value) i.focus(); }, 50);
+};
 $('#edLink').addEventListener('click', () => {
   devolveSelecao(); const f = Editor.faixa && Editor.faixa.cloneRange(); const txtSel = f ? f.toString() : '';
-  const ops = Object.values(APP.leis).sort((a, b) => a.nome.localeCompare(b.nome)).map(l => `<option value="${l.id}"${l.id === APP.lei.id ? ' selected' : ''}>${esc(l.nome)}</option>`).join('');
-  Dlg.abre('Vincular a um artigo', `<label class="lin">Lei <select id="lkLei" style="max-width:520px">${ops}</select></label>
-    <label class="lin">Artigo <input type="text" id="lkArt" placeholder="ex.: 5, 1.358-A, ADCT 3" style="width:180px"></label>
-    <label class="lin">Texto do link <input type="text" id="lkTxt" value="${esc(txtSel)}" placeholder="ex.: art. 5º da CF" style="width:320px"></label>
-    <label class="lin">ou endereço da internet <input type="text" id="lkUrl" placeholder="https://…" style="width:320px"></label>`,
-    [{ t: 'Cancelar' }, { t: 'Vincular', pri: true, fn: () => {
-      const url = $('#lkUrl').value.trim(); const lei = $('#lkLei').value; const art = $('#lkArt').value.trim().replace(/^art\.?\s*/i, '').replace(/\s+/g, '').replace(/º|°/g, '');
-      let href, txt = $('#lkTxt').value.trim();
-      if (url) { href = /^https?:\/\//.test(url) ? url : 'https://' + url; txt = txt || url; }
-      else { href = `#/lei/${lei}${art ? '/' + encodeURIComponent(art.replace(/\./g, '').toUpperCase().replace(/^ADCT/, 'ADCT-').replace('--', '-')) : ''}`; txt = txt || ((art ? 'art. ' + art + ' — ' : '') + APP.leis[lei].nome); }
-      setTimeout(() => { Editor.cel.focus(); const s = getSelection(); if (f) { s.removeAllRanges(); s.addRange(f); } document.execCommand('insertHTML', false, `<a class="vinc" href="${esc(href)}">${esc(txt)}</a>&nbsp;`); salvaDepois(); }, 30);
-    } }]);
+  Editor.dialogoLink({ texto: txtSel, fixo: false, aoVincular: (href, txt) => {
+    setTimeout(() => {
+      Editor.cel.focus(); const s = getSelection(); if (f) { s.removeAllRanges(); s.addRange(f); }
+      if (f && !f.collapsed && txt === txtSel) {
+        const n = f.commonAncestorContainer; const dentro = (n.nodeType === 1 ? n : n.parentElement).closest('a');
+        if (dentro && Editor.cel.contains(dentro)) { dentro.setAttribute('href', href); dentro.classList.add('vinc'); }
+        else { document.execCommand('createLink', false, href); Editor.cel.querySelectorAll(`a[href="${CSS.escape(href)}"]`).forEach(a => { if (/^#\/lei\//.test(href)) a.classList.add('vinc'); }); }
+      } else document.execCommand('insertHTML', false, `<a class="vinc" href="${esc(href)}">${esc(txt)}</a>&nbsp;`);
+      salvaDepois();
+    }, 30);
+  } });
 });
+/* link a partir de um trecho selecionado fora da edição (texto da lei, anotação ou julgado) */
+function faixaDe(raiz, ini, fim) {
+  const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT); let x, pos = 0, comecou = false; const r = document.createRange();
+  while ((x = w.nextNode())) {
+    const L = x.nodeValue.length;
+    if (!comecou && ini <= pos + L && (ini < pos + L || !L)) { r.setStart(x, ini - pos); comecou = true; }
+    if (comecou && fim <= pos + L) { r.setEnd(x, fim - pos); return r; }
+    pos += L;
+  }
+  return null;
+}
+function envolveLink(raiz, ini, fim, href) {
+  const r = faixaDe(raiz, ini, fim); if (!r) return false;
+  const n = r.commonAncestorContainer; const dentro = (n.nodeType === 1 ? n : n.parentElement).closest('a');
+  if (dentro && raiz.contains(dentro)) { dentro.setAttribute('href', href); if (/^#\/lei\//.test(href)) dentro.classList.add('vinc'); return true; }
+  const a = document.createElement('a'); a.setAttribute('href', href); if (/^#\/lei\//.test(href)) a.className = 'vinc';
+  a.appendChild(r.extractContents()); r.insertNode(a);
+  a.querySelectorAll('a').forEach(x => x.replaceWith(...x.childNodes));
+  return true;
+}
+Editor.vinculaTrecho = function (cel, ini, fim, href) {
+  const row = APP.linhaDe(cel); if (!row) return;
+  const k = row.dataset.k, ud = APP.ud;
+  if (cel.classList.contains('txt')) {
+    const l = APP.lei.linhas.find(x => x.id === k);
+    const base = (ud.c[k] && ud.c[k].txt != null) ? ud.c[k].txt : (l ? l.h : cel.innerHTML);
+    const d = document.createElement('div'); d.innerHTML = base;
+    if (!envolveLink(d, ini, fim, href)) { aviso('Não foi possível vincular este trecho.', 'aviso'); return; }
+    const html = Editor.limpaHTML(d, true);
+    const orig = l ? Editor.limpaHTML(Object.assign(document.createElement('div'), { innerHTML: l.h }), true) : '';
+    ud.c[k] = ud.c[k] || {};
+    if (html === orig) delete ud.c[k].txt; else ud.c[k].txt = html;
+    if (!Object.keys(ud.c[k]).length) delete ud.c[k];
+    cel.innerHTML = html;
+    if (window.Canetas) Canetas.pintaLinha(row);
+  } else {
+    if (!envolveLink(cel, ini, fim, href)) { aviso('Não foi possível vincular este trecho.', 'aviso'); return; }
+    const col = cel.dataset.k; ud.c[k] = ud.c[k] || {};
+    const h = Editor.limpaHTML(cel); if (h) ud.c[k][col] = h; else delete ud.c[k][col];
+  }
+  APP.salvaUD(); aviso('Vínculo criado.', 'ok');
+};
 
 /* ---------------- tabelas dentro da célula ---------------- */
 Editor.celTab = function () {
@@ -256,10 +324,196 @@ function insCol(td, depois) {
     if (ref) tr.insertBefore(n, ref); else tr.appendChild(n);
   }
 }
-$$('#edbar [data-t]').forEach(b => b.addEventListener('click', () => {
-  devolveSelecao(); const td = Editor.celTab(); if (!td) { aviso('Ponha o cursor numa célula da tabela.', 'aviso'); return; }
-  const r = OPS[b.dataset.t](td);
-  if (typeof r === 'string') aviso(r, 'aviso');
+/* ---------------- várias células: selecionar, mesclar e dividir (como no Word) ---------------- */
+Editor.selT = null; Editor.pick = null; Editor.histT = [];
+function modelo(tab) {
+  const g = grade(tab); const cels = []; const vistos = new Set();
+  for (let r = 0; r < g.alt; r++) for (let c = 0; c < g.larg; c++) {
+    const x = g.m[r] && g.m[r][c]; if (!x || vistos.has(x.td)) continue; vistos.add(x.td);
+    cels.push({ el: x.td, r: x.r, c: x.c, rs: x.td.rowSpan || 1, cs: x.td.colSpan || 1 });
+  }
+  return { tab, trs: [...tab.rows], cels, H: g.alt, W: g.larg };
+}
+function compacta(M) {
+  for (let r = M.H - 1; r >= 0; r--) {
+    if (M.cels.some(x => x.r === r)) continue;
+    M.cels.forEach(x => { if (x.r < r && x.r + x.rs - 1 >= r) x.rs--; else if (x.r > r) x.r--; });
+    const tr = M.trs.splice(r, 1)[0]; if (tr) tr.remove(); M.H--;
+  }
+  for (let c = M.W - 1; c >= 0; c--) {
+    if (M.cels.some(x => x.c === c)) continue;
+    M.cels.forEach(x => { if (x.c < c && x.c + x.cs - 1 >= c) x.cs--; else if (x.c > c) x.c--; });
+    M.W--;
+  }
+}
+function monta(M) {
+  while (M.trs.length < M.H) { const tr = document.createElement('tr'); const ref = M.trs[M.trs.length - 1]; if (ref) ref.after(tr); else (M.tab.tBodies[0] || M.tab).appendChild(tr); M.trs.push(tr); }
+  M.trs.forEach(tr => [...tr.cells].forEach(td => td.remove()));
+  M.cels.sort((a, b) => a.r - b.r || a.c - b.c).forEach(x => {
+    if (x.rs > 1) x.el.rowSpan = x.rs; else x.el.removeAttribute('rowspan');
+    if (x.cs > 1) x.el.colSpan = x.cs; else x.el.removeAttribute('colspan');
+    M.trs[x.r].appendChild(x.el);
+  });
+  M.trs.slice(M.H).forEach(tr => tr.remove());
+}
+const temConteudo = el => !!(el.textContent.replace(/\s|\u00a0/g, '') || el.querySelector('table,img,hr'));
+function mesclaRet(M, r1, c1, r2, c2) {
+  let mudou = true;
+  while (mudou) {
+    mudou = false;
+    M.cels.forEach(x => {
+      const er = x.r + x.rs - 1, ec = x.c + x.cs - 1;
+      if (!(x.r <= r2 && er >= r1 && x.c <= c2 && ec >= c1)) return;
+      if (x.r < r1) { r1 = x.r; mudou = true; } if (x.c < c1) { c1 = x.c; mudou = true; }
+      if (er > r2) { r2 = er; mudou = true; } if (ec > c2) { c2 = ec; mudou = true; }
+    });
+  }
+  const dentro = M.cels.filter(x => x.r >= r1 && x.r <= r2 && x.c >= c1 && x.c <= c2).sort((a, b) => a.r - b.r || a.c - b.c);
+  if (dentro.length < 2) return 'Selecione duas ou mais células para mesclar.';
+  const alvo = dentro[0];
+  dentro.slice(1).forEach(x => {
+    if (temConteudo(x.el)) { if (temConteudo(alvo.el)) alvo.el.insertAdjacentHTML('beforeend', '<br>' + x.el.innerHTML); else alvo.el.innerHTML = x.el.innerHTML; }
+    x.el.remove();
+  });
+  M.cels = M.cels.filter(x => x === alvo || !dentro.includes(x));
+  alvo.rs = r2 - r1 + 1; alvo.cs = c2 - c1 + 1;
+  compacta(M);
+  return alvo.el;
+}
+function divideCel(M, x, C, R) {
+  C = Math.max(1, Math.min(20, C | 0)); R = Math.max(1, Math.min(50, R | 0));
+  if (C > x.cs) {
+    const add = C - x.cs, k = x.c + x.cs;
+    M.cels.forEach(o => { if (o === x) return; if (o.c >= k) o.c += add; else if (o.c + o.cs - 1 >= k - 1) o.cs += add; });
+    x.cs += add; M.W += add;
+  }
+  if (R > x.rs) {
+    const add = R - x.rs, k = x.r + x.rs;
+    M.cels.forEach(o => { if (o === x) return; if (o.r >= k) o.r += add; else if (o.r + o.rs - 1 >= k - 1) o.rs += add; });
+    x.rs += add; M.H += add;
+    for (let i = 0; i < add; i++) { const tr = document.createElement('tr'); M.trs[k - 1 + i].after(tr); M.trs.splice(k + i, 0, tr); }
+  }
+  const parte = (tot, n) => { const b = Math.floor(tot / n), resto = tot % n; return Array.from({ length: n }, (_, i) => b + (i < resto ? 1 : 0)); };
+  const cg = parte(x.cs, Math.min(C, x.cs)), rg = parte(x.rs, Math.min(R, x.rs));
+  const tag = x.el.tagName.toLowerCase(); let rr = x.r;
+  rg.forEach((h, i) => { let cc = x.c; cg.forEach((w, j) => { if (i === 0 && j === 0) { x.rs = h; x.cs = w; } else M.cels.push({ el: novaCel(tag), r: rr, c: cc, rs: h, cs: w }); cc += w; }); rr += h; });
+}
+function celsDoRet(S) { const g = grade(S.tab); const out = new Set(); for (let r = S.r1; r <= S.r2; r++) for (let c = S.c1; c <= S.c2; c++) { const x = g.m[r] && g.m[r][c]; if (x) out.add(x.td); } return out; }
+function retEntre(a, b) {
+  const tab = a.closest('table'); if (!tab || tab !== b.closest('table')) return null;
+  const g = grade(tab), pa = posDe(g, a), pb = posDe(g, b); if (!pa || !pb) return null;
+  return { tab, r1: Math.min(pa.r, pb.r), c1: Math.min(pa.c, pb.c), r2: Math.max(pa.r + (a.rowSpan || 1) - 1, pb.r + (b.rowSpan || 1) - 1), c2: Math.max(pa.c + (a.colSpan || 1) - 1, pb.c + (b.colSpan || 1) - 1) };
+}
+function selValida() { const S = Editor.selT; return S && document.body.contains(S.tab) && Editor.cel && Editor.cel.contains(S.tab) ? S : null; }
+function marcaSel() {
+  document.querySelectorAll('#tab td.tsel, #tab th.tsel').forEach(x => x.classList.remove('tsel'));
+  const S = selValida(); if (!S) { Editor.selT = null; return; }
+  celsDoRet(S).forEach(td => td.classList.add('tsel'));
+}
+Editor.limpaSelTab = () => { Editor.selT = null; Editor.pick = null; marcaSel(); };
+function cursorEm(el) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); Editor.faixa = r.cloneRange(); }
+/* muda a estrutura guardando o estado anterior (Desfazer da tabela) */
+function opTab(fn) {
+  if (!Editor.cel) return;
+  const antes = Editor.cel.innerHTML;
+  const r = fn();
+  if (typeof r === 'string') { aviso(r, 'aviso'); return; }
+  Editor.histT.push(antes); if (Editor.histT.length > 40) Editor.histT.shift();
+  Editor.selT = null; marcaSel();
+  if (r && r.nodeType === 1 && Editor.cel.contains(r)) cursorEm(r);
   salvaDepois(); Editor.estadoTabela();
+}
+Editor.opLinhaCol = function (nome, td) {
+  td = td || Editor.celTab(); if (!td) { aviso('Ponha o cursor numa célula da tabela.', 'aviso'); return; }
+  opTab(() => OPS[nome](td));
+};
+Editor.mesclar = function () {
+  const S = selValida();
+  if (!S || celsDoRet(S).size < 2) {
+    const td = Editor.celTab(); if (!td) { aviso('Ponha o cursor numa célula da tabela.', 'aviso'); return; }
+    Editor.pick = { de: td, acao: 'mesclar' }; aviso('Agora clique (ou toque) na célula até onde vai a mesclagem. Esc cancela.', 'aviso'); return;
+  }
+  opTab(() => { const M = modelo(S.tab); const r = mesclaRet(M, S.r1, S.c1, S.r2, S.c2); if (typeof r === 'string') return r; monta(M); return r; });
+};
+Editor.dividir = function () {
+  const S = selValida(); const varias = S && celsDoRet(S).size > 1;
+  const td = Editor.celTab() || (S ? [...celsDoRet(S)][0] : null);
+  if (!td) { aviso('Ponha o cursor numa célula da tabela.', 'aviso'); return; }
+  const rs = td.rowSpan || 1, cs = td.colSpan || 1, mesc = rs > 1 || cs > 1;
+  Dlg.abre('Dividir a célula', `<label class="lin">Número de colunas <input type="number" id="dvC" min="1" max="20" value="${mesc ? cs : 2}" style="width:70px"></label>
+    <label class="lin">Número de linhas <input type="number" id="dvR" min="1" max="50" value="${mesc ? rs : 1}" style="width:70px"></label>
+    ${varias ? '<label class="lin"><input type="checkbox" id="dvM" checked> mesclar antes as células selecionadas</label>' : ''}
+    ${mesc && !varias ? '<p class="mini">A célula está mesclada: com os números já indicados, ela volta a ser as células de antes.</p>' : ''}`,
+    [{ t: 'Cancelar' }, { t: 'Dividir', pri: true, fn: () => {
+      const C = +$('#dvC').value || 1, R = +$('#dvR').value || 1; const juntar = varias && $('#dvM') && $('#dvM').checked;
+      setTimeout(() => {
+        devolveSelecao();
+        opTab(() => {
+          let M = modelo(td.closest('table')), x;
+          if (juntar) { const r = mesclaRet(M, S.r1, S.c1, S.r2, S.c2); if (typeof r === 'string') return r; monta(M); M = modelo(r.closest('table')); x = M.cels.find(c => c.el === r); }
+          else x = M.cels.find(c => c.el === td);
+          if (!x) return 'Célula não encontrada.';
+          if (C === 1 && R === 1 && x.rs === 1 && x.cs === 1) return 'Indique mais de uma coluna ou linha.';
+          divideCel(M, x, C, R); compacta(M); monta(M); return x.el;
+        });
+      }, 30);
+    } }]);
+};
+Editor.desfazTab = function () {
+  if (!Editor.cel) return;
+  const h = Editor.histT.pop(); if (h == null) { aviso('Não há mudança de tabela para desfazer.', 'aviso'); return; }
+  Editor.cel.innerHTML = h; Editor.selT = null; marcaSel(); salvaDepois(); Editor.estadoTabela();
+};
+$$('#edbar [data-t]').forEach(b => b.addEventListener('click', () => { devolveSelecao(); Editor.opLinhaCol(b.dataset.t); }));
+$$('#edbar [data-x]').forEach(b => b.addEventListener('click', () => {
+  devolveSelecao(); const x = b.dataset.x;
+  if (x === 'mesclar') Editor.mesclar(); else if (x === 'dividir') Editor.dividir(); else if (x === 'desfaz') Editor.desfazTab();
 }));
+/* arrastar sobre as células, ou clicar na primeira e, com Shift, na última */
+let arrasto = null;
+document.addEventListener('pointerdown', e => {
+  if (!Editor.cel || e.button > 0) return;
+  const td = e.target.closest && e.target.closest('td,th');
+  if (!td || !Editor.cel.contains(td)) { if (!(e.target.closest && e.target.closest('#edbar,#menu,#dlg'))) { Editor.selT = null; marcaSel(); } return; }
+  if (Editor.pick) {
+    const p = Editor.pick; Editor.pick = null; const R = retEntre(p.de, td);
+    if (R) { e.preventDefault(); Editor.selT = R; marcaSel(); if (p.acao === 'mesclar') Editor.mesclar(); }
+    return;
+  }
+  if (e.shiftKey) { const de = Editor.celTab(); if (de && de !== td && de.closest('table') === td.closest('table')) { e.preventDefault(); Editor.selT = retEntre(de, td); marcaSel(); return; } }
+  arrasto = { de: td }; if (Editor.selT) { Editor.selT = null; marcaSel(); }
+});
+document.addEventListener('pointermove', e => {
+  if (!arrasto || !(e.buttons & 1) || e.pointerType === 'touch') return;
+  const el = document.elementFromPoint(e.clientX, e.clientY); const td = el && el.closest && el.closest('td,th');
+  if (!td || !Editor.cel || !Editor.cel.contains(td) || td.closest('table') !== arrasto.de.closest('table')) return;
+  if (td === arrasto.de) { if (Editor.selT) { Editor.selT = null; marcaSel(); } return; }
+  const R = retEntre(arrasto.de, td); if (!R) return;
+  Editor.selT = R; marcaSel();
+});
+document.addEventListener('pointerup', () => { if (arrasto && Editor.selT) cursorEm(arrasto.de); arrasto = null; });
+document.addEventListener('keydown', e => { if (Editor.pick && e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); Editor.pick = null; aviso('Mesclagem cancelada.', 'ok'); } }, true);
+/* botão direito numa célula de tabela: menu da tabela (Shift + botão direito abre o do navegador) */
+document.addEventListener('contextmenu', e => {
+  if (e.shiftKey) return;
+  const td = e.target.closest && e.target.closest('#tab .c.ed td, #tab .c.ed th');
+  if (!td) return;
+  e.preventDefault();
+  const cel = td.closest('.c.ed');
+  if (Editor.cel !== cel) Editor.edita(cel);
+  const S = selValida(); const naSel = S && celsDoRet(S).has(td);
+  if (!naSel) { Editor.selT = null; marcaSel(); }
+  cursorEm(td);
+  const n = naSel ? celsDoRet(S).size : 1;
+  const itens = [{ tit: n > 1 ? `Tabela · ${n} células selecionadas` : 'Tabela' },
+    { ico: '↥', t: 'Inserir linha acima', fn: () => Editor.opLinhaCol('linAcima', td) }, { ico: '↧', t: 'Inserir linha abaixo', fn: () => Editor.opLinhaCol('linAbaixo', td) },
+    { ico: '⇠', t: 'Inserir coluna à esquerda', fn: () => Editor.opLinhaCol('colEsq', td) }, { ico: '⇢', t: 'Inserir coluna à direita', fn: () => Editor.opLinhaCol('colDir', td) }, '-',
+    { ico: '⬚', t: n > 1 ? 'Mesclar as células selecionadas' : 'Mesclar células…', fn: () => { if (n > 1) Editor.selT = S; cursorEm(td); Editor.mesclar(); } },
+    { ico: '◫', t: 'Dividir a célula…', fn: () => { if (n > 1) Editor.selT = S; cursorEm(td); Editor.dividir(); } }, '-',
+    { ico: '⌫', t: 'Excluir a linha', fn: () => Editor.opLinhaCol('delLin', td) }, { ico: '⌫', t: 'Excluir a coluna', fn: () => Editor.opLinhaCol('delCol', td) },
+    { ico: '⌫', t: 'Excluir a tabela', fn: () => Editor.opLinhaCol('delTab', td) }, '-',
+    { ico: '↶', t: 'Desfazer a última mudança na tabela', off: !Editor.histT.length, fn: () => Editor.desfazTab() }];
+  if (n > 1) marcaSel();
+  Menu.abre(itens, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }) });
+});
 window.Editor = Editor; window.OPS_TAB = OPS; window.gradeTab = grade;

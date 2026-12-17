@@ -223,7 +223,9 @@ document.addEventListener('keydown',e=>{if(!MEo.classList.contains('on'))return;
  if(e.key==='F2'){e.preventDefault();focoTit(true);return}
  if(e.key===' '&&noSel()){e.preventDefault();MEA.rec();return}},true);
 async function abreMapa(id){const ud=APP.ud;if(!ud||!ud.mapas[id]){aviso('Mapa não encontrado.','erro');return}ME.id=id;const r=ud.mapas[id];
- let m=r.m?JSON.parse(JSON.stringify(r.m)):null;if(!m||!m.nos||!m.nos.length)m=modeloNovo();
+ let m=r.m?JSON.parse(JSON.stringify(r.m)):null;
+ if((!m||!m.nos||!m.nos.length)&&r.svg){/* mapa importado (só o desenho): lê o modelo a partir do SVG */try{const d=new DOMParser().parseFromString(r.svg,'image/svg+xml');const sv=d.documentElement;if(sv&&sv.nodeName.toLowerCase()==='svg'){const mm=lerSVG(sv);if(mm.nos.length)m=mm}}catch(e){console.error(e)}}
+ if(!m||!m.nos||!m.nos.length)m=modeloNovo();
  Object.assign(ME,{m,sel:null,selE:null,hist:[],fut:[],zoom:1,modo:null,sujo:!r.svg,svg:null,digitando:false});
  $('me-titulo').textContent=tituloDe(m);MEo.classList.add('on');try{document.activeElement&&document.activeElement.blur()}catch(e){}MEo.querySelector('.me-box').focus({preventScroll:true});document.documentElement.classList.add('me-aberto');tela.replaceChildren();
  meAviso('Preparando o editor de mapas…');try{await motor()}catch(e){meAviso('Não foi possível abrir o motor dos mapas neste navegador: '+e.message,'erro');return}

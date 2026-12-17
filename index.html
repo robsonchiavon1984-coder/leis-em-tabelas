@@ -82,11 +82,12 @@
   <button data-cmd="removeFormat" title="Limpar a formatação">⌫ᶠ</button>
  </div>
  <div class="grp tbl-ops"><span class="sep"></span>
-  <button data-t="linAcima" title="Inserir linha acima">↥</button><button data-t="linAbaixo" title="Inserir linha abaixo">↧</button>
-  <button data-t="colEsq" title="Inserir coluna à esquerda">⇠</button><button data-t="colDir" title="Inserir coluna à direita">⇢</button>
-  <button data-t="mesclaDir" title="Mesclar com a célula à direita">⊟→</button><button data-t="mesclaBaixo" title="Mesclar com a célula de baixo">⊟↓</button>
-  <button data-t="divide" title="Dividir a célula mesclada">⊞÷</button>
-  <button data-t="delLin" title="Excluir a linha">✕≡</button><button data-t="delCol" title="Excluir a coluna">✕‖</button><button data-t="delTab" title="Excluir a tabela">✕⊞</button>
+  <button data-t="linAcima" title="Inserir linha acima">+ linha ↑</button><button data-t="linAbaixo" title="Inserir linha abaixo">+ linha ↓</button>
+  <button data-t="colEsq" title="Inserir coluna à esquerda">+ col. ←</button><button data-t="colDir" title="Inserir coluna à direita">+ col. →</button>
+  <button data-x="mesclar" title="Mesclar as células selecionadas: arraste sobre elas, ou clique na primeira e, com Shift, na última; no iPad, toque aqui e depois na última célula">⬚ Mesclar</button>
+  <button data-x="dividir" title="Dividir a célula em colunas e linhas (também desfaz uma mesclagem)">◫ Dividir</button>
+  <button data-t="delLin" title="Excluir a linha">− linha</button><button data-t="delCol" title="Excluir a coluna">− col.</button><button data-t="delTab" title="Excluir a tabela">− tabela</button>
+  <button data-x="desfaz" title="Desfazer a última mudança na estrutura da tabela">↶ tabela</button>
  </div>
  <span class="sep"></span><button id="edOk" class="bt pri" title="Concluir (Esc)">Concluir</button>
 </div>
@@ -101,6 +102,7 @@
  <button data-p="x" title="Tirar a caneta do trecho">⌫</button>
  <button data-p="ler" title="Ler o trecho em voz alta">🔊</button>
  <button data-p="copiar" title="Copiar com a referência">⧉</button>
+ <button data-p="vinc" title="Vincular o trecho a um artigo (desta ou de outra lei)">🔗</button>
 </div>
 
 <div id="leitor" class="vidro" role="region" aria-label="Leitura em voz">
@@ -184,6 +186,7 @@
 <script src="js/canetas.js"></script>
 <script src="js/mapas.js"></script>
 <script src="js/voz.js"></script>
+<script src="js/vinculos.js"></script>
 <script src="js/config.js"></script>
 <script>APP.inicia()</script>
 </body>

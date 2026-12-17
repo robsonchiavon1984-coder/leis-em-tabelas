@@ -344,3 +344,23 @@ mark.hl.u1{background:none;text-decoration:underline 2px #c0392b;text-underline-
 
 @media (max-width:760px){.ln.cab .c[data-ci="0"] .cm{display:none}.ln.cab .c[data-ci="0"] .cn{overflow:visible}}
 .c.ed .pk[data-auto]::before{content:"⚑ ligado automaticamente — conferir";display:block;font-family:var(--sans);font-size:10.5px;color:#9b5d00}
+
+/* tabelas dentro das células: células selecionadas para mesclar */
+.c.ed td.tsel,.c.ed th.tsel{background:color-mix(in srgb,#2f6fd1 20%,transparent)!important;outline:2px solid #2f6fd1;outline-offset:-2px}
+#edbar .tbl-ops button{font-size:12.5px;white-space:nowrap}
+/* vínculos: marca no artigo de destino e prévia do quadro de origem */
+.c.art .vin,.lei-cab .vin{display:inline-flex;align-items:center;gap:3px;margin-top:6px;padding:1px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dc,#2e6f73) 55%,transparent);background:color-mix(in srgb,var(--dc,#2e6f73) 12%,var(--papel));color:color-mix(in srgb,var(--dc,#2e6f73) 80%,var(--tinta));font:600 11.5px/1.6 var(--sans);cursor:pointer}
+.lei-cab .vin{margin:0 0 0 6px}
+.c.art .vin:hover,.lei-cab .vin:hover{background:color-mix(in srgb,var(--dc,#2e6f73) 22%,var(--papel))}
+#vpop{position:fixed;z-index:95;display:none;max-height:min(70vh,640px);overflow:auto;border-radius:14px;padding:10px 12px;font-size:calc(var(--fs) * .92)}
+#vpop.on{display:block}
+#vpop .vp-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;font:600 12.5px var(--sans);color:var(--suave);margin-bottom:6px}
+#vpop .vp-x{border:0;background:none;font-size:18px;line-height:1;color:var(--suave);cursor:pointer}
+#vpop .vp-it{border-top:1px solid var(--linha);padding-top:8px;margin-top:8px}
+#vpop .vp-it:first-of-type{border-top:0;margin-top:0;padding-top:0}
+#vpop .vp-de{display:block;font:600 12.5px var(--sans);color:var(--navy,#1f3a5f);margin-bottom:4px;text-decoration:none}
+#vpop .vp-de:hover{text-decoration:underline}
+#vpop .vp-cel{text-align:justify}
+#vpop .vp-cel table{border-collapse:collapse;max-width:100%}#vpop .vp-cel td,#vpop .vp-cel th{border:1px solid var(--linha);padding:3px 6px;vertical-align:top}
+#vpop .vin-alvo{background:#fff176;color:#1b2a38;border-radius:3px;padding:0 2px}
+@media print{.c.art .vin,.lei-cab .vin,#vpop{display:none!important}}
