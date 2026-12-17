@@ -255,12 +255,16 @@ APP.linhaHTML = function (l, i) {
   const ud = APP.ud, cols = APP.cols();
   if (l.t === 'h') return `<div class="ln h n${l.n}" data-k="h:${i}" id="h-${i}"><div class="c">${esc(l.x)}</div></div>`;
   const c = ud.c[l.id] || {};
-  const sp = ud.sp[l.id] || {};
-  let cel = '', pula = 0;
+  const sp = Object.assign({}, ud.sp[l.id] || {});
+  // visão geral da lei: não há texto de lei; a anotação ocupa também a coluna do texto
+  if (l.id === '_geral') { const i = cols.findIndex(x => x.k === 'txt'); const prox = cols[i + 1]; if (i >= 0 && prox && prox.k !== 'art') { sp.txt = 0; sp[prox.k] = (sp[prox.k] || 1) + 1; } }
+  let cel = '', pula = 0, antes = 0;
   cols.forEach((col, ci) => {
     if (pula) { pula--; return; }
-    const span = sp[col.k] ? Math.min(sp[col.k], cols.length - ci) : 1;
-    if (span > 1) pula = span - 1;
+    if (l.id === '_geral' && col.k === 'txt' && sp.txt === 0) { antes = 1; return; }
+    const span = sp[col.k] ? Math.min(sp[col.k], cols.length - ci + antes) : 1;
+    if (span > 1) pula = span - 1 - antes;
+    antes = 0;
     const cl = span > 1 ? ' sp' + span : '';
     if (col.k === 'art') {
       const st = ud.st[l.id] || 0;
