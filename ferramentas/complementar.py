@@ -133,7 +133,7 @@ def unicos(linhas):
 
 
 ANEXOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'anexos')
-AVISO_ANEXO = {'d57663': 'O Anexo I (Lei Uniforme), o Anexo II (reservas) e a Convenção sobre conflitos de leis não estão em texto no Portal da Legislação, só no PDF digitalizado do DOU de 31/1/1966; foram incluídos a partir de transcrição desse texto. Em caso de dúvida sobre a redação, confira o PDF oficial.'}
+AVISO_ANEXO = {'d57663': 'O Anexo I (Lei Uniforme), o Anexo II (reservas) e a Convenção sobre conflitos de leis não estão em texto no Portal da Legislação, só no PDF digitalizado do DOU de 31/1/1966. Foram incluídos a partir de transcrição, conferida por leitura óptica com esse PDF: o conteúdo coincide; a grafia está atualizada (ex.: “têrmo” → “termo”, “um ano” → “1 (um) ano”). A Convenção relativa ao imposto do selo não foi incluída.'}
 
 
 def anexos_fixos(itens):

@@ -192,7 +192,10 @@ body.sem-notas .c.txt .nt{display:none}
 .c.ed[contenteditable=true]{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--dc) 65%,transparent);background:var(--papel);cursor:text}
 .c.ed ul,.c.ed ol{margin:.2em 0 .4em;padding-left:1.4em}
 .c.ed .pk{border-left:3px solid #c9a227;padding:2px 0 2px 8px;margin:0 0 .6em}
-.c.ed .pk[data-src="Santo Graal"]{border-left-color:#2e6f73}
+.c.ed .pk[data-src="Santo Graal"],.c.ed .pk[data-src="jur"]{border-left-color:#2e6f73}
+.c.ed .pk[data-src="na"]{border-left-color:#6b4fa0}
+.c.ed .pk[data-src="cm"]{border-left-color:#2f5d8a}
+.c.ed .pk[data-src="qd"]{border-left-color:#4f7a3a}
 .c.ed .pk-h{display:none;font-family:var(--sans);font-size:11px;font-weight:700;color:#8a6d0f;text-transform:uppercase;letter-spacing:.3px;margin-bottom:2px}
 .c.ed .pk[data-src="Santo Graal"] .pk-h{color:#2e6f73}
 .c.ed .pk-h small{font-weight:400;text-transform:none;color:var(--suave)}
