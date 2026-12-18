@@ -240,13 +240,13 @@ const RE_ITEM_STF = /(?<=[.;:])\s*(?=(?:\d{1,2}\s*[.)–-]\s*|[IVX]{1,4}\s*[-–
 Prec.parasSTF = v => String(v || '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
   .flatMap(l => l.split(RE_ITEM_STF).map(x => x.trim()).filter(Boolean)).map(x => '<p>' + escP(x) + '</p>').join('');
 const dataSTF = s => { const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[1]}/${m[2]}/${m[3]}` : ''; };
-Prec.dataSTF = (f, pend) => pend ? dataSTF(f.c.situacaoTxt) : (dataSTF(f.c.dataTese) || dataSTF(f.c.teseData));
+Prec.dataSTF = (f, pend) => pend ? (dataSTF(f.c.dataTese) || dataSTF(f.c.situacaoTxt)) : (dataSTF(f.c.dataTese) || dataSTF(f.c.teseData));
 Prec.citacaoSTF = (f, pend) => {
   const m = String(f.c.leading || '').replace(/\s+/g, ' ').trim().match(/^([A-Z]+)\s*(\d+)$/);
   const pr = m ? `${m[1]} ${Number(m[2]).toLocaleString('pt-BR')}` : String(f.c.leading || '');
   const rel = nomeMin(String(f.c.relator || '').replace(/^MIN\.\s*/i, '').replace(/\s*Plen[áa]rio Virtual.*$/i, '').trim());
   const d = dataCurta(Prec.dataSTF(f, pend));
-  if (pend) return `STF. ${pr}${rel ? ', Rel. Min. ' + rel : ''}${d ? ', repercussão geral reconhecida em ' + d : ''} (Repercussão Geral – Tema ${f.t.toLocaleString('pt-BR')}).`;
+  if (pend && !dataSTF(f.c.dataTese)) return `STF. ${pr}${rel ? ', Rel. Min. ' + rel : ''}${d ? ', repercussão geral reconhecida em ' + d : ''} (Repercussão Geral – Tema ${f.t.toLocaleString('pt-BR')}).`;
   if (Prec.semRG(f)) return `STF. ${pr}${rel ? ', Rel. Min. ' + rel : ''}${d ? ', julgado em ' + d : ''} (Tema ${f.t.toLocaleString('pt-BR')} – sem repercussão geral).`;
   return `STF. Plenário. ${pr}${rel ? ', Rel. Min. ' + rel : ''}${d ? ', julgado em ' + d : ''} (Repercussão Geral – Tema ${f.t.toLocaleString('pt-BR')}).`;
 };
