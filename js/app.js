@@ -953,23 +953,37 @@ APP.importaPacote = async function (arq, prog) {
     ud.pk[p.id] = p.versao;
     if (mexeu) { ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
   }
-  // reimportação: blocos deste pacote que não vêm mais na versão nova saem (os que você editou ficam)
+  // reimportação: blocos deste pacote que não vêm mais na versão nova saem, e os que mudaram de linha
+  // (ex.: julgado que passou a ficar no seu tema) não ficam duplicados na linha antiga (os que você editou vão junto)
   if (jaTinha) {
-    const novosIds = new Set(); Object.values(p.leis || {}).forEach(arts => Object.values(arts).forEach(lst => lst.forEach(a => novosIds.add(a.id))));
+    const onde = new Map();
+    Object.entries(p.leis || {}).forEach(([lid, arts]) => Object.entries(arts).forEach(([art, lst]) => lst.forEach(a => { if (!onde.has(a.id)) onde.set(a.id, new Set()); onde.get(a.id).add(lid + '|' + art + '|' + (a.col || 'an')); })));
     const todas = await DB.tudo('ud');
-    for (const [k, ud] of Object.entries(todas)) {
-      let mexeu = false;
-      Object.values(ud.c || {}).forEach(cc => Object.keys(cc).forEach(col => {
-        const v = cc[col]; if (typeof v !== 'string' || !v.includes(`data-pk="${p.id}-`)) return;
-        const d = document.createElement('div'); d.innerHTML = v;
+    for (const [k, ud0] of Object.entries(todas)) {
+      const ud = (APP.lei && APP.lei.id === k && APP.ud) ? APP.ud : ud0;
+      let mexeuUd = false;
+      for (const [art, cc] of Object.entries(ud.c || {})) for (const col of Object.keys(cc)) {
+        const v = cc[col]; if (typeof v !== 'string' || !v.includes(`data-pk="${p.id}-`)) continue;
+        const d = document.createElement('div'); d.innerHTML = v; let mexeu = false;
         d.querySelectorAll('.pk').forEach(x => {
-          const id = x.dataset.pk || ''; if (!id.startsWith(p.id + '-') || novosIds.has(id)) return;
+          const id = x.dataset.pk || ''; if (!id.startsWith(p.id + '-')) return;
+          const locs = onde.get(id);
+          if (locs && locs.has(k + '|' + art + '|' + col)) return;
           const seu = x.dataset.h ? assinaBloco(x) !== x.dataset.h : !!x.querySelector('a.vinc, a[href^="#/lei/"]');
-          if (!seu) { x.remove(); mexeu = true; }
+          if (seu) {
+            const dest = locs ? [...locs].map(s => s.split('|')).filter(([l]) => l === k) : [];
+            if (dest.length !== 1) return; // saiu do pacote (ou foi para outra lei): a sua versão fica onde está
+            const [, art2, col2] = dest[0]; const c2 = ud.c[art2] = ud.c[art2] || {};
+            const d2 = document.createElement('div'); d2.innerHTML = c2[col2] || '';
+            const novo = d2.querySelector(`.pk[data-pk="${CSS.escape(id)}"]`);
+            if (novo) novo.replaceWith(x.cloneNode(true)); else d2.appendChild(x.cloneNode(true));
+            c2[col2] = d2.innerHTML;
+          }
+          x.remove(); mexeu = true;
         });
-        if (mexeu) { cc[col] = d.innerHTML.trim(); if (!cc[col]) delete cc[col]; }
-      }));
-      if (mexeu) { ud.t = Date.now(); await DB.put('ud', k, ud); }
+        if (mexeu) { cc[col] = d.innerHTML.trim(); if (!cc[col]) delete cc[col]; mexeuUd = true; }
+      }
+      if (mexeuUd) { ud.t = Date.now(); await DB.put('ud', k, ud); }
     }
   }
   // mapas mentais: cada um vira uma linha de mapa antes do artigo indicado (o que você editou não é substituído)
