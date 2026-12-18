@@ -121,6 +121,7 @@ APP.rota = async function () {
   Dlg.fecha(); Menu.fecha(); if (window.Editor && Editor.cel) Editor.conclui();
   if (m) { await APP.abreLei(m[1], m[2]); return; }
   if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
+  if (/^#\/receber-stf/.test(h)) { APP.inicio(); Prec.receber('STF'); return; }
   if (/^#\/receber/.test(h)) { APP.inicio(); Atualiza.receberPortal(); return; }
   APP.inicio();
 };
@@ -337,7 +338,9 @@ APP.desenhaLei = function () {
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
     <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
     <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}
-    ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? `<button class="bt" id="bPrecStj" title="Procura no site do STJ temas repetitivos que ainda não estão na tabela, temas que ganharam tese e temas cancelados ou revisados">⟳ Temas novos do STJ</button>` : ''}
+    ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? (Prec.trib(lei) === 'STF'
+      ? `<button class="bt" id="bPrecStj" title="Procura no portal do STF temas de repercussão geral que ainda não estão na tabela, temas que ganharam tese e temas cancelados">⟳ Temas novos do STF</button>`
+      : `<button class="bt" id="bPrecStj" title="Procura no site do STJ temas repetitivos que ainda não estão na tabela, temas que ganharam tese e temas cancelados ou revisados">⟳ Temas novos do STJ</button>`) : ''}
     ${typeof Prec !== 'undefined' && Prec.ordenavel(lei) ? `<button class="bt" id="bNovoTema" title="Incluir à mão um tema nesta tabela; ele entra no assunto escolhido, na ordem numérica">＋ Incluir tema</button>` : ''}
     <button class="bt" id="bLeiCols" title="Colunas desta lei">▥ Colunas</button>
     <button class="bt" id="bLeiGeral" title="Anotação geral sobre a lei, no alto da tabela">✎ Anotação geral</button>
