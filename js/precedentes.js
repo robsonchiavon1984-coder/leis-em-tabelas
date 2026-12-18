@@ -223,7 +223,7 @@ Prec.citacao = (f, afetacao) => {
 };
 Prec.dataDe = (f, afetacao) => {
   const ks = afetacao ? ['Afetação'] : ['Julgado em', 'Acórdão publicado em'];
-  for (const k of ks) { const m = String(f.c[k] || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${m[1]}/${m[2]}/${m[3]}`; }
+  for (const k of ks) { const m = String(f.c[k] || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${+m[1]}/${+m[2]}/${m[3]}`; }
   return '';
 };
 const chipPend = (sit, stf) => `<span class="sb sb-prazo">${escP((stf ? Prec.PEND_STF : Prec.PEND)[sit] || ('⏱\ufe0e ' + String(sit).toUpperCase()))}</span>`;
@@ -239,7 +239,7 @@ Prec.semRG = f => /^Não há repercussão geral/i.test(f.rg || '');
 const RE_ITEM_STF = /(?<=[.;:])\s*(?=(?:\d{1,2}\s*[.)–-]\s*|[IVX]{1,4}\s*[-–.)]\s+)[A-ZÁÉÍÓÚÂÊÔÃÕÇ(“"]|\(\s*(?:\d{1,2}|[a-z]|[ivx]{1,4})\s*\)\s*[A-Za-zÀ-ú(“"]|[a-z]\)\s+[A-Za-zÀ-ú])/;
 Prec.parasSTF = v => String(v || '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
   .flatMap(l => l.split(RE_ITEM_STF).map(x => x.trim()).filter(Boolean)).map(x => '<p>' + escP(x) + '</p>').join('');
-const dataSTF = s => { const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[1]}/${m[2]}/${m[3]}` : ''; };
+const dataSTF = s => { const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${+m[1]}/${+m[2]}/${m[3]}` : ''; };
 Prec.dataSTF = (f, pend) => pend ? (dataSTF(f.c.dataTese) || dataSTF(f.c.situacaoTxt)) : (dataSTF(f.c.dataTese) || dataSTF(f.c.teseData));
 Prec.citacaoSTF = (f, pend) => {
   const m = String(f.c.leading || '').replace(/\s+/g, ' ').trim().match(/^([A-Z]+)\s*(\d+)$/);

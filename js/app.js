@@ -614,11 +614,11 @@ APP.ehTabelaPropria = () => !!(APP.lei && (APP.lei.pk || (APP.leis[APP.lei.id] |
 APP.mudaRotulo = function (k) {
   const l = APP.lei.linhas.find(x => x.id === k); if (!l) return;
   Dlg.abre('Corrigir o número (rótulo)', `<label class="lin">Rótulo <input type="text" id="rtR" value="${esc(l.r || '')}" style="flex:1" placeholder="ex.: Tema 701"></label>
-    <label class="lin">Data ou subtítulo <input type="text" id="rtB" value="${esc(l.rb || '')}" style="width:160px" placeholder="ex.: 23/02/2015"></label>
+    <label class="lin">Data ou subtítulo <input type="text" id="rtB" value="${esc(l.rb || '')}" style="width:160px" placeholder="ex.: 23/2/2015"></label>
     <p class="mini">Aparece na primeira coluna e no sumário. Nas tabelas de precedentes, escreva “Tema N” (ou “Temas N e M”), para que a busca de temas novos reconheça a linha.${l.rOrig ? ` Original: “${esc(l.rOrig)}”.` : ''}</p>
     <p class="mini" id="rtErr" style="color:#b03a2e;display:none"></p>`,
     [{ t: 'Cancelar' }, { t: 'Salvar', pri: true, fn: async () => {
-      const r = $('#rtR').value.trim().replace(/\s+/g, ' '), rb = $('#rtB').value.trim();
+      const r = $('#rtR').value.trim().replace(/\s+/g, ' '), rb = $('#rtB').value.trim().replace(/^0?(\d{1,2})\/0?(\d{1,2})\/(\d{4})$/, '$1/$2/$3');
       if (!r) { const p = $('#rtErr'); p.textContent = 'Escreva o rótulo.'; p.style.display = ''; return false; }
       const c = await DB.get('leis', APP.lei.id); const doc = c && c.doc; if (!doc) { aviso('Não encontrei esta tabela neste aparelho.', 'erro'); return; }
       const ld = doc.linhas.find(x => x.id === k); if (!ld) return;
@@ -667,7 +667,7 @@ APP.novoTema = function (k) {
       const id = 'm' + n + '-' + Date.now().toString(36);
       const g = grupos[+$('#ntG').value] || [];
       const linha = { t: 'a', id, r: 'Tema ' + n, h: tese.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean).map(x => '<p>' + esc(x) + '</p>').join(''), add: hoje(), grp: g };
-      const rb = $('#ntB').value.trim(); if (rb) linha.rb = rb;
+      const rb = $('#ntB').value.trim().replace(/^0?(\d{1,2})\/0?(\d{1,2})\/(\d{4})$/, '$1/$2/$3'); if (rb) linha.rb = rb;
       Prec.poeNoGrupo(doc, linha, g); Prec.ordena(doc); doc.col = hoje();
       await DB.put('leis', lei.id, Object.assign({}, c, { doc, local: true }));
       const reg = (CFG.custom || []).find(x => x.id === lei.id); if (reg) { reg.n = doc.linhas.filter(l => l.t === 'a').length; salvaCfg(); }
