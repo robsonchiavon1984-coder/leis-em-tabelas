@@ -284,7 +284,7 @@ APP.linhaHTML = function (l, i) {
     const cl = span > 1 ? ' sp' + span : '';
     if (col.k === 'art') {
       const st = ud.st[l.id] || 0;
-      cel += `<div class="c art${cl}"><div class="rot">${esc(l.r || '')}</div>${l.rb ? `<div class="rub">${esc(l.rb)}</div>` : ''}
+      cel += `<div class="c art${cl}"><div class="rot">${esc(l.r || '')}</div>${l.rb ? `<div class="rub${/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(l.rb) ? ' dt' : ''}">${esc(l.rb)}</div>` : ''}
         <div class="estr" title="Relevância">${[1, 2, 3].map(n => `<button data-st="${n}" class="${st >= n ? '' : 'v'}" title="${n} estrela${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
         <div class="ops">${l.t === 'a' ? `<label title="Marcar como estudado"><input type="checkbox" class="cEst"${ud.est[l.id] ? ' checked' : ''}></label>` : ''}<button class="bLer" title="Ler em voz alta a partir daqui">▶</button><button class="bMn" title="Mais opções">⋮</button></div></div>`;
     } else if (col.k === 'txt') {

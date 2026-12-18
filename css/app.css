@@ -169,6 +169,7 @@ mark.bs.atual{background:#ffb347;box-shadow:0 0 0 2px #ffb347}
 .c.art .rot{font-weight:700;color:color-mix(in srgb,var(--dc) 75%,var(--tinta));line-height:1.2}
 .c.art .rot a{text-decoration:none}
 .c.art .rub{font-family:var(--serif);font-size:12.5px;font-style:italic;color:var(--suave);line-height:1.25}
+.c.art .rub.dt{white-space:nowrap;font-size:12px;letter-spacing:-.2px}
 .c.art .ops{display:flex;gap:2px;flex-wrap:wrap}
 .c.art .ops button,.c.art .ops label{width:22px;height:22px;border-radius:7px;border:1px solid var(--linha);background:var(--papel);display:inline-flex;align-items:center;justify-content:center;font-size:12px;padding:0;cursor:pointer;color:var(--suave)}
 .c.art .ops label input{margin:0;width:13px;height:13px;accent-color:var(--dc)}
