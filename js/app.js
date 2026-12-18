@@ -62,7 +62,7 @@ const APP = {
     penal: '#9b2c2c', procpenal: '#8f4a24', eleitoral: '#6b3a79', tributario: '#4c6b2e', previdenciario: '#8a4a2e', ambiental: '#276841', internacional: '#3f4683',
     dh: '#853241', humanistica: '#57493d', cnj: '#2d5f76', sc: '#2e6b58', rs: '#6d2338' },
   CORX: ['#3d6b8c', '#7a5c2e', '#5b7d3a', '#8c3d6b', '#2f7a7a', '#6b4f9c', '#9c5b2f', '#4a6b8a'],
-  GRUPOS: [['privado', 'Direito Privado'], ['publico', 'Direito Público'], ['penal', 'Direito Penal'], ['prec', 'Precedentes, súmulas e enunciados']],
+  GRUPOS: [['prec', 'Precedentes, súmulas e enunciados'], ['privado', 'Direito Privado'], ['publico', 'Direito Público'], ['penal', 'Direito Penal']],
   /* um cartão por espécie de precedente; aparece quando há tabela dele neste aparelho */
   DISC_PREC: [['prec-rg', 'Teses de repercussão geral', '#5b3a9a'], ['prec-repetitivos', 'Recursos especiais repetitivos', '#2e6f73'],
     ['prec-sv', 'Súmulas vinculantes', '#7a2e4a'], ['prec-rqf', 'Relevância da questão federal', '#3d6b8c'], ['prec-sumulas-stf', 'Súmulas do STF', '#7a5230'],
@@ -160,7 +160,7 @@ window.addEventListener('storage', e => {
   const antes = reg(CFG);
   Object.keys(CFG).forEach(k => { delete CFG[k]; });
   Object.assign(CFG, JSON.parse(JSON.stringify(CFG0)), c);
-  if (APP.cat && reg(CFG) !== antes) { APP.montaLeis(); if (!APP.lei) APP.inicio(); }
+  if (APP.cat && reg(CFG) !== antes) { APP.montaLeis(); if (!APP.lei) APP.paginaAtual(); }
 });
 APP.corLei = id => { const l = APP.leis[id]; const d = l && APP.discDe(l.d); return d ? d.cor : '#2e6f73'; };
 APP.leisDaDisc = k => Object.values(APP.leis).filter(l => l.d === k || (l.tb || []).includes(k));
@@ -184,6 +184,8 @@ APP.rota = async function () {
   if (window.Voz) Voz.parar && Voz.parar(false);
   Dlg.fecha(); Menu.fecha(); if (window.Editor && Editor.cel) Editor.conclui();
   if (m) { await APP.abreLei(m[1], m[2]); return; }
+  const mg = h.match(/^#\/g\/([\w-]+)$/);
+  if (mg) { APP.grupo(mg[1]); return; }
   if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
   if (/^#\/receber-stf/.test(h)) { APP.inicio(); Prec.receber('STF'); return; }
   if (/^#\/receber-sv/.test(h)) { APP.inicio(); Prec.receber('SV'); return; }
@@ -191,11 +193,61 @@ APP.rota = async function () {
   APP.inicio();
 };
 
-/* ---------------- página inicial ---------------- */
-APP.inicio = function () {
+/* ---------------- página inicial ----------------
+   No alto, a busca e os botões; abaixo, um cartão por área (precedentes, direito privado, público, penal).
+   O cartão abre a página da área, com as disciplinas e as leis. Ao digitar na busca, aparecem as leis de todas as áreas. */
+APP.CORES_G = { prec: '#5b3a9a', privado: '#2e6f73', publico: '#22407a', penal: '#9b2c2c' };
+APP.discsHTML = function (gs) {
+  let h = '';
+  gs.forEach(([g, nome]) => {
+    const ds = APP.disc.filter(d => d.g === g);
+    let cards = '';
+    ds.forEach(d => {
+      const ls = APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1));
+      if (!ls.length && (!d.nova || d.pk)) return; // disciplina do catálogo (ou de pacote) ainda sem normas
+      const tab = g === 'prec' || ls.every(l => l.pk);
+      cards += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}</small></header><ul>`;
+      ls.forEach((l, i) => {
+        const r = APP.resumo[l.id] || {};
+        const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
+        cards += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span>
+          <span class="tb">${(l.n || 0).toLocaleString('pt-BR')} ${l.rotulo ? esc(l.n === 1 ? l.rotulo.replace(/s$/, '') : l.rotulo) : 'art.'}${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
+      });
+      cards += `</ul>${ls.length > 12 ? `<button class="mais" data-d="${d.k}">mostrar todas (${ls.length})</button>` : ''}</article>`;
+    });
+    if (cards) h += `<section class="grupo" data-g="${g}"><h2>${esc(nome)}</h2><div class="discs">${cards}</div></section>`;
+  });
+  return h;
+};
+/* números de uma área: disciplinas com normas, normas (ou tabelas) e o que já foi estudado */
+APP.resumoGrupo = function (g) {
+  const ds = APP.disc.filter(d => d.g === g).map(d => [d, APP.leisDaDisc(d.k)]).filter(([d, ls]) => ls.length || (d.nova && !d.pk));
+  const ids = new Set(); ds.forEach(([, ls]) => ls.forEach(l => ids.add(l.id)));
+  let e = 0, n = 0; ids.forEach(id => { const r = APP.resumo[id] || {}; e += r.e || 0; n += r.n || 0; });
+  return { ds, nLeis: ids.size, pct: n ? Math.round(100 * e / n) : 0, tab: g === 'prec' || [...ids].every(id => (APP.leis[id] || {}).pk) };
+};
+APP.ligaDiscs = function (raiz) {
+  $$('.disc .mais', raiz).forEach(b => b.onclick = () => { const art = b.closest('.disc'); const ab = !art.classList.contains('aberta'); art.classList.toggle('aberta', ab); $$('li', art).forEach((li, i) => li.classList.toggle('oculta', !ab && i >= 12)); b.textContent = ab ? 'mostrar menos' : `mostrar todas (${$$('li', art).length})`; });
+};
+/* filtro das leis pelo nome, número ou sigla; devolve quantas ficaram */
+APP.filtraDiscs = function (raiz, valor) {
+  const t = semAcento(valor.trim()).replace(/\./g, '');
+  let tot = 0;
+  $$('.disc', raiz).forEach(art => {
+    let n = 0;
+    $$('li', art).forEach((li, i) => { const ok = !t || li.dataset.nome.replace(/\./g, '').includes(t); li.classList.toggle('oculta', !ok || (!t && i >= 12 && !art.classList.contains('aberta'))); if (ok) n++; });
+    art.classList.toggle('oculto', !!t && !n); tot += n;
+  });
+  $$('section.grupo', raiz).forEach(sec => sec.classList.toggle('oculto', !!t && !$('.disc:not(.oculto)', sec)));
+  return tot;
+};
+APP.limpaTopo = function () {
   document.body.classList.remove('em-lei', 'sum-aberto');
   document.documentElement.style.setProperty('--dcs', '#1f3a5f');
   APP.lei = null; APP.ud = null; APP.linhas = [];
+};
+APP.inicio = function () {
+  APP.limpaTopo();
   $('#tTit').textContent = 'Leis em Tabelas';
   $('#tSub').textContent = 'código anotado em tabelas';
   document.title = 'Leis em Tabelas — código anotado';
@@ -212,43 +264,60 @@ APP.inicio = function () {
    <button class="bt" id="bIniEtq" title="Todas as suas etiquetas e as linhas marcadas com cada uma">🏷 Etiquetas</button>
    <button class="bt" id="bIniAtualiza">⟳ Verificar atualizações</button><button class="bt" id="bIniNova">＋ Incluir lei</button></div>
    <div id="resBusca" class="cartao oculto"></div>`;
+  // um cartão por área
+  let gc = '';
   APP.GRUPOS.forEach(([g, nome]) => {
-    const ds = APP.disc.filter(d => d.g === g);
-    if (!ds.length) return;
-    h += `<section class="grupo"><h2>${nome}</h2><div class="discs">`;
-    ds.forEach(d => {
-      const ls = APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1));
-      if (!ls.length && (!d.nova || d.pk)) return; // disciplina do catálogo (ou de pacote) ainda sem normas
-      const tab = g === 'prec' || ls.every(l => l.pk);
-      h += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}</small></header><ul>`;
-      ls.forEach((l, i) => {
-        const r = APP.resumo[l.id] || {};
-        const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
-        h += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span>
-          <span class="tb">${(l.n || 0).toLocaleString('pt-BR')} ${l.rotulo ? esc(l.n === 1 ? l.rotulo.replace(/s$/, '') : l.rotulo) : 'art.'}${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
-      });
-      h += `</ul>${ls.length > 12 ? `<button class="mais" data-d="${d.k}">mostrar todas (${ls.length})</button>` : ''}</article>`;
-    });
-    h += '</div></section>';
+    const r = APP.resumoGrupo(g); if (!r.ds.length) return;
+    const nomesD = r.ds.map(([d]) => d.nome);
+    gc += `<a class="gcard" href="#/g/${g}" style="--gc:${APP.CORES_G[g] || '#1f3a5f'}" data-g="${g}">
+      <span class="gtit">${esc(nome)}</span>
+      <span class="gnum">${r.ds.length} ${r.tab ? 'espécie' : 'disciplina'}${r.ds.length === 1 ? '' : 's'} · ${r.nLeis} ${r.tab ? 'tabela' : 'norma'}${r.nLeis === 1 ? '' : 's'}${r.pct ? ' · ' + r.pct + '% estudado' : ''}</span>
+      <span class="gds">${nomesD.slice(0, 9).map(x => `<i>${esc(x)}</i>`).join('')}${nomesD.length > 9 ? `<i>+${nomesD.length - 9}</i>` : ''}</span>
+      <span class="gir">Abrir →</span></a>`;
   });
+  h += `<section class="gcards" id="iniGrupos">${gc}</section>`;
+  h += `<div id="iniLeis" class="oculto">${APP.discsHTML(APP.GRUPOS)}<p class="mini ini-nada oculto" id="iniNada">Nenhuma lei com esse nome, número ou sigla. Para procurar no texto e nas anotações, use “Buscar no texto de todas as leis”.</p></div>`;
   const main = $('#main'); main.innerHTML = h; window.scrollTo(0, 0);
-  $$('.disc .mais').forEach(b => b.onclick = () => { const art = b.closest('.disc'); const ab = !art.classList.contains('aberta'); art.classList.toggle('aberta', ab); $$('li', art).forEach((li, i) => li.classList.toggle('oculta', !ab && i >= 12)); b.textContent = ab ? 'mostrar menos' : `mostrar todas (${$$('li', art).length})`; });
+  APP.ligaDiscs(main);
   const q = $('#qIni');
   q.oninput = deb(() => {
-    const t = semAcento(q.value.trim()).replace(/\./g, '');
-    $$('.disc').forEach(art => {
-      let n = 0;
-      $$('li', art).forEach((li, i) => { const ok = !t || li.dataset.nome.replace(/\./g, '').includes(t); li.classList.toggle('oculta', !ok || (!t && i >= 12 && !art.classList.contains('aberta'))); if (ok) n++; });
-      art.classList.toggle('oculto', !!t && !n);
-    });
+    const t = q.value.trim();
+    $('#iniGrupos').classList.toggle('oculto', !!t);
+    $('#iniLeis').classList.toggle('oculto', !t);
+    const n = APP.filtraDiscs($('#iniLeis'), t);
+    $('#iniNada').classList.toggle('oculto', !t || n > 0);
   }, 120);
-  q.onkeydown = e => { if (e.key === 'Enter') { const li = $('.disc:not(.oculto) li:not(.oculta) a'); if (li) location.hash = li.getAttribute('href'); } };
+  q.onkeydown = e => { if (e.key === 'Enter') { const li = $('#iniLeis .disc:not(.oculto) li:not(.oculta) a'); if (li && q.value.trim()) location.hash = li.getAttribute('href'); } };
   $('#bBuscaTodas').onclick = () => APP.buscaTodas(q.value.trim());
   $('#bIniCfg').onclick = () => Config.abre();
   $('#bIniPacote').onclick = () => Config.abre('pacotes');
   $('#bIniEtq').onclick = () => Etq.abre();
   $('#bIniAtualiza').onclick = () => Atualiza.verifica(true);
   $('#bIniNova').onclick = () => Atualiza.dialogoColar(null);
+};
+/* redesenha a página que está aberta (inicial ou de uma área) */
+APP.paginaAtual = function () { const m = (location.hash || '').match(/^#\/g\/([\w-]+)$/); if (m) APP.grupo(m[1]); else APP.inicio(); };
+/* página de uma área: as disciplinas e as leis (ou as tabelas de precedentes) */
+APP.grupo = function (g) {
+  const G = APP.GRUPOS.find(x => x[0] === g);
+  if (!G) { location.hash = '#/'; return; }
+  APP.limpaTopo();
+  APP.ultGrupo = g;
+  $('#tTit').textContent = G[1];
+  $('#tSub').textContent = 'Leis em Tabelas';
+  document.title = G[1] + ' — Leis em Tabelas';
+  const r = APP.resumoGrupo(g);
+  const main = $('#main');
+  main.innerHTML = `<section class="gcab" style="--gc:${APP.CORES_G[g] || '#1f3a5f'}">
+     <a class="bt" href="#/" title="Voltar à página inicial">← Início</a>
+     <div class="gcab-t"><h1>${esc(G[1])}</h1><p>${r.ds.length} ${r.tab ? 'espécie' : 'disciplina'}${r.ds.length === 1 ? '' : 's'} · ${r.nLeis} ${r.tab ? 'tabela' : 'norma'}${r.nLeis === 1 ? '' : 's'}${r.pct ? ' · ' + r.pct + '% estudado' : ''}</p></div>
+     <input type="search" id="qGr" placeholder="Procurar ${r.tab ? 'tabela' : 'lei'} nesta área (nome, número ou sigla)" autocomplete="off"></section>
+   <div id="grLeis">${APP.discsHTML([G]).replace(/<h2>[\s\S]*?<\/h2>/, '')}<p class="mini ini-nada oculto" id="grNada">Nada com esse nome nesta área.</p></div>`;
+  window.scrollTo(0, 0);
+  APP.ligaDiscs(main);
+  const q = $('#qGr');
+  q.oninput = deb(() => { const n = APP.filtraDiscs($('#grLeis'), q.value); $('#grNada').classList.toggle('oculto', !q.value.trim() || n > 0); }, 120);
+  q.onkeydown = e => { if (e.key === 'Enter') { const li = $('#grLeis .disc:not(.oculto) li:not(.oculta) a'); if (li) location.hash = li.getAttribute('href'); } };
 };
 
 /* ---------------- busca em todas as leis ---------------- */
@@ -394,7 +463,8 @@ APP.desenhaLei = function () {
   document.body.classList.toggle('sem-notas', !CFG.notas);
   document.body.classList.toggle('sem-revogados', !CFG.revogados);
   $('#tTit').textContent = meta.nome;
-  $('#tSub').textContent = (APP.discDe(meta.d) || {}).nome || '';
+  const dd = APP.discDe(meta.d);
+  $('#tSub').innerHTML = dd ? `<a href="#/g/${esc(dd.g)}" title="Ver as leis e tabelas desta área">${esc(dd.nome)}</a>` : '';
   document.title = meta.nome + ' — Leis em Tabelas';
   APP.aplicaCols();
   const cols = APP.cols();
@@ -1285,7 +1355,7 @@ APP.importaPacote = async function (arq, prog) {
   }
   const imp = CFG.pacotes || {}; imp[p.id] = { nome: p.nome, versao: p.versao, em: hoje(), n: novas }; CFG.pacotes = imp; marcaMudanca();
   if (window.Vinc) Vinc.reconstroi();
-  if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.inicio();
+  if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.paginaAtual();
   return { nLeis, nAn, novas, nDocs: Object.keys(p.docs || {}).length, nMapas };
 };
 APP.removePacote = async function (pid) {
@@ -1323,7 +1393,7 @@ APP.removePacote = async function (pid) {
   CFG.discNovas = (CFG.discNovas || []).filter(x => x.pk !== pid);
   if (CFG.pacotes) delete CFG.pacotes[pid]; marcaMudanca(); APP.montaLeis();
   if (APP.lei && docs.includes(APP.lei.id)) location.hash = '#/';
-  else if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.inicio();
+  else if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.paginaAtual();
   if (window.Vinc) Vinc.reconstroi();
   return n;
 };

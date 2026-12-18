@@ -48,7 +48,7 @@ Atualiza.verifica = async function (manual) {
     } catch (e) { }
   }
   if (APP.lei && mudaram.includes(APP.lei.id)) { const doc = (await DB.get('leis', APP.lei.id)).doc; APP.lei = Object.assign({}, doc, { id: APP.lei.id }); APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); }
-  else if (!APP.lei && manual) APP.inicio();
+  else if (!APP.lei && manual) APP.paginaAtual();
   if (manual) {
     const linhas = rel.map(([id, r]) => `<li><a href="#/lei/${id}">${esc(APP.leis[id].nome)}</a>: ${r.alt.length} artigo(s) com texto alterado, ${r.nov.length} novo(s), ${r.rem.length} removido(s)</li>`).join('');
     Dlg.abre('Atualização das leis', `<p>Texto oficial publicado no site: <b>${dataBR(cat.versao)}</b>${vAntes && vAntes !== cat.versao ? ` (antes: ${dataBR(vAntes)})` : ''}.</p>
@@ -326,7 +326,7 @@ Config.colunas = function (daLei) {
 };
 Config.desenhaDisc = function () {
   const box = $('#cfDiscBox'); if (!box) return;
-  const grava = () => { salvaCfg(); APP.montaLeis(); marcaMudanca(); Config.desenhaDisc(); if (!APP.lei) APP.inicio(); };
+  const grava = () => { salvaCfg(); APP.montaLeis(); marcaMudanca(); Config.desenhaDisc(); if (!APP.lei) APP.paginaAtual(); };
   const set = (k, o) => { CFG.disc[k] = Object.assign({}, CFG.disc[k] || {}, o); };
   let h = '';
   APP.GRUPOS.forEach(([g, nome]) => {

@@ -107,6 +107,28 @@ body.em-lei.sum-fechado main{padding-left:16px}
 .ini-cont{max-width:1700px;margin:0 auto 14px;display:flex;gap:10px;flex-wrap:wrap}
 .ini-cont .bt{background:var(--gl-bg2)}
 .grupo{max-width:1700px;margin:0 auto 18px}
+/* cartões das áreas (página inicial) */
+.gcards{max-width:1700px;margin:4px auto 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:16px}
+.gcard{position:relative;display:flex;flex-direction:column;gap:10px;min-height:190px;padding:20px 22px 18px;border-radius:22px;text-decoration:none;color:#fff;overflow:hidden;
+ background:linear-gradient(140deg,color-mix(in srgb,var(--gc) 96%,#000),color-mix(in srgb,var(--gc) 72%,#fff));box-shadow:var(--gl-sh),inset 0 1px 0 rgba(255,255,255,.22);transition:transform .15s ease,box-shadow .15s ease}
+.gcard:hover,.gcard:focus-visible{transform:translateY(-2px);box-shadow:0 14px 34px rgba(16,32,56,.28),inset 0 1px 0 rgba(255,255,255,.25)}
+.gcard .gtit{font-size:21px;font-weight:700;letter-spacing:.2px;line-height:1.2}
+.gcard .gnum{font-size:13px;opacity:.9}
+.gcard .gds{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.gcard .gds i{font-style:normal;font-size:12px;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22)}
+.gcard .gir{margin-top:auto;align-self:flex-end;font-size:13px;font-weight:600;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.18)}
+/* página de uma área */
+.gcab{max-width:1700px;margin:0 auto 16px;padding:16px 20px;border-radius:22px;color:#fff;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+ background:linear-gradient(140deg,color-mix(in srgb,var(--gc) 96%,#000),color-mix(in srgb,var(--gc) 72%,#fff));box-shadow:var(--gl-sh),inset 0 1px 0 rgba(255,255,255,.22)}
+.gcab .bt{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.28);color:#fff;text-decoration:none}
+.gcab-t{flex:1;min-width:220px}
+.gcab h1{margin:0;font-size:24px}
+.gcab p{margin:2px 0 0;font-size:13.5px;opacity:.9}
+.gcab input{flex:1 1 320px;max-width:520px;border-radius:12px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.14);color:#fff;padding:10px 12px}
+.gcab input::placeholder{color:rgba(255,255,255,.78)}
+.ini-nada{max-width:1700px;margin:6px auto;padding:0 6px}
+#topo .tt small a{color:inherit;text-decoration:none}
+#topo .tt small a:hover{text-decoration:underline}
 .grupo>h2{margin:6px 6px 10px;font-size:18px;color:var(--navy);display:flex;align-items:center;gap:10px}
 .grupo>h2::after{content:"";flex:1;height:1px;background:var(--linha)}
 .discs{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
