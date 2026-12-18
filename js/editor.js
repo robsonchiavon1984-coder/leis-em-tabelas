@@ -94,7 +94,10 @@ Editor.conclui = function () {
 document.addEventListener('input', e => { if (Editor.cel && Editor.cel.contains(e.target)) salvaDepois(); });
 document.addEventListener('dblclick', e => {
   const cel = e.target.closest && e.target.closest('#tab .ln:not(.cab) .c.ed');
-  if (cel && !cel.isContentEditable) { e.preventDefault(); Editor.edita(cel); }
+  if (cel && !cel.isContentEditable) { e.preventDefault(); Editor.edita(cel); return; }
+  // tabelas de pacote ou suas (precedentes, temas): a coluna do meio também se edita com dois cliques; nas leis, pelo menu ⋮
+  const tx = e.target.closest && e.target.closest('#tab .ln.a:not(.cab) .c.txt');
+  if (tx && !tx.isContentEditable && APP.ehTabelaPropria() && !e.target.closest('a,summary,button')) { e.preventDefault(); Editor.edita(tx, true); }
 });
 document.addEventListener('click', e => {
   if (!e.target.closest) return;

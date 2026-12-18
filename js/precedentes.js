@@ -204,6 +204,14 @@ Prec.incorpora = async function (docId, res, escolha) {
     if (escolha && !escolha.has('m' + m.f.t + m.l.id)) continue;
     const l = doc.linhas.find(x => x.id === m.l.id); if (!l) continue;
     const f = m.f;
+    const celU = ud.c[l.id];
+    if (celU && celU.txt != null) {
+      // texto que você editou: com tese nova, vale a tese oficial; nas outras mudanças, o aviso entra também no seu texto
+      if (m.tipo === 'tese') delete celU.txt;
+      else if (m.tipo === 'cancelado') celU.txt = CHIP_CANC + celU.txt;
+      else if (m.tipo === 'revisado') celU.txt = CHIP_REV + Prec.paras(f.tese) + '<p><u>Tese original</u></p>' + celU.txt;
+      else if (m.tipo === 'situacao') celU.txt = celU.txt.replace(/<span class="sb sb-prazo">[^<]*<\/span>/, chipPend(f.sit));
+    }
     if (m.tipo === 'tese') {
       l.h = (f.sit === 'Revisado' ? CHIP_REV.replace(' Tese atual:', '') : '') + Prec.paras(f.tese);
       const d = Prec.dataDe(f, false); if (d) l.rb = d;

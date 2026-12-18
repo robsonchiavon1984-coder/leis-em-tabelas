@@ -576,8 +576,10 @@ APP.menuLinha = function (row, ancora) {
   }
   if (!ehIns && l && l.t === 'a') {
     itens.push('-');
-    itens.push({ ico: '✎', t: 'Editar o texto da lei neste artigo', fn: () => Editor.edita($('.c.txt', row), true) });
-    if (ud.c[k] && ud.c[k].txt != null) itens.push({ ico: '↺', t: 'Voltar ao texto oficial', fn: () => { delete ud.c[k].txt; APP.salvaUD(); APP.redesenhaMantendo(); } });
+    const tabelaPropria = APP.ehTabelaPropria();
+    itens.push({ ico: '✎', t: tabelaPropria ? `Editar o texto (${APP.nomeCol({ k: 'txt', n: COLS0[1].n }).toLowerCase()}) desta linha` : 'Editar o texto da lei neste artigo', fn: () => Editor.edita($('.c.txt', row), true) });
+    if (tabelaPropria) itens.push({ ico: '#', t: 'Corrigir o número (rótulo) e a data desta linha', fn: () => APP.mudaRotulo(k) });
+    if (ud.c[k] && ud.c[k].txt != null) itens.push({ ico: '↺', t: APP.ehTabelaPropria() ? 'Voltar ao texto original' : 'Voltar ao texto oficial', fn: () => { delete ud.c[k].txt; APP.salvaUD(); APP.redesenhaMantendo(); } });
     if (ud.alt[k]) itens.push({ ico: '✓', t: 'Marcar a alteração do texto como vista', fn: () => { delete ud.alt[k]; APP.salvaUD(); row.classList.remove('alt'); } });
     if (Canetas.temNaLinha(k)) itens.push({ ico: '⌫', t: 'Tirar todas as canetas deste artigo', fn: () => Canetas.limpaLinha(k) });
   }
@@ -588,6 +590,29 @@ APP.menuLinha = function (row, ancora) {
     itens.push({ ico: '✕', t: ehMapa ? 'Excluir este mapa mental' : 'Excluir esta linha', fn: () => APP.excluiLinha(row) });
   }
   Menu.abre(itens, ancora);
+};
+/* tabela de pacote ou incluída por você (não é texto oficial de lei): pode editar a coluna do meio com dois cliques e corrigir o rótulo */
+APP.ehTabelaPropria = () => !!(APP.lei && (APP.lei.pk || (APP.leis[APP.lei.id] || {}).custom) && !APP.lei.url);
+APP.mudaRotulo = function (k) {
+  const l = APP.lei.linhas.find(x => x.id === k); if (!l) return;
+  Dlg.abre('Corrigir o número (rótulo)', `<label class="lin">Rótulo <input type="text" id="rtR" value="${esc(l.r || '')}" style="flex:1" placeholder="ex.: Tema 701"></label>
+    <label class="lin">Data ou subtítulo <input type="text" id="rtB" value="${esc(l.rb || '')}" style="width:160px" placeholder="ex.: 23/02/2015"></label>
+    <p class="mini">Aparece na primeira coluna e no sumário. Nas tabelas de precedentes, escreva “Tema N” (ou “Temas N e M”), para que a busca de temas novos reconheça a linha.${l.rOrig ? ` Original: “${esc(l.rOrig)}”.` : ''}</p>
+    <p class="mini" id="rtErr" style="color:#b03a2e;display:none"></p>`,
+    [{ t: 'Cancelar' }, { t: 'Salvar', pri: true, fn: async () => {
+      const r = $('#rtR').value.trim().replace(/\s+/g, ' '), rb = $('#rtB').value.trim();
+      if (!r) { const p = $('#rtErr'); p.textContent = 'Escreva o rótulo.'; p.style.display = ''; return false; }
+      const c = await DB.get('leis', APP.lei.id); const doc = c && c.doc; if (!doc) { aviso('Não encontrei esta tabela neste aparelho.', 'erro'); return; }
+      const ld = doc.linhas.find(x => x.id === k); if (!ld) return;
+      if (ld.r !== r && !ld.rOrig) ld.rOrig = ld.r;
+      ld.r = r; if (rb) ld.rb = rb; else delete ld.rb; ld.upd = hoje();
+      await DB.put('leis', APP.lei.id, Object.assign({}, c, { doc }));
+      APP.lei = Object.assign({}, doc, { id: APP.lei.id }); APP.redesenhaMantendo(); APP.sumario();
+      const tms = typeof Prec !== 'undefined' ? Prec.temasDa(r) : [];
+      const dup = doc.linhas.filter(x => x.t === 'a' && x.id !== k && tms.length && Prec.temasDa(x.r).some(t => tms.includes(t)));
+      aviso(dup.length ? `Rótulo salvo. Atenção: ${dup.length > 1 ? 'há outras linhas' : 'há outra linha'} com o mesmo tema (${dup.map(x => x.r + (x.rb ? ', ' + x.rb : '')).join('; ')}).` : 'Rótulo salvo.', dup.length ? 'aviso' : 'ok', 8000);
+    } }]);
+  setTimeout(() => { const i = $('#rtR'); if (i) { i.focus(); i.select(); } }, 50);
 };
 APP.posicaoDe = function (row, lado) {
   const k = row.dataset.k;
@@ -861,6 +886,7 @@ APP.importaPacote = async function (arq, prog) {
   else txt = await arq.text();
   let p; try { p = JSON.parse(txt); } catch (e) { throw new Error('o arquivo não é um pacote válido'); }
   if (p.app !== 'leis-em-tabelas-pacote' || !p.id || (!p.leis && !p.docs && !p.mapas)) throw new Error('o arquivo não é um pacote de anotações do Leis em Tabelas');
+  const jaTinha = !!(CFG.pacotes && CFG.pacotes[p.id]);
   let nLeis = 0, nAn = 0, novas = 0;
   // disciplinas e tabelas próprias do pacote (material sem artigo de lei)
   CFG.discNovas = CFG.discNovas || [];
@@ -926,6 +952,25 @@ APP.importaPacote = async function (arq, prog) {
     }
     ud.pk[p.id] = p.versao;
     if (mexeu) { ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
+  }
+  // reimportação: blocos deste pacote que não vêm mais na versão nova saem (os que você editou ficam)
+  if (jaTinha) {
+    const novosIds = new Set(); Object.values(p.leis || {}).forEach(arts => Object.values(arts).forEach(lst => lst.forEach(a => novosIds.add(a.id))));
+    const todas = await DB.tudo('ud');
+    for (const [k, ud] of Object.entries(todas)) {
+      let mexeu = false;
+      Object.values(ud.c || {}).forEach(cc => Object.keys(cc).forEach(col => {
+        const v = cc[col]; if (typeof v !== 'string' || !v.includes(`data-pk="${p.id}-`)) return;
+        const d = document.createElement('div'); d.innerHTML = v;
+        d.querySelectorAll('.pk').forEach(x => {
+          const id = x.dataset.pk || ''; if (!id.startsWith(p.id + '-') || novosIds.has(id)) return;
+          const seu = x.dataset.h ? assinaBloco(x) !== x.dataset.h : !!x.querySelector('a.vinc, a[href^="#/lei/"]');
+          if (!seu) { x.remove(); mexeu = true; }
+        });
+        if (mexeu) { cc[col] = d.innerHTML.trim(); if (!cc[col]) delete cc[col]; }
+      }));
+      if (mexeu) { ud.t = Date.now(); await DB.put('ud', k, ud); }
+    }
   }
   // mapas mentais: cada um vira uma linha de mapa antes do artigo indicado (o que você editou não é substituído)
   let nMapas = 0;
