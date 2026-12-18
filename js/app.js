@@ -251,6 +251,11 @@ APP.abreLei = async function (id, art) {
   if (art) APP.vaiPara(decodeURIComponent(art), !mesma); else if (!mesma) window.scrollTo(0, 0);
 };
 APP.cols = () => (APP.ud && APP.ud.cols) || CFG.cols;
+/* tabelas de pacote podem dar outro nome às colunas (ex.: Tema | Tese | Comentário | Julgado), se você não as renomeou */
+APP.nomeCol = function (c, lei) {
+  const cn = (lei || APP.lei || {}).colNomes; const pad = COLS0.find(x => x.k === c.k);
+  return cn && cn[c.k] && pad && c.n === pad.n ? cn[c.k] : c.n;
+};
 APP.aplicaCols = function () {
   const cols = APP.cols();
   const tpl = cols.map(c => c.k === 'art' ? Math.max(56, c.w) + 'px' : Math.max(0.3, c.w) + 'fr').join(' ');
@@ -279,7 +284,7 @@ APP.linhaHTML = function (l, i) {
     } else if (col.k === 'txt') {
       cel += `<div class="c txt${cl}" data-k="txt">${c.txt != null ? c.txt : (l.h || '')}</div>`;
     } else {
-      cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(col.n)}…">${c[col.k] || ''}</div>`;
+      cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(APP.nomeCol(col))}…">${c[col.k] || ''}</div>`;
     }
   });
   const cls = ['ln', 'a'];
@@ -302,7 +307,7 @@ APP.insHTML = function (ins) {
     if (span > 1) pula = span - 1;
     const cl = span > 1 ? ' sp' + span : '';
     if (col.k === 'art') cel += `<div class="c art${cl}"><div class="rot">${esc(c.rot || 'nota')}</div><div class="ops"><button class="bMn" title="Mais opções">⋮</button></div></div>`;
-    else cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(col.n)}…">${c[col.k] || ''}</div>`;
+    else cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(APP.nomeCol(col))}…">${c[col.k] || ''}</div>`;
   });
   return `<div class="ln u" data-k="u:${ins.id}" data-ins="${ins.id}">${cel}</div>`;
 };
@@ -336,7 +341,7 @@ APP.desenhaLei = function () {
     ${lei.aviso ? `<p class="aviso-alt">${esc(lei.aviso)}</p>` : ''}
     ${alterados.length ? `<p class="aviso-alt">O texto de ${alterados.length} artigo${alterados.length > 1 ? 's' : ''} mudou na última atualização: ${alterados.slice(0, 30).map(k => `<a href="#/lei/${lei.id}/${encodeURIComponent(k)}">${esc((arts.find(a => a.id === k) || {}).r || k)}</a>`).join(', ')}${alterados.length > 30 ? '…' : ''}. A marca some quando você clica em “visto” no artigo. <button class="bt" id="bAltVisto">Marcar todos como vistos</button></p>` : ''}
   </section>`;
-  h += `<div id="tab" style="--dc:${cor}"><div class="ln cab">${cols.map((c, i) => `<div class="c" data-ci="${i}"><span class="cn">${esc(c.n)}</span><button class="cm" data-ci="${i}" title="Opções da coluna">⌄</button>${i < cols.length - 1 ? `<span class="rz" data-ci="${i}" title="Arraste para mudar a largura"></span>` : ''}</div>`).join('')}</div>`;
+  h += `<div id="tab" style="--dc:${cor}"><div class="ln cab">${cols.map((c, i) => `<div class="c" data-ci="${i}"><span class="cn">${esc(APP.nomeCol(c))}</span><button class="cm" data-ci="${i}" title="Opções da coluna">⌄</button>${i < cols.length - 1 ? `<span class="rz" data-ci="${i}" title="Arraste para mudar a largura"></span>` : ''}</div>`).join('')}</div>`;
   const ins = ud.ins || [];
   const insDepois = {}, insAntes = {};
   const idsLei = new Set(lei.linhas.filter(l => l.t !== 'h').map(l => l.id));
@@ -742,7 +747,7 @@ Busca.vai = function (d) {
 APP.imprimir = function () {
   const cols = APP.cols();
   Dlg.abre('Imprimir ou salvar em PDF', `
-    <section><h4>Colunas</h4>${cols.map((c, i) => `<label class="lin"><input type="checkbox" class="impCol" data-i="${i}" ${c.k === 'art' || c.k === 'txt' || true ? 'checked' : ''} ${c.k === 'art' ? 'disabled' : ''}> ${esc(c.n)}</label>`).join('')}</section>
+    <section><h4>Colunas</h4>${cols.map((c, i) => `<label class="lin"><input type="checkbox" class="impCol" data-i="${i}" ${c.k === 'art' || c.k === 'txt' || true ? 'checked' : ''} ${c.k === 'art' ? 'disabled' : ''}> ${esc(APP.nomeCol(c))}</label>`).join('')}</section>
     <section><h4>Texto</h4><label class="lin"><input type="checkbox" id="impNotas" checked> notas de alteração (Redação dada pela…, Incluído pela…)</label>
     <label class="lin"><input type="checkbox" id="impRev" ${CFG.revogados ? 'checked' : ''}> artigos revogados e vetados</label>
     <label class="lin"><input type="checkbox" id="impRec" checked> abrir os textos recolhidos (▸) das anotações e julgados</label></section>
@@ -768,7 +773,7 @@ APP.exportaWord = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], cols = APP.cols(), ud = APP.ud;
   let h = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(meta.nome)}</title>
    <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}.sb{font-family:Arial,sans-serif;font-size:7.5pt;font-weight:bold;color:#fff;background:#5f6b7a;padding:0 3pt}${((typeof Editor !== 'undefined' && Editor.SIMBOLOS) || []).map(([k, , , c]) => `.sb-${k}{background:${c}}`).join('')}</style></head><body>
-   <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc(lei.epi || '')}</p><p><i>${esc(lei.ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(c.n)}</th>`).join('')}</tr>`;
+   <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc(lei.epi || '')}</p><p><i>${esc(lei.ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(APP.nomeCol(c, lei))}</th>`).join('')}</tr>`;
   const semRec = x => {
     if (!x || x.indexOf('<details') < 0) return x || '';
     const d = document.createElement('div'); d.innerHTML = x;
@@ -860,6 +865,7 @@ APP.importaPacote = async function (arq, prog) {
   CFG.custom = CFG.custom || [];
   for (const [id, d] of Object.entries(p.docs || {})) {
     const doc = { id, nome: d.nome, epi: '', ementa: d.ementa || '', url: '', col: p.versao || hoje(), linhas: d.linhas, rotulo: d.rotulo || '', local: true, pk: p.id };
+    if (d.colNomes) doc.colNomes = d.colNomes;
     await DB.put('leis', id, { h: 'pacote', doc, local: true, pk: p.id });
     const reg = { id, nome: d.nome, d: d.d, n: d.linhas.filter(l => l.t === 'a').length, col: p.versao || hoje(), h: 'pacote', pk: p.id, rotulo: d.rotulo || '' };
     const i = CFG.custom.findIndex(x => x.id === id); if (i >= 0) CFG.custom[i] = reg; else CFG.custom.push(reg);

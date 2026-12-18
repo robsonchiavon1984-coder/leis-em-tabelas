@@ -1,7 +1,7 @@
 /* Leis em Tabelas — funciona sem internet depois da primeira visita.
    Arquivos do site: rede primeiro (para receber as correções), cópia guardada se estiver sem conexão.
    Textos das leis ficam no próprio aplicativo (IndexedDB). */
-const CACHE = 'leis-em-tabelas-v9';
+const CACHE = 'leis-em-tabelas-v10';
 const BASE = ['./', 'index.html', 'css/app.css', 'css/mapas.css', 'js/frases.js', 'js/abreviaturas.js', 'js/parser.js', 'js/app.js', 'js/editor.js', 'js/canetas.js', 'js/mapas.js', 'js/vinculos.js', 'js/voz.js', 'js/config.js', 'dados/catalogo.json', 'manifest.webmanifest', 'icone.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
