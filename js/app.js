@@ -58,7 +58,13 @@ const APP = {
     penal: '#9b2c2c', procpenal: '#8f4a24', eleitoral: '#6b3a79', tributario: '#4c6b2e', previdenciario: '#8a4a2e', ambiental: '#276841', internacional: '#3f4683',
     dh: '#853241', humanistica: '#57493d', cnj: '#2d5f76', sc: '#2e6b58', rs: '#6d2338' },
   CORX: ['#3d6b8c', '#7a5c2e', '#5b7d3a', '#8c3d6b', '#2f7a7a', '#6b4f9c', '#9c5b2f', '#4a6b8a'],
-  GRUPOS: [['privado', 'Direito Privado'], ['publico', 'Direito Público'], ['penal', 'Direito Penal']],
+  GRUPOS: [['privado', 'Direito Privado'], ['publico', 'Direito Público'], ['penal', 'Direito Penal'], ['prec', 'Precedentes, súmulas e enunciados']],
+  /* um cartão por espécie de precedente; aparece quando há tabela dele neste aparelho */
+  DISC_PREC: [['prec-rg', 'Teses de repercussão geral', '#5b3a9a'], ['prec-repetitivos', 'Recursos especiais repetitivos', '#2e6f73'],
+    ['prec-sv', 'Súmulas vinculantes', '#7a2e4a'], ['prec-rqf', 'Relevância da questão federal', '#3d6b8c'], ['prec-sumulas-stf', 'Súmulas do STF', '#7a5230'],
+    ['prec-sumulas-stj', 'Súmulas do STJ', '#2f5d8a'], ['prec-tjsc', 'Súmulas e precedentes do TJSC', '#2e6b58'], ['prec-cjf', 'Enunciados do CJF', '#6b4f9c']],
+  /* tabelas de precedentes de pacotes antigos (que as punham num cartão só) vão para o cartão da espécie */
+  DOC_PREC: { 'ts-teses-de-repercuss-o-geral-stf': 'prec-rg', 'ts-temas-sem-repercussao-geral-stf': 'prec-rg', 'ts-teses-de-recursos-repetitivos-stj': 'prec-repetitivos', 'ts-sumulas-vinculantes-stf': 'prec-sv' },
 };
 
 /* ---------------- dados do usuário (por lei) ---------------- */
@@ -88,11 +94,12 @@ APP.carregaCatalogo = async function (fresco) {
 APP.montaLeis = function () {
   const leis = {};
   APP.cat.leis.forEach(l => { leis[l.id] = Object.assign({}, l); });
-  (CFG.custom || []).forEach(l => { leis[l.id] = Object.assign({ custom: true, tb: [], e: '' }, l); });
+  (CFG.custom || []).forEach(l => { leis[l.id] = Object.assign({ custom: true, tb: [], e: '' }, l); if (APP.DOC_PREC[l.id]) leis[l.id].d = APP.DOC_PREC[l.id]; });
   Object.entries(CFG.leiDisc || {}).forEach(([id, d]) => { if (leis[id]) leis[id].d = d; });
   APP.leis = leis;
   const base = APP.cat.disciplinas.map((d, i) => ({ k: d.k, nome: d.nome, g: d.g, o: i * 10 }));
-  (CFG.discNovas || []).forEach((d, i) => base.push({ k: d.k, nome: d.nome, g: d.g, o: 1000 + i * 10, nova: true }));
+  APP.DISC_PREC.forEach(([k, nome, cor], i) => base.push({ k, nome, g: 'prec', o: 5000 + i * 10, cor }));
+  (CFG.discNovas || []).forEach((d, i) => { if (!base.some(b => b.k === d.k)) base.push({ k: d.k, nome: d.nome, g: d.g, o: 1000 + i * 10, nova: true, pk: d.pk }); });
   base.forEach(d => { const o = (CFG.disc || {})[d.k]; if (o) Object.assign(d, o); d.cor = d.cor || APP.CORES[d.k] || APP.CORX[Math.abs([...d.k].reduce((a, c) => a + c.charCodeAt(0), 0)) % APP.CORX.length]; });
   base.sort((a, b) => a.o - b.o);
   APP.disc = base;
@@ -122,6 +129,7 @@ APP.rota = async function () {
   if (m) { await APP.abreLei(m[1], m[2]); return; }
   if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
   if (/^#\/receber-stf/.test(h)) { APP.inicio(); Prec.receber('STF'); return; }
+  if (/^#\/receber-sv/.test(h)) { APP.inicio(); Prec.receber('SV'); return; }
   if (/^#\/receber/.test(h)) { APP.inicio(); Atualiza.receberPortal(); return; }
   APP.inicio();
 };
@@ -152,13 +160,14 @@ APP.inicio = function () {
     h += `<section class="grupo"><h2>${nome}</h2><div class="discs">`;
     ds.forEach(d => {
       const ls = APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1));
-      if (!ls.length && !d.nova) return; // disciplina do catálogo ainda sem normas
-      h += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} norma${ls.length === 1 ? '' : 's'}</small></header><ul>`;
+      if (!ls.length && (!d.nova || d.pk)) return; // disciplina do catálogo (ou de pacote) ainda sem normas
+      const tab = g === 'prec' || ls.every(l => l.pk);
+      h += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}</small></header><ul>`;
       ls.forEach((l, i) => {
         const r = APP.resumo[l.id] || {};
         const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
         h += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span>
-          <span class="tb">${l.n || 0} art.${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
+          <span class="tb">${(l.n || 0).toLocaleString('pt-BR')} ${l.rotulo ? esc(l.n === 1 ? l.rotulo.replace(/s$/, '') : l.rotulo) : 'art.'}${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
       });
       h += `</ul>${ls.length > 12 ? `<button class="mais" data-d="${d.k}">mostrar todas (${ls.length})</button>` : ''}</article>`;
     });
@@ -338,10 +347,12 @@ APP.desenhaLei = function () {
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
     <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
     <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}
-    ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? (Prec.trib(lei) === 'STF'
+    ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? (Prec.ehSV(lei)
+      ? `<button class="bt" id="bPrecStj" title="Procura no portal do STF súmulas vinculantes que ainda não estão na tabela e súmulas canceladas, publicadas ou com a redação revista">⟳ Súmulas novas do STF</button>`
+      : Prec.trib(lei) === 'STF'
       ? `<button class="bt" id="bPrecStj" title="Procura no portal do STF temas de repercussão geral que ainda não estão na tabela, temas que ganharam tese e temas cancelados">⟳ Temas novos do STF</button>`
       : `<button class="bt" id="bPrecStj" title="Procura no site do STJ temas repetitivos que ainda não estão na tabela, temas que ganharam tese e temas cancelados ou revisados">⟳ Temas novos do STJ</button>`) : ''}
-    ${typeof Prec !== 'undefined' && Prec.ordenavel(lei) ? `<button class="bt" id="bNovoTema" title="Incluir à mão um tema nesta tabela; ele entra no assunto escolhido, na ordem numérica">＋ Incluir tema</button>` : ''}
+    ${typeof Prec !== 'undefined' && Prec.ordenavel(lei) ? `<button class="bt" id="bNovoTema" title="Incluir à mão ${Prec.uni(lei).um} nesta tabela; ${Prec.uni(lei).ele} entra no assunto escolhido, na ordem numérica">＋ Incluir ${Prec.uni(lei).s}</button>` : ''}
     <button class="bt" id="bLeiCols" title="Colunas desta lei">▥ Colunas</button>
     <button class="bt" id="bLeiGeral" title="Anotação geral sobre a lei, no alto da tabela">✎ Anotação geral</button>
     <button class="bt" id="bLeiMapa" title="Mapa mental no alto da tabela">🗺 Mapa mental</button>
@@ -373,6 +384,7 @@ APP.desenhaLei = function () {
   Object.keys(ud.orf || {}).forEach(k => { if (!ids.has(k)) partes.push(APP.linhaHTML({ t: 'x', id: k, r: ud.orf[k].r + ' (não existe mais no texto atual)', h: ud.orf[k].h || '' }, -1).replace('class="ln a', 'class="ln a orf')); });
   h += partes.join('') + '</div>';
   $('#main').innerHTML = h;
+  const qL = $('#qLei'); if (qL) qL.placeholder = APP.ehTabelaPropria() ? 'Buscar nesta tabela' : 'Buscar nesta lei';
   APP.linhas = lei.linhas;
   if (window.Canetas) Canetas.pintaTudo();
   if (window.Vinc) Vinc.pinta();
@@ -397,7 +409,9 @@ APP.desenhaLei = function () {
 };
 APP.redesenhaMantendo = function () {
   const y = window.scrollY; const at = APP.artAtual;
-  APP.desenhaLei(); window.scrollTo(0, y); APP.artAtual = at; APP.marcaSumario(at);
+  APP.desenhaLei();
+  if (CFG.qFiltra && Busca.termo && Busca.termo.length >= 2 && $('#qLei') && $('#qLei').value.trim() === Busca.termo) Busca.faz(Busca.termo, true); // filtro da busca continua
+  window.scrollTo(0, y); APP.artAtual = at; APP.marcaSumario(at);
 };
 
 /* ---------------- sumário (como no Portal da Legislação) ---------------- */
@@ -410,7 +424,7 @@ APP.sumario = function () {
   const rot = lei.rotulo ? lei.rotulo.charAt(0).toUpperCase() + lei.rotulo.slice(1) : 'Artigos';
   const bArt = $('#sum .abas button[data-aba="art"]'); if (bArt && bArt.textContent !== rot) bArt.textContent = rot;
   const ir = $('#irArt'), ex = !ord ? 0 : arts.some(l => Prec.temasDa(l.r).includes(701)) ? 701 : (Prec.temasDa((arts.find(l => Prec.temasDa(l.r).length) || {}).r)[0] || 1);
-  if (ir) ir.placeholder = !lei.rotulo ? 'Ir para o art. (ex.: 5, 1.358-A)' : lei.rotulo === 'temas' ? `Ir para o tema (ex.: ${ex || 701})` : `Ir para (número ou rótulo)`;
+  if (ir) ir.placeholder = !lei.rotulo ? 'Ir para o art. (ex.: 5, 1.358-A)' : lei.rotulo === 'temas' ? `Ir para o tema (ex.: ${ex || 701})` : lei.rotulo === 'súmulas' ? `Ir para a súmula (ex.: ${arts.some(l => Prec.temasDa(l.r).includes(13)) ? 13 : ex || 1})` : `Ir para (número ou rótulo)`;
   const lk = l => `<a href="#/lei/${lei.id}/${encodeURIComponent(l.id)}" data-id="${esc(l.id)}" class="${l.rv ? 'rv' : ''}">${esc(l.r || l.id)}${ud.c[l.id] && Object.values(ud.c[l.id]).some(v => v) ? '<span class="an" title="tem anotação"></span>' : ''}${ud.est[l.id] ? '<span class="ok">✓</span>' : ''}</a>`;
   let h = '';
   if (abaSum === 'art') h = (ord ? arts.slice().sort(Prec.cmpRot) : arts).map(lk).join('');
@@ -428,6 +442,7 @@ APP.sumario = function () {
   }
   $('#sumLista').innerHTML = h || `<p class="mini" style="padding:10px">Sem ${esc(lei.rotulo || 'artigos')}.</p>`;
   if (window.Vinc) Vinc.pintaSumario();
+  if (document.querySelector('#tab > .ln.fora')) Busca.sumarioFiltro();
   if (APP.artAtual) APP.marcaSumario(APP.artAtual, true);
 };
 APP.marcaSumario = function (id, rolar) {
@@ -462,7 +477,8 @@ APP.vaiPara = function (id, inicial) {
     const alvo = APP.achaArt(APP.lei.linhas, id);
     if (alvo) el = document.getElementById(domId(alvo));
   }
-  if (!el) { aviso((APP.lei.rotulo === 'temas' ? 'Tema não encontrado nesta tabela: ' : APP.lei.rotulo ? 'Não encontrado nesta tabela: ' : 'Artigo não encontrado nesta lei: ') + id, 'aviso'); return false; }
+  if (!el) { aviso((APP.lei.rotulo === 'temas' ? 'Tema não encontrado nesta tabela: ' : APP.lei.rotulo === 'súmulas' ? 'Súmula não encontrada nesta tabela: ' : APP.lei.rotulo ? 'Não encontrado nesta tabela: ' : 'Artigo não encontrado nesta lei: ') + id, 'aviso'); return false; }
+  if (el.classList.contains('fora')) Busca.filtro(false, false); // escondida pelo filtro da busca
   if (el.classList.contains('rv') && !CFG.revogados) { document.body.classList.remove('sem-revogados'); }
   const alvoY = () => el.getBoundingClientRect().top + window.scrollY - parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) - 46;
   window.scrollTo(0, alvoY());
@@ -594,8 +610,9 @@ APP.menuLinha = function (row, ancora) {
     itens.push({ ico: '✎', t: tabelaPropria ? `Editar o texto (${APP.nomeCol({ k: 'txt', n: COLS0[1].n }).toLowerCase()}) desta linha` : 'Editar o texto da lei neste artigo', fn: () => Editor.edita($('.c.txt', row), true) });
     if (tabelaPropria) itens.push({ ico: '#', t: 'Corrigir o número (rótulo) e a data desta linha', fn: () => APP.mudaRotulo(k) });
     if (typeof Prec !== 'undefined' && Prec.ordenavel(APP.lei)) {
-      itens.push({ ico: '＋', t: 'Incluir um tema nesta tabela (no assunto desta linha)', fn: () => APP.novoTema(k) });
-      if (l.add) itens.push({ ico: '✕', t: 'Excluir este tema (incluído neste aparelho)', fn: () => APP.excluiTema(k) });
+      const u = Prec.uni(APP.lei);
+      itens.push({ ico: '＋', t: `Incluir ${u.um} nesta tabela (no assunto desta linha)`, fn: () => APP.novoTema(k) });
+      if (l.add) itens.push({ ico: '✕', t: `Excluir ${u.este} (incluíd${u.o} neste aparelho)`, fn: () => APP.excluiTema(k) });
     }
     if (ud.c[k] && ud.c[k].txt != null) itens.push({ ico: '↺', t: APP.ehTabelaPropria() ? 'Voltar ao texto original' : 'Voltar ao texto oficial', fn: () => { delete ud.c[k].txt; APP.salvaUD(); APP.redesenhaMantendo(); } });
     if (ud.alt[k]) itens.push({ ico: '✓', t: 'Marcar a alteração do texto como vista', fn: () => { delete ud.alt[k]; APP.salvaUD(); row.classList.remove('alt'); } });
@@ -613,9 +630,10 @@ APP.menuLinha = function (row, ancora) {
 APP.ehTabelaPropria = () => !!(APP.lei && (APP.lei.pk || (APP.leis[APP.lei.id] || {}).custom) && !APP.lei.url);
 APP.mudaRotulo = function (k) {
   const l = APP.lei.linhas.find(x => x.id === k); if (!l) return;
-  Dlg.abre('Corrigir o número (rótulo)', `<label class="lin">Rótulo <input type="text" id="rtR" value="${esc(l.r || '')}" style="flex:1" placeholder="ex.: Tema 701"></label>
+  const u = typeof Prec !== 'undefined' ? Prec.uni(APP.lei) : { P: 'Tema' };
+  Dlg.abre('Corrigir o número (rótulo)', `<label class="lin">Rótulo <input type="text" id="rtR" value="${esc(l.r || '')}" style="flex:1" placeholder="ex.: ${u.P} ${u.P === 'Súmula' ? 13 : 701}"></label>
     <label class="lin">Data ou subtítulo <input type="text" id="rtB" value="${esc(l.rb || '')}" style="width:160px" placeholder="ex.: 23/2/2015"></label>
-    <p class="mini">Aparece na primeira coluna e no sumário. Nas tabelas de precedentes, escreva “Tema N” (ou “Temas N e M”), para que a busca de temas novos reconheça a linha.${l.rOrig ? ` Original: “${esc(l.rOrig)}”.` : ''}</p>
+    <p class="mini">Aparece na primeira coluna e no sumário. Nas tabelas de precedentes, escreva “${u.P} N”${u.P === 'Tema' ? ' (ou “Temas N e M”)' : ''}, para que a busca de ${u.p} nov${u.o}s reconheça a linha.${l.rOrig ? ` Original: “${esc(l.rOrig)}”.` : ''}</p>
     <p class="mini" id="rtErr" style="color:#b03a2e;display:none"></p>`,
     [{ t: 'Cancelar' }, { t: 'Salvar', pri: true, fn: async () => {
       const r = $('#rtR').value.trim().replace(/\s+/g, ' '), rb = $('#rtB').value.trim().replace(/^0?(\d{1,2})\/0?(\d{1,2})\/(\d{4})$/, '$1/$2/$3');
@@ -630,7 +648,7 @@ APP.mudaRotulo = function (k) {
       if (moveu) setTimeout(() => APP.vaiPara(k), 60);
       const tms = typeof Prec !== 'undefined' ? Prec.temasDa(r) : [];
       const dup = doc.linhas.filter(x => x.t === 'a' && x.id !== k && tms.length && Prec.temasDa(x.r).some(t => tms.includes(t)));
-      aviso(dup.length ? `Rótulo salvo. Atenção: ${dup.length > 1 ? 'há outras linhas' : 'há outra linha'} com o mesmo tema (${dup.map(x => x.r + (x.rb ? ', ' + x.rb : '')).join('; ')}).` : 'Rótulo salvo.', dup.length ? 'aviso' : 'ok', 8000);
+      aviso(dup.length ? `Rótulo salvo. Atenção: ${dup.length > 1 ? 'há outras linhas' : 'há outra linha'} com ${u.P === 'Súmula' ? 'a mesma súmula' : 'o mesmo tema'} (${dup.map(x => x.r + (x.rb ? ', ' + x.rb : '')).join('; ')}).` : 'Rótulo salvo.', dup.length ? 'aviso' : 'ok', 8000);
     } }]);
   setTimeout(() => { const i = $('#rtR'); if (i) { i.focus(); i.select(); } }, 50);
 };
@@ -649,31 +667,32 @@ APP.novoTema = function (k) {
   lei.linhas.forEach(l => { if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) cam.pop(); cam.push([l.n, l.x]); grupos.push(cam.slice()); } });
   const atual = JSON.stringify(k ? APP.grupoDe(lei.linhas, k) : []);
   const ops = grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === atual ? ' selected' : ''}>${esc(g.map(x => x[1]).join(' › '))}</option>`).join('');
-  Dlg.abre('Incluir um tema', `<label class="lin">Número <input type="text" id="ntN" style="width:120px" placeholder="ex.: 1350" inputmode="numeric"></label>
+  const u = Prec.uni(lei), sv = u.P === 'Súmula';
+  Dlg.abre(`Incluir ${u.um}`, `<label class="lin">Número <input type="text" id="ntN" style="width:120px" placeholder="ex.: ${sv ? 64 : 1350}" inputmode="numeric"></label>
     <label class="lin">Data <input type="text" id="ntB" style="width:140px" placeholder="ex.: 18/12/2026"></label>
     <label class="lin">Assunto <select id="ntG" style="flex:1;max-width:100%">${ops}</select></label>
-    <label class="lin" style="align-items:flex-start">Tese <textarea id="ntT" rows="6" style="flex:1" placeholder="Texto da tese (pode editar depois com dois cliques)"></textarea></label>
-    <p class="mini">O tema entra no assunto escolhido, na ordem numérica. Para incluir vários temas de uma vez, direto do site do STJ, use “⟳ Temas novos do STJ”.</p>
+    <label class="lin" style="align-items:flex-start">${sv ? 'Enunciado' : 'Tese'} <textarea id="ntT" rows="6" style="flex:1" placeholder="Texto ${sv ? 'do enunciado' : 'da tese'} (pode editar depois com dois cliques)"></textarea></label>
+    <p class="mini">${sv ? 'A súmula entra' : 'O tema entra'} no assunto escolhido, na ordem numérica. Para incluir ${u.p} de uma vez, direto do site do tribunal, use “⟳ ${esc(Prec.ehSV(lei) ? 'Súmulas novas do STF' : Prec.trib(lei) === 'STF' ? 'Temas novos do STF' : 'Temas novos do STJ')}”.</p>
     <p class="mini" id="ntErr" style="color:#b03a2e;display:none"></p>`,
     [{ t: 'Cancelar' }, { t: 'Incluir', pri: true, fn: async () => {
       const err = t => { const p = $('#ntErr'); p.textContent = t; p.style.display = ''; return false; };
-      const nb = $('#ntN').value.trim().replace(/^temas?\s*/i, '');
-      if (!/^\d{1,3}(?:\.\d{3})*$|^\d+$/.test(nb)) return err('Escreva o número do tema (só o número, ex.: 1350).');
+      const nb = $('#ntN').value.trim().replace(/^(temas?|s[úu]mulas?(\s+vinculantes?)?|sv)\s*/i, '');
+      if (!/^\d{1,3}(?:\.\d{3})*$|^\d+$/.test(nb)) return err(`Escreva o número ${sv ? 'da súmula (só o número, ex.: 64)' : 'do tema (só o número, ex.: 1350)'}.`);
       const n = parseInt(nb.replace(/\./g, ''), 10);
-      const tese = $('#ntT').value.trim(); if (!tese) return err('Escreva a tese (ou um resumo dela).');
+      const tese = $('#ntT').value.trim(); if (!tese) return err(sv ? 'Escreva o enunciado.' : 'Escreva a tese (ou um resumo dela).');
       const c = await DB.get('leis', lei.id); const doc = c && c.doc; if (!doc) { aviso('Não encontrei esta tabela neste aparelho.', 'erro'); return; }
       const ja = doc.linhas.filter(l => l.t === 'a' && Prec.temasDa(l.r).includes(n));
-      if (ja.length && !confirm(`A tabela já tem o Tema ${n} (${ja.map(l => APP.grupoDe(doc.linhas, l.id).map(x => x[1]).join(' › ')).join('; ')}). Incluir outra linha com ele no assunto escolhido?`)) return false;
+      if (ja.length && !confirm(`A tabela já tem ${sv ? 'a' : 'o'} ${u.P} ${n} (${ja.map(l => APP.grupoDe(doc.linhas, l.id).map(x => x[1]).join(' › ')).join('; ')}). Incluir outra linha com ele no assunto escolhido?`)) return false;
       const id = 'm' + n + '-' + Date.now().toString(36);
       const g = grupos[+$('#ntG').value] || [];
-      const linha = { t: 'a', id, r: 'Tema ' + n, h: tese.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean).map(x => '<p>' + esc(x) + '</p>').join(''), add: hoje(), grp: g };
+      const linha = { t: 'a', id, r: u.P + ' ' + n, h: tese.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean).map(x => '<p>' + esc(x) + '</p>').join(''), add: hoje(), grp: g };
       const rb = $('#ntB').value.trim().replace(/^0?(\d{1,2})\/0?(\d{1,2})\/(\d{4})$/, '$1/$2/$3'); if (rb) linha.rb = rb;
       Prec.poeNoGrupo(doc, linha, g); Prec.ordena(doc); doc.col = hoje();
       await DB.put('leis', lei.id, Object.assign({}, c, { doc, local: true }));
       const reg = (CFG.custom || []).find(x => x.id === lei.id); if (reg) { reg.n = doc.linhas.filter(l => l.t === 'a').length; salvaCfg(); }
       APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
       setTimeout(() => { history.replaceState(null, '', `#/lei/${lei.id}/${encodeURIComponent(id)}`); APP.vaiPara(id); }, 60);
-      aviso(`Tema ${n} incluído.`, 'ok');
+      aviso(`${u.P} ${n} incluíd${u.o}.`, 'ok');
     } }]);
   setTimeout(() => { const i = $('#ntN'); if (i) i.focus(); }, 50);
 };
@@ -742,9 +761,9 @@ APP.achaArt = function (linhasTodas, v) {
     const l = linhas.find(x => !/~/.test(x.id) && semAcento(x.r || '').replace(/^art(igo)?s?\.?\s*/, '').replace(/[º°.,\s]/g, '') === nr);
     if (l) return l.id;
   }
-  // tabela de temas: "701", "tema 701", "1.249" levam à linha do tema; "resp 1.366.721" ao rótulo que o contém
-  if (linhas.some(x => /^\s*Temas?\b/i.test(x.r || ''))) {
-    const nb = semAcento(bruto).replace(/^temas?\s*/, '');
+  // tabela de temas ou de súmulas: "701", "tema 701", "1.249", "súmula 13", "sv 13" levam à linha; "resp 1.366.721" ao rótulo que o contém
+  if (linhas.some(x => /^\s*(Temas?|S[úu]mulas?)\b/i.test(x.r || ''))) {
+    const nb = semAcento(bruto).replace(/^(temas?|sumulas?(\s+vinculantes?)?|sv)\s*(n[ºo°.]*\s*)?/, '');
     if (/^\d{1,3}(?:\.\d{3})*$|^\d+$/.test(nb)) {
       const t = parseInt(nb.replace(/\./g, ''), 10);
       const l = linhas.find(x => typeof Prec !== 'undefined' && Prec.temasDa(x.r).includes(t)); if (l) return l.id;
@@ -820,9 +839,41 @@ APP.copiaArtigo = function (id) {
 const Busca = { marcas: [], i: -1, termo: '' };
 Busca.limpa = function () {
   $$('#tab mark.bs').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
+  $$('#tab > .ln.fora, #sumLista a.fora').forEach(el => el.classList.remove('fora'));
   Busca.marcas = []; Busca.i = -1; $('#qCont').textContent = '';
 };
-Busca.faz = function (termo) {
+/* filtro: só as linhas em que o termo aparece (e os títulos delas) */
+Busca.filtro = function (on, refaz) {
+  if (on != null) { CFG.qFiltra = !!on; salvaCfg(); }
+  const b = $('#qFiltra'); if (b) { b.classList.toggle('on', !!CFG.qFiltra); b.setAttribute('aria-pressed', CFG.qFiltra ? 'true' : 'false'); }
+  if (refaz === false) { Busca.aplicaFiltro(); return; }
+  if (Busca.termo) Busca.faz(Busca.termo);
+};
+Busca.aplicaFiltro = function () {
+  const todos = $$('#tab > .ln:not(.cab)');
+  todos.forEach(el => el.classList.remove('fora'));
+  $$('#sumLista a.fora').forEach(a => a.classList.remove('fora'));
+  if (!(CFG.qFiltra && Busca.termo && Busca.termo.length >= 2 && Busca.achou)) return;
+  todos.forEach(el => { if (!el.classList.contains('h')) el.classList.toggle('fora', !el.querySelector('mark.bs')); });
+  const nivel = el => +((el.className.match(/\bn(\d)\b/) || [])[1] || 9);
+  todos.forEach((el, i) => {
+    if (!el.classList.contains('h')) return;
+    const n = nivel(el); let tem = false;
+    for (let j = i + 1; j < todos.length; j++) {
+      const x = todos[j];
+      if (x.classList.contains('h')) { if (nivel(x) <= n) break; continue; }
+      if (!x.classList.contains('fora')) { tem = true; break; }
+    }
+    el.classList.toggle('fora', !tem);
+  });
+  Busca.sumarioFiltro();
+};
+/* o sumário mostra só as linhas que o filtro deixou */
+Busca.sumarioFiltro = function () {
+  const fora = new Set($$('#tab > .ln.fora:not(.h)').map(el => el.dataset.k));
+  $$('#sumLista a[data-id]').forEach(a => a.classList.toggle('fora', fora.has(a.dataset.id)));
+};
+Busca.faz = function (termo, semRolar) {
   Busca.limpa(); Busca.termo = termo;
   if (!termo || termo.length < 2) return;
   const t = semAcento(termo);
@@ -839,9 +890,12 @@ Busca.faz = function (termo) {
       const p = tn.parentNode; frag.forEach(f => p.insertBefore(f, tn)); p.removeChild(tn);
     });
   });
+  Busca.achou = !!$('#tab mark.bs');
+  Busca.aplicaFiltro();
   Busca.marcas = $$('#tab mark.bs');
-  $('#qCont').textContent = Busca.marcas.length ? `0 de ${Busca.marcas.length}` : 'nada';
-  if (Busca.marcas.length) Busca.vai(1);
+  const nl = CFG.qFiltra ? Busca.contaLinhas() : 0;
+  $('#qCont').textContent = Busca.marcas.length ? `0 de ${Busca.marcas.length}${CFG.qFiltra ? ` · ${nl} linha${nl === 1 ? '' : 's'}` : ''}` : 'nada';
+  if (Busca.marcas.length && !semRolar) Busca.vai(1);
 };
 Busca.vai = function (d) {
   if (!Busca.marcas.length) return;
@@ -853,8 +907,10 @@ Busca.vai = function (d) {
   if (row && row.classList.contains('rv') && !CFG.revogados) document.body.classList.remove('sem-revogados');
   const y = m.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3;
   window.scrollTo({ top: y, behavior: 'smooth' });
-  $('#qCont').textContent = `${Busca.i + 1} de ${Busca.marcas.length}`;
+  const nl = CFG.qFiltra ? Busca.contaLinhas() : 0;
+  $('#qCont').textContent = `${Busca.i + 1} de ${Busca.marcas.length}${CFG.qFiltra ? ` · ${nl} linha${nl === 1 ? '' : 's'}` : ''}`;
 };
+Busca.contaLinhas = () => $$('#tab > .ln:not(.cab):not(.h):not(.fora)').length;
 
 /* ---------------- impressão e Word ---------------- */
 APP.imprimir = function () {
@@ -1190,6 +1246,8 @@ APP.ligaTopo = function () {
   q.addEventListener('input', deb(() => Busca.faz(q.value.trim()), 350));
   q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (Busca.termo !== q.value.trim()) Busca.faz(q.value.trim()); else Busca.vai(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') { q.value = ''; Busca.limpa(); } });
   $('#qAnt').onclick = () => Busca.vai(-1); $('#qProx').onclick = () => Busca.vai(1);
+  $('#qFiltra').onclick = () => { Busca.filtro(!CFG.qFiltra); q.focus(); };
+  Busca.filtro(null, false);
   $('#bBuscaCel').onclick = () => { const b = $('#busca-lei'); b.classList.toggle('on'); if (b.classList.contains('on')) q.focus(); };
   const fonte = d => {
     const antes = CFG.fs || 15; CFG.fs = Math.max(12, Math.min(24, antes + d));

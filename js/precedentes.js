@@ -30,9 +30,15 @@ Prec.RAMO_STF = {
   'DIREITO PROCESSUAL PENAL MILITAR': 'Direito penal e processual penal militar', 'DIREITO PENAL MILITAR': 'Direito penal e processual penal militar', 'REGISTROS PÚBLICOS': 'Direito notarial e registral'
 };
 /* tabelas de precedentes com busca de temas novos: recursos repetitivos (STJ) e repercussão geral (STF, com e sem RG) */
-Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stf-rg', 'stf-rg-sem'].includes(lei.fonte));
+Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stf-rg', 'stf-rg-sem', 'stf-sv'].includes(lei.fonte));
+Prec.ehSV = lei => !!(lei && lei.fonte === 'stf-sv');
 Prec.trib = lei => lei && /^stf-/.test(lei.fonte || '') ? 'STF' : 'STJ';
-Prec.temasDa = r => /^\s*Temas?\b/i.test(String(r || '')) ? (String(r).replace(/(\d)\.(\d{3})/g, '$1$2').match(/\d+/g) || []).map(Number) : [];
+/* números da linha: "Tema 701", "Temas 1 e 2", "Súmula 13" */
+Prec.temasDa = r => /^\s*(Temas?|S[úu]mulas?)\b/i.test(String(r || '')) ? (String(r).replace(/(\d)\.(\d{3})/g, '$1$2').match(/\d+/g) || []).map(Number) : [];
+/* nomes da unidade da tabela (tema ou súmula), para os textos da tela */
+Prec.uni = lei => (lei && lei.rotulo === 'súmulas')
+  ? { s: 'súmula', p: 'súmulas', P: 'Súmula', um: 'uma súmula', este: 'esta súmula', ele: 'ela', o: 'a' }
+  : { s: 'tema', p: 'temas', P: 'Tema', um: 'um tema', este: 'este tema', ele: 'ele', o: 'o' };
 /* ---------- ordem da tabela: assuntos em ordem alfabética e, dentro de cada um, temas em ordem numérica ---------- */
 Prec.ordenavel = d => !!(d && (d.ordem === 'num' || Prec.ehTabela(d)));
 const semAc = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -421,6 +427,7 @@ Prec.faixas = function (doc, modo) {
 Prec.abre = async function (docId) {
   docId = docId || (APP.lei && APP.lei.id);
   const doc = await APP.docDe(docId);
+  if (Prec.ehSV(doc)) return Prec.abreSV(docId, doc);
   if (Prec.trib(doc) === 'STF') return Prec.abreSTF(docId, doc);
   const modoSalvo = CFG.stjModo || 'rapido';
   recSTJ = { docId, temas: [], erros: [], prog: null, enviada: false };
@@ -455,6 +462,11 @@ Prec.abreSTF = function (docId, doc) {
     [{ t: 'Fechar' }, { t: '↗ Abrir o STF', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(STF_URL, 'lt-stf'); } }]);
 };
 Prec.receber = function (trib) {
+  if (trib === 'SV') {
+    const r = (CFG.custom || []).find(x => APP.leis[x.id] && x.id === 'ts-sumulas-vinculantes-stf');
+    if (!r) { aviso('Importe antes o pacote de súmulas vinculantes.', 'aviso'); return; }
+    return Prec.abre(r.id);
+  }
   if (trib === 'STF') {
     const r = (CFG.custom || []).find(x => APP.leis[x.id] && x.id === 'ts-teses-de-repercuss-o-geral-stf' && x.pk === 'repercussao-geral-stf');
     if (!r) { aviso('Importe antes o pacote de repercussão geral.', 'aviso'); return; }
@@ -466,6 +478,22 @@ Prec.receber = function (trib) {
 };
 const stjSt = t => { const s = document.getElementById('stjSt'); if (s) s.textContent = t; };
 window.addEventListener('message', async e => {
+  if (e.origin === STF_ORIG && e.data && /^sv-/.test(e.data.lt || '')) {
+    const m = e.data;
+    if (!recSTJ || recSTJ.trib !== 'SV') return;
+    if (m.lt === 'sv-pronto') { if (recSTJ.enviada) return; recSTJ.enviada = true; e.source.postMessage({ lt: 'sv-ir' }, STF_ORIG); stjSt('STF conectado. Lendo a lista de súmulas vinculantes…'); return; }
+    if (m.lt === 'sv-lista' && Array.isArray(m.lista)) { recSTJ.lista = m.lista; return; }
+    if (m.lt === 'sv-item' && m.item) { recSTJ.itens.push(m.item); return; }
+    if (m.lt === 'sv-falha') { recSTJ.falhas.push(m.n); return; }
+    if (m.lt === 'sv-prog') { stjSt(m.passo === 1 ? 'Lendo no STF a lista de súmulas vinculantes…' : `Lendo no STF: súmula ${m.feitos} de ${m.total}…`); return; }
+    if (m.lt === 'sv-erro') { stjSt('Não deu para ler o portal do STF: ' + m.erro + '. Tente de novo.'); recSTJ.enviada = false; return; }
+    if (m.lt === 'sv-fim') {
+      const r = recSTJ; recSTJ = null;
+      const doc = await APP.docDe(r.docId);
+      Prec.mostraSV(r.docId, Prec.comparaSV(doc, r), r, doc);
+    }
+    return;
+  }
   if (e.origin === STF_ORIG && e.data && /^stf-/.test(e.data.lt || '')) {
     const m = e.data;
     if (!recSTJ || recSTJ.trib !== 'STF') return;
@@ -518,4 +546,249 @@ Prec.mostra = function (docId, res, r) {
       const feito = await Prec.incorpora(docId, res, escolha);
       aviso(`Tabela atualizada: ${feito.novos.length} tema(s) novo(s), ${feito.tese.length} com tese nova, ${feito.outros.length} com outra mudança.`, 'ok', 8000);
     } }]);
+};
+
+/* =====================================================================
+   Súmulas vinculantes do STF: o favorito lê, no portal do STF, a lista
+   e a página de cada súmula; a tabela recebe as novas (com o precedente
+   representativo, as teses ligadas, a jurisprudência e as observações)
+   e marca as canceladas, as publicadas e as de redação revista.
+   ===================================================================== */
+const STF_SV_URL = STF_ORIG + '/jurisprudencia/sumariosumulas.asp?base=26';
+const RG_DOC = 'ts-teses-de-repercuss-o-geral-stf';
+const CHIP_CANC_SV = '<p><span class="sb sb-superado">⊘ SÚMULA CANCELADA</span> Consta como cancelada no portal do STF.</p>';
+const CHIP_REV_SV = '<p><span class="sb sb-atencao">⚠\ufe0e REDAÇÃO REVISTA</span> Redação atual no portal do STF:</p>';
+Prec.codigoMarcadorSV = function () {
+  const f = function () {
+    var APPURL = '__APP__', ORIG = '__ORIG__';
+    var alvo = window.opener && !window.opener.closed ? window.opener : null;
+    if (!alvo) alvo = window.open(APPURL + '#/receber-sv', 'leis-em-tabelas');
+    var st = document.getElementById('lt-st');
+    if (!st) { st = document.createElement('div'); st.id = 'lt-st'; st.style.cssText = 'position:fixed;z-index:2147483647;top:12px;right:12px;max-width:380px;background:#1f3a5f;color:#fff;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)'; document.body.appendChild(st); }
+    var fala = function (t) { st.textContent = 'Leis em Tabelas: ' + t; };
+    if (location.origin !== 'https://portal.stf.jus.br') { fala('abra o portal do STF (portal.stf.jus.br) e clique de novo.'); return; }
+    fala('aguardando o Leis em Tabelas…');
+    var envia = function (m) { try { alvo.postMessage(m, ORIG); } catch (e) { } };
+    var comecou = false, iv = setInterval(function () { envia({ lt: 'sv-pronto' }); }, 600);
+    setTimeout(function () { clearInterval(iv); if (!comecou) fala('o Leis em Tabelas não respondeu. Abra a tabela de súmulas vinculantes e use “Súmulas novas do STF”.'); }, 30000);
+    var espera = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var pagina = function (h) {
+      var d = new DOMParser().parseFromString(h, 'text/html');
+      var m = d.querySelector('main, #conteudo') || d.body;
+      var tits = Array.prototype.slice.call(m.querySelectorAll('div.titulo'));
+      var out = { secoes: {} };
+      tits.forEach(function (ti, k) {
+        var r = d.createRange(); r.setStartAfter(ti);
+        if (tits[k + 1]) r.setEndBefore(tits[k + 1]); else r.setEndAfter(m.lastChild);
+        var div = d.createElement('div'); div.appendChild(r.cloneContents());
+        div.querySelectorAll('script,style,noscript').forEach(function (x) { x.remove(); });
+        div.querySelectorAll('br').forEach(function (b) { b.replaceWith('\n'); });
+        div.querySelectorAll('p,div,li').forEach(function (b) { b.append('\n'); });
+        var tx = div.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+        tx = tx.replace(/\n(?:Para informações adicionais|Para pesquisar menções|Mapa do Site)[\s\S]*$/, '').trim();
+        var nome = ti.textContent.replace(/[\u200b\u200c\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+        if (/^S[úu]mula Vinculante \d+/i.test(nome)) out.enunciado = tx.split(/\nMapa do Site/)[0]; else if (tx) out.secoes[nome] = tx;
+      });
+      return out;
+    };
+    window.addEventListener('message', async function (e) {
+      if (e.origin !== ORIG || !e.data || e.data.lt !== 'sv-ir' || comecou) return;
+      comecou = true; clearInterval(iv); alvo = e.source;
+      try {
+        fala('lendo a lista de súmulas vinculantes…'); envia({ lt: 'sv-prog', passo: 1 });
+        var r = await fetch('/jurisprudencia/sumariosumulas.asp?base=26'); if (!r.ok) throw new Error('HTTP ' + r.status);
+        var d = new DOMParser().parseFromString(await r.text(), 'text/html'), lista = [], visto = {};
+        d.querySelectorAll('a[href]').forEach(function (a) {
+          var t = a.textContent.replace(/[\u200b\u200c\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(), mm = t.match(/^S[úu]mula Vinculante (\d+)\b/i), h = a.getAttribute('href') || '';
+          if (!mm || !/sumula=\d+/.test(h) || visto[mm[1]]) return;
+          visto[mm[1]] = 1; lista.push({ n: +mm[1], canc: /cancelad/i.test(t), href: h });
+        });
+        if (!lista.length) throw new Error('a lista de súmulas veio vazia');
+        envia({ lt: 'sv-lista', lista: lista.map(function (x) { return { n: x.n, canc: x.canc }; }) });
+        for (var i = 0; i < lista.length; i++) {
+          fala('lendo a súmula vinculante ' + lista[i].n + ' (' + (i + 1) + ' de ' + lista.length + ')…');
+          var ok = false;
+          for (var k = 0; k < 3 && !ok; k++) {
+            try {
+              var rr = await fetch(new URL(lista[i].href, location.origin + '/jurisprudencia/').href); if (!rr.ok) throw new Error('HTTP ' + rr.status);
+              var o = pagina(await rr.text()); o.n = lista[i].n; o.canc = lista[i].canc;
+              envia({ lt: 'sv-item', item: o }); ok = true;
+            } catch (er) { if (k === 2) envia({ lt: 'sv-falha', n: lista[i].n, erro: String(er) }); else await espera(1500); }
+          }
+          envia({ lt: 'sv-prog', passo: 2, feitos: i + 1, total: lista.length });
+          await espera(150);
+        }
+        envia({ lt: 'sv-fim', n: lista.length }); fala('pronto: ' + lista.length + ' súmulas vinculantes lidas. Volte para a aba do Leis em Tabelas.');
+      } catch (er) { envia({ lt: 'sv-erro', erro: String(er) }); fala('não consegui ler o portal do STF (' + er + '). Tente de novo.'); }
+    });
+  };
+  const orig = location.origin === 'null' ? SITE.replace(/\/[^/]*\/$/, '') : location.origin;
+  const appUrl = location.origin + location.pathname;
+  return 'javascript:(' + f.toString().replace('__APP__', appUrl).replace('__ORIG__', orig) + ')()';
+};
+Prec.abreSV = function (docId, doc) {
+  recSTJ = { docId, itens: [], lista: null, falhas: [], enviada: false, trib: 'SV' };
+  const n = doc.linhas.filter(l => l.t === 'a').length;
+  Dlg.abre('Súmulas novas do STF', `
+    <p>Vou ler, no portal do STF, a lista das súmulas vinculantes e a página de cada uma, e comparar com esta tabela (${n} súmulas): súmulas que ainda não estão nela, súmulas canceladas, a pendente de publicação que tiver sido publicada e enunciados com a redação revista. Nada muda antes de você escolher. Leva cerca de 1 minuto.</p>
+    <p class="mini">O navegador não deixa um site ler outro sozinho; por isso a leitura sai do próprio portal do STF, pelo favorito abaixo.</p>
+    <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${escP(Prec.codigoMarcadorSV())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">Súmulas vinculantes do STF → Leis em Tabelas</a></li>
+    <li>Clique em <b>Abrir o STF</b>. Na aba do STF, clique no favorito.</li>
+    <li>Volte para esta aba e acompanhe aqui.</li></ol>
+    <p class="st" id="stjSt">${doc.stjEm ? 'Última conferência: ' + dataBR(doc.stjEm) + '. ' : ''}Aguardando o STF…</p>`,
+    [{ t: 'Fechar' }, { t: '↗ Abrir o STF', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(STF_SV_URL, 'lt-stf'); } }]);
+};
+const milhar = n => Number(n).toLocaleString('pt-BR');
+const datasBR = s => String(s || '').replace(/\b(\d{1,2}º?)-(\d{1,2})-(\d{4})\b/g, (x, d, m, a) => `${/º/.test(d) ? d : +d}/${+m}/${a}`);
+const ehCitSV = l => /^\[[^\[\]]{5,}\]\.?$/.test(l);
+Prec.enunciadoSV = o => String((o && o.enunciado) || '').split(/\n(?:Mapa do Site|Para informações adicionais)/)[0].replace(/\s+/g, ' ').trim();
+Prec.corpoSV = function (txt, subtit) {
+  const ls = datasBR(txt).split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  let ncit = 0;
+  const h = ls.map((l, k) => {
+    if (ehCitSV(l)) ncit++;
+    const prox = ls[k + 1] || '';
+    if (subtit && (k === 0 || ehCitSV(ls[k - 1])) && prox && !ehCitSV(prox) && !ehCitSV(l) && l.length <= 260 && !/[.;:,]$/.test(l) && !/^[(“"\[●]/.test(l)) return '<p><u>' + escP(l) + '</u></p>';
+    return '<p>' + escP(l) + '</p>';
+  }).join('');
+  return { h, ncit };
+};
+/* coluna de julgados de uma súmula nova: data de publicação e as seções da página do STF, recolhidas */
+Prec.blocosSV = function (o) {
+  const secs = {};
+  Object.entries((o && o.secoes) || {}).forEach(([k, v]) => {
+    v = String(v || '').split(/\n(?:Para informações adicionais|Para pesquisar menções|Mapa do Site)/)[0].trim(); if (!v) return;
+    let nk = k.replace(/[\u200b\u200c\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); nk = nk.charAt(0).toUpperCase() + nk.slice(1).toLowerCase();
+    if (/^observa/i.test(nk)) nk = 'Observações';
+    secs[nk] = secs[nk] ? secs[nk] + '\n' + v : v;
+  });
+  const mm = (secs['Observações'] || '').match(/Data de publicação do enunciado:\s*DJE? de (\d{1,2})º?-(\d{1,2})-(\d{4})/);
+  const pub = mm ? `${+mm[1]}/${+mm[2]}/${mm[3]}` : '';
+  let html = pub ? `<p>Enunciado publicado no DJE de ${pub}.</p>` : '';
+  const ORD = ['precedente', 'tese de repercuss', 'teses de repercuss', 'tese de controle', 'jurisprud', 'observa'];
+  const ord = k => { const i = ORD.findIndex(p => k.toLowerCase().startsWith(p)); return i < 0 ? 99 : i; };
+  Object.keys(secs).sort((a, b) => ord(a) - ord(b)).forEach(k => {
+    let v = secs[k];
+    if (k === 'Observações') { v = v.replace(/\n?Data de publicação do enunciado:[^\n]*/, '').trim(); if (!v) return; }
+    const jur = /^jurisprud/i.test(k);
+    const c = Prec.corpoSV(v, jur);
+    let tit = k, h = c.h;
+    if (jur && c.ncit) tit = `${k} (${c.ncit} ${c.ncit === 1 ? 'decisão' : 'decisões'})`;
+    if (/repercussão geral/i.test(k)) {
+      const ts = [...new Set([...v.matchAll(/\bTemas?\s+(?:n[º°.]\s*)?(\d[\d.]*)/g)].map(x => parseInt(x[1].replace(/\./g, ''), 10)).filter(Boolean))].sort((a, b) => a - b);
+      if (ts.length) {
+        tit = `${k}: ${ts.length === 1 ? 'Tema ' + milhar(ts[0]) : 'Temas ' + ts.slice(0, -1).map(milhar).join(', ') + ' e ' + milhar(ts[ts.length - 1])}`;
+        if (APP.leis[RG_DOC]) h += '<p>Na tabela de repercussão geral: ' + ts.map(t => `<a class="vinc" href="#/lei/${RG_DOC}/g${t}">Tema ${milhar(t)}</a>`).join(' · ') + '.</p>';
+      }
+    }
+    html += `<details class="rec"><summary>${escP(tit)}</summary>${h}</details>`;
+  });
+  return { html, pub };
+};
+/* assunto de uma súmula nova: o da súmula da tabela com mais palavras em comum */
+const PAL_VAZIAS = new Set('para pela pelo pelas pelos como sobre entre ainda desde quando onde cujo cuja seus suas sendo sera serao esta este estes estas essa esse isso nao mais menos todo toda todos todas qualquer artigo inciso lei leis forma caso casos termos'.split(' '));
+const palavrasSV = t => new Set(semAc(String(t || '').replace(/<[^>]+>/g, ' ')).split(/[^a-z0-9]+/).filter(w => w.length > 3 && !PAL_VAZIAS.has(w)));
+Prec.gruposDe = function (doc) {
+  const gs = [], cam = [];
+  doc.linhas.forEach(l => { if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) cam.pop(); cam.push([l.n, l.x]); gs.push(cam.slice()); } });
+  return gs;
+};
+Prec.lugarSV = function (doc, en) {
+  const alvo = palavrasSV(en), cam = [];
+  let melhor = null, pts = 0;
+  doc.linhas.forEach(l => {
+    if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) cam.pop(); cam.push([l.n, l.x]); return; }
+    const ws = palavrasSV(l.h + ' ' + cam.map(c => c[1]).join(' '));
+    let p = 0; alvo.forEach(w => { if (ws.has(w)) p++; });
+    if (p > pts) { pts = p; melhor = cam.slice(); }
+  });
+  return melhor || Prec.gruposDe(doc).pop() || [[3, 'Outras súmulas']];
+};
+Prec.comparaSV = function (doc, r) {
+  const porN = new Map();
+  doc.linhas.forEach(l => { if (l.t === 'a') Prec.temasDa(l.r).forEach(n => { if (!porN.has(n)) porN.set(n, []); porN.get(n).push(l); }); });
+  const itens = new Map((r.itens || []).map(o => [o.n, o]));
+  const lista = r.lista && r.lista.length ? r.lista : (r.itens || []).map(o => ({ n: o.n, canc: o.canc }));
+  const novos = [], mudou = [];
+  lista.forEach(x => {
+    const o = itens.get(x.n);
+    const en = Prec.enunciadoSV(o);
+    const pend = !en || /pendente de publica/i.test(en);
+    const ls = porN.get(x.n);
+    if (!ls) { if (o && !x.canc && !pend) novos.push(Object.assign({}, o, { en })); return; }
+    ls.forEach(l => {
+      const st = (l.stj && l.stj.sit) || 'vigente';
+      if (x.canc) { if (st !== 'cancelada' && !/SÚMULA CANCELADA/.test(l.h)) mudou.push({ l, o: o || x, tipo: 'cancelada' }); return; }
+      if (!o) return;
+      if (st === 'pendente') { if (!pend) mudou.push({ l, o, en, tipo: 'publicada' }); return; }
+      if (st !== 'cancelada' && !pend && !normT(l.h).includes(normT(en))) mudou.push({ l, o, en, tipo: 'revista' });
+    });
+  });
+  novos.sort((a, b) => a.n - b.n);
+  return { novos, mudou };
+};
+Prec.mostraSV = function (docId, res, r, doc) {
+  const grupos = Prec.gruposDe(doc);
+  const lug = {}; res.novos.forEach(o => { lug[o.n] = JSON.stringify(Prec.lugarSV(doc, o.en)); });
+  const opG = sel => grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === sel ? ' selected' : ''}>${escP(g.map(x => x[1]).join(' › '))}</option>`).join('');
+  const itemN = o => `<div class="stj-it"><label class="lin"><input type="checkbox" data-k="n${o.n}" checked> <b>Súmula ${o.n}</b> — ${escP(o.en.slice(0, 200))}${o.en.length > 200 ? '…' : ''}</label>
+    <label class="lin mini">Assunto <select data-g="${o.n}" style="flex:1;max-width:100%">${opG(lug[o.n])}</select></label></div>`;
+  const TIPO = { cancelada: 'foi cancelada', publicada: 'foi publicada', revista: 'teve a redação revista' };
+  const itemM = m => `<label class="lin stj-it"><input type="checkbox" data-k="m${m.o.n}${escP(m.l.id)}" checked> <b>${escP(m.l.r)}</b> <span class="mini">${TIPO[m.tipo]}</span>${m.en && m.tipo !== 'cancelada' ? ' — ' + escP(m.en.slice(0, 160)) + (m.en.length > 160 ? '…' : '') : ''}</label>`;
+  const nada = !res.novos.length && !res.mudou.length;
+  const n = (r.lista && r.lista.length) || r.itens.length;
+  Dlg.abre('Súmulas vinculantes do STF: resultado', `
+    <p>${n} súmula(s) vinculante(s) lidas no STF em ${dataBR(hoje())}.${r.falhas.length ? ` Não consegui ler ${r.falhas.length === 1 ? 'a súmula' : 'as súmulas'} ${r.falhas.join(', ')}; se faltar algo, tente de novo.` : ''}</p>
+    ${nada ? '<p>A tabela já está em dia: nenhuma súmula nova e nenhuma mudança.</p>' : ''}
+    ${res.novos.length ? `<section><h4>Súmulas que não estão na tabela (${res.novos.length})</h4><div class="stj-lista">${res.novos.map(itemN).join('')}</div></section>` : ''}
+    ${res.mudou.length ? `<section><h4>Súmulas da tabela que mudaram (${res.mudou.length})</h4><div class="stj-lista">${res.mudou.map(itemM).join('')}</div></section>` : ''}
+    ${nada ? '' : '<p class="mini">As novas entram no assunto escolhido, na ordem numérica, com a data de publicação, o precedente representativo, as teses ligadas, a jurisprudência e as observações do STF na coluna de julgados. Ficam marcadas como “texto alterado”, como nas leis, até você marcar como visto.</p>'}`,
+    nada ? [{ t: 'Fechar' }] : [{ t: 'Agora não' }, { t: 'Incorporar as marcadas', pri: true, fn: async () => {
+      const escolha = new Set([...document.querySelectorAll('#dlg .stj-it input:checked')].map(x => x.dataset.k));
+      const lugares = {}; document.querySelectorAll('#dlg select[data-g]').forEach(sl => { lugares[sl.dataset.g] = grupos[+sl.value]; });
+      const feito = await Prec.incorporaSV(docId, res, escolha, lugares);
+      aviso(`Tabela atualizada: ${feito.novos.length} súmula(s) nova(s), ${feito.outros.length} com mudança.`, 'ok', 8000);
+    } }]);
+};
+Prec.incorporaSV = async function (docId, res, escolha, lugares) {
+  const c = await DB.get('leis', docId); const doc = c.doc;
+  const ud = (APP.lei && APP.lei.id === docId && APP.ud) ? APP.ud : await APP.udDe(docId);
+  const feito = { novos: [], outros: [] };
+  for (const o of res.novos) {
+    if (escolha && !escolha.has('n' + o.n)) continue;
+    const id = 'v' + o.n; if (doc.linhas.some(l => l.id === id)) continue;
+    const b = Prec.blocosSV(o);
+    const linha = { t: 'a', id, r: 'Súmula ' + o.n, h: '<p>' + escP(o.en) + '</p>', add: hoje(), stj: { sit: 'vigente' } };
+    if (b.pub) linha.rb = b.pub;
+    linha.grp = (lugares && lugares[o.n]) || Prec.lugarSV(doc, o.en);
+    Prec.poeNoGrupo(doc, linha, linha.grp); Prec.ordena(doc);
+    const cel = ud.c[id] = ud.c[id] || {};
+    if (b.html) cel.jur = (cel.jur || '') + b.html;
+    ud.alt[id] = hoje(); feito.novos.push(linha);
+  }
+  for (const m of res.mudou) {
+    if (escolha && !escolha.has('m' + m.o.n + m.l.id)) continue;
+    const l = doc.linhas.find(x => x.id === m.l.id); if (!l) continue;
+    const celU = ud.c[l.id];
+    if (m.tipo === 'cancelada') {
+      l.h = CHIP_CANC_SV + l.h; if (celU && celU.txt != null) celU.txt = CHIP_CANC_SV + celU.txt;
+      l.stj = Object.assign({}, l.stj || {}, { sit: 'cancelada' });
+    } else if (m.tipo === 'publicada') {
+      l.h = '<p>' + escP(m.en) + '</p>'; if (celU && celU.txt != null) delete celU.txt;
+      const b = Prec.blocosSV(m.o); if (b.pub) l.rb = b.pub;
+      const cel = ud.c[l.id] = ud.c[l.id] || {}; if (b.html && !(cel.jur || '').includes('<details class="rec">')) cel.jur = (cel.jur || '') + b.html;
+      l.stj = Object.assign({}, l.stj || {}, { sit: 'vigente' });
+    } else if (m.tipo === 'revista') {
+      const novo = CHIP_REV_SV + '<p>' + escP(m.en) + '</p><p><u>Redação anterior</u></p>';
+      l.h = novo + l.h; if (celU && celU.txt != null) celU.txt = novo + celU.txt;
+    }
+    l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
+  }
+  doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
+  const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
+  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
+  if (window.Vinc) Vinc.reconstroi();
+  return feito;
 };

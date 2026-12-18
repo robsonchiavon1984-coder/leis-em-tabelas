@@ -45,6 +45,9 @@ a{color:inherit}
 #busca-lei{display:flex;align-items:center;gap:4px}
 #busca-lei input{width:190px;min-height:34px;border-radius:11px;border:1px solid var(--linha);padding:6px 10px;background:var(--papel)}
 #busca-lei .cont{font-size:12px;color:var(--suave);min-width:54px;text-align:center}
+#busca-lei #qFiltra{min-height:34px;padding:6px 9px;font-size:12.5px}
+#busca-lei #qFiltra.on{background:#1f3a5f;border-color:#1f3a5f;color:#fff}
+#tab > .ln.fora,#sumLista a.fora{display:none!important}
 body:not(.em-lei) .so-lei{display:none!important}
 #pontoBk{position:relative}
 #pontoBk.alerta::after{content:"";position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#d9822b}
