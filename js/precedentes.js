@@ -254,8 +254,8 @@ Prec.abre = async function (docId) {
     <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${escP(Prec.codigoMarcador())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">Temas do STJ → Leis em Tabelas</a></li>
     <li>Escolha o que conferir e clique em <b>Abrir o STJ</b>. Na aba do STJ, clique no favorito.</li>
     <li>Volte para esta aba e acompanhe aqui.</li></ol>
-    <label class="lin"><input type="radio" name="stjModo" value="rapido" ${modoSalvo !== 'tudo' ? 'checked' : ''}> Rápido: temas novos e os ${nPend} temas ainda sem tese (cerca de 1 minuto)</label>
-    <label class="lin"><input type="radio" name="stjModo" value="tudo" ${modoSalvo === 'tudo' ? 'checked' : ''}> Completo: confere a situação de todos os temas (cerca de 5 minutos)</label>
+    <label class="lin"><input type="radio" name="stjModo" value="rapido" ${modoSalvo !== 'tudo' ? 'checked' : ''}> Rápido: temas novos e os ${nPend} temas ainda sem tese (cerca de 2 minutos)</label>
+    <label class="lin"><input type="radio" name="stjModo" value="tudo" ${modoSalvo === 'tudo' ? 'checked' : ''}> Completo: confere a situação de todos os temas (cerca de 5 a 6 minutos)</label>
     <p class="st" id="stjSt">${doc.stjEm ? 'Última conferência: ' + dataBR(doc.stjEm) + '. ' : ''}Aguardando o STJ…</p>`,
     [{ t: 'Fechar' }, { t: '↗ Abrir o STJ', pri: true, fica: true, fn: () => {
       const modo = (document.querySelector('input[name=stjModo]:checked') || {}).value || 'rapido';
