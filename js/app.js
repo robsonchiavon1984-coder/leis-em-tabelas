@@ -68,7 +68,7 @@ const APP = {
     ['prec-sv', 'Súmulas vinculantes', '#7a2e4a'], ['prec-rqf', 'Relevância da questão federal', '#3d6b8c'], ['prec-sumulas-stf', 'Súmulas do STF', '#7a5230'],
     ['prec-sumulas-stj', 'Súmulas do STJ', '#2f5d8a'], ['prec-tjsc', 'Súmulas e precedentes do TJSC', '#2e6b58'], ['prec-cjf', 'Enunciados do CJF', '#6b4f9c']],
   /* tabelas de precedentes de pacotes antigos (que as punham num cartão só) vão para o cartão da espécie */
-  DOC_PREC: { 'ts-teses-de-repercuss-o-geral-stf': 'prec-rg', 'ts-temas-sem-repercussao-geral-stf': 'prec-rg', 'ts-teses-de-recursos-repetitivos-stj': 'prec-repetitivos', 'ts-sumulas-vinculantes-stf': 'prec-sv' },
+  DOC_PREC: { 'ts-teses-de-repercuss-o-geral-stf': 'prec-rg', 'ts-temas-sem-repercussao-geral-stf': 'prec-rg', 'ts-teses-de-recursos-repetitivos-stj': 'prec-repetitivos', 'ts-sumulas-vinculantes-stf': 'prec-sv', 'ts-relevancia-questao-federal-stj': 'prec-rqf' },
 };
 
 /* ---------------- dados do usuário (por lei) ---------------- */

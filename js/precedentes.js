@@ -8,7 +8,7 @@
 const Prec = {};
 const STJ_ORIG = 'https://processo.stj.jus.br';
 const STJ_URL = STJ_ORIG + '/repetitivos/temas_repetitivos/';
-Prec.PEND = { 'Afetado': '⏱\ufe0e AFETADO, SEM TESE', 'Em Julgamento': '⏱\ufe0e EM JULGAMENTO', 'Mérito Julgado': '⏱\ufe0e JULGADO, AGUARDA ACÓRDÃO', 'Sobrestado': '⏸\ufe0e SOBRESTADO, SEM TESE', 'Sem Processo Vinculado': 'SEM PROCESSO VINCULADO' };
+Prec.PEND = { 'Relevância reconhecida': '⏱\ufe0e RELEVÂNCIA RECONHECIDA, SEM TESE', 'Afetado': '⏱\ufe0e AFETADO, SEM TESE', 'Em Julgamento': '⏱\ufe0e EM JULGAMENTO', 'Mérito Julgado': '⏱\ufe0e JULGADO, AGUARDA ACÓRDÃO', 'Sobrestado': '⏸\ufe0e SOBRESTADO, SEM TESE', 'Sem Processo Vinculado': 'SEM PROCESSO VINCULADO' };
 Prec.ORG = { 'CORTE ESPECIAL': 'Corte Especial', 'PRIMEIRA SEÇÃO': '1ª Seção', 'SEGUNDA SEÇÃO': '2ª Seção', 'TERCEIRA SEÇÃO': '3ª Seção' };
 Prec.RAMO = {
   'DIREITO PROCESSUAL CIVIL E DO TRABALHO': 'Direito processual civil', 'DIREITO TRIBUTÁRIO': 'Direito tributário', 'DIREITO ADMINISTRATIVO': 'Direito administrativo',
@@ -30,7 +30,8 @@ Prec.RAMO_STF = {
   'DIREITO PROCESSUAL PENAL MILITAR': 'Direito penal e processual penal militar', 'DIREITO PENAL MILITAR': 'Direito penal e processual penal militar', 'REGISTROS PÚBLICOS': 'Direito notarial e registral'
 };
 /* tabelas de precedentes com busca de temas novos: recursos repetitivos (STJ) e repercussão geral (STF, com e sem RG) */
-Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stf-rg', 'stf-rg-sem', 'stf-sv'].includes(lei.fonte));
+Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stj-rqf', 'stf-rg', 'stf-rg-sem', 'stf-sv'].includes(lei.fonte));
+Prec.ehRQF = lei => !!(lei && lei.fonte === 'stj-rqf');
 Prec.ehSV = lei => !!(lei && lei.fonte === 'stf-sv');
 Prec.trib = lei => lei && /^stf-/.test(lei.fonte || '') ? 'STF' : 'STJ';
 /* números da linha: "Tema 701", "Temas 1 e 2", "Súmula 13" */
@@ -108,26 +109,27 @@ Prec.codigoMarcador = function () {
       d.querySelectorAll('.containerDocumento').forEach(function (c) {
         var o = { c: {} };
         c.querySelectorAll('.titulo_campo, .titulo_campo_processo').forEach(function (lb) {
-          var k = lb.textContent.replace(/\s+/g, ' ').trim(); if (!k || /^Tema Repetitivo/.test(k)) return;
+          var k = lb.textContent.replace(/\s+/g, ' ').trim(); if (!k || /^Tema (Repetitivo|de Relev)/.test(k)) return;
           var vs = [], s = lb.nextElementSibling;
           while (s && !s.matches('.titulo_campo, .titulo_campo_processo')) { if (s.matches('.dados_campo, .dados_campo_processo')) vs.push(s.textContent.replace(/[ \t\r]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()); s = s.nextElementSibling; }
           var v = vs.join('\n'); o.c[k] = o.c[k] ? o.c[k] + '\n§\n' + v : v;
         });
         var a = c.querySelector('.col-6.tituloDocumento'); o.a = a ? a.textContent.replace(/\s+/g, ' ').replace(/^Assuntos\s*/, '').trim() : '';
-        var m = c.textContent.match(/Tema Repetitivo\s+(\d+)/); o.t = m ? +m[1] : null;
+        var m = c.textContent.replace(/\s+/g, ' ').match(/Tema (Repetitivo|de Relevância)\s+(\d+)/); o.t = m ? +m[2] : null; o.tipo = m ? m[1] : '';
         if (o.t) out.push(o);
       });
       return out;
     };
+    var tipo = 'T';
     var pega = async function (a, b) {
-      var fd = new URLSearchParams({ p: 'true', novaConsulta: 'true', quantidadeResultadosPorPagina: '50', i: '1', pesquisa_livre: '', operadorPadrao: 'e', tipo_pesquisa: 'T', cod_tema_inicial: String(a), cod_tema_final: String(b), ordenacao: '' });
+      var fd = new URLSearchParams({ p: 'true', novaConsulta: 'true', quantidadeResultadosPorPagina: '50', i: '1', pesquisa_livre: '', operadorPadrao: 'e', tipo_pesquisa: tipo, cod_tema_inicial: String(a), cod_tema_final: String(b), ordenacao: '' });
       var r = await fetch('/repetitivos/temas_repetitivos/pesquisa.jsp', { method: 'POST', body: fd, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return parse(new TextDecoder('iso-8859-1').decode(await r.arrayBuffer()));
     };
     window.addEventListener('message', async function (e) {
       if (e.origin !== ORIG || !e.data || e.data.lt !== 'stj-faixas' || comecou) return;
-      comecou = true; clearInterval(iv); alvo = e.source;
+      comecou = true; clearInterval(iv); alvo = e.source; tipo = e.data.tipo === 'E' ? 'E' : 'T';
       var lotes = [];
       e.data.faixas.forEach(function (fx) { for (var a = fx[0]; a <= fx[1]; a += 50) lotes.push([a, Math.min(fx[1], a + 49)]); });
       var n = 0;
@@ -207,10 +209,10 @@ Prec.campos = o => {
   let tese = (c['Tese Firmada'] || '').trim(); if (tese.length <= 10 || /^\*|^Aguard/.test(tese)) tese = '';
   const ramo = (c['Ramo do direito'] || '').split('\n')[0].trim();
   const cods = (String(o.a || '').match(/\((\d+)\)/g) || []).map(x => x.replace(/\D/g, '')).slice(0, 6);
-  return { t: o.t, sit, tese, ramo, cods, questao: (c['Questão submetida a julgamento'] || '').trim(), inf: (c['Informações Complementares'] || '').trim(), c };
+  return { t: o.t, sit, tese, ramo, cods, questao: (c['Questão submetida a julgamento'] || '').trim(), inf: (c['Informações Complementares'] || '').trim(), c, rqf: o.tipo === 'de Relevância' };
 };
 const RE_ENUM = /(?<=[.;:])\s*(?=\((?:[ivxIVX]+(?:\s*\.\s*[a-z])?|[a-z]|\d{1,2})\)\s*[A-ZÁÉÍÓÚÂÊÔÃÕÇa-z])|(?<=[.;:])\s+(?=(?:[a-z]|[ivx]{1,4}|\d{1,2})\)\s|\d{1,2}\s*[.-]\s+[A-ZÁÉÍÓÚ]|[IVX]{1,4}\s*[-–.]\s+[A-ZÁÉÍÓÚ])/;
-Prec.paras = v => String(v || '').replace(/\(([ivxIVX]+)\.\s+([a-z])\)/g, '($1.$2)').split('\n').map(l => l.trim()).filter(Boolean)
+Prec.paras = v => String(v || '').replace(/\(([ivxIVX]+)\.\s+([a-z])\)/g, '($1.$2)').replace(/;(?=(?:\d{1,2}|[ivx]{1,4})\)\s)/g, '; ').split('\n').map(l => l.trim()).filter(Boolean)
   .flatMap(l => l.split(RE_ENUM).map(x => x.trim()).filter(Boolean)).map(x => '<p>' + escP(x) + '</p>').join('');
 const nomeMin = n => n.split(/\s+/).map(w => /^(de|da|do|dos|das|e)$/i.test(w) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 const dataCurta = d => d ? d.replace(/^0/, '').replace(/\/0/, '/') : '';
@@ -226,13 +228,17 @@ Prec.citacao = (f, afetacao) => {
   const ps = idx.filter(i => i < procs.length).map(i => fmt(procs[i]));
   const r0 = rel[idx[0]] && rel[idx[0]] !== '-' ? `, Rel. Min. ${nomeMin(rel[idx[0]])}` : '';
   const quando = afetacao ? (afe.map(x => (x.match(/\d{2}\/\d{2}\/\d{4}/) || [''])[0]).find(Boolean) || '') : (jul[idx[0]] && jul[idx[0]] !== '-' ? jul[idx[0]] : '');
-  return `STJ. ${org}. ${ps.join(' e ')}${r0}${quando ? (afetacao ? ', afetado em ' : ', julgado em ') + dataCurta(quando) : ''} (Recurso Repetitivo – Tema ${f.t}).`;
+  return `STJ. ${org}. ${ps.join(' e ')}${r0}${quando ? (afetacao ? (f.rqf ? ', relevância reconhecida em ' : ', afetado em ') : ', julgado em ') + dataCurta(quando) : ''} (${f.rqf ? 'Relevância da Questão Federal' : 'Recurso Repetitivo'} – Tema ${f.t}).`;
 };
 Prec.dataDe = (f, afetacao) => {
   const ks = afetacao ? ['Afetação'] : ['Julgado em', 'Acórdão publicado em'];
   for (const k of ks) { const m = String(f.c[k] || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${+m[1]}/${+m[2]}/${m[3]}`; }
   return '';
 };
+/* relevância da questão federal: marca da situação de um tema com tese */
+const chipRQF = sit => /^Relevância reconhecida com reafirmação/i.test(sit) ? '<p><span class="sb sb-info">↻ REAFIRMAÇÃO DE JURISPRUDÊNCIA</span></p>'
+  : /^Não cabimento/i.test(sit) ? '<p><span class="sb sb-superado">⊘ NÃO CABIMENTO DO RECURSO ESPECIAL (TESE NEGATIVA)</span></p>'
+  : /aus[êe]ncia de relev|relev[âa]ncia (?:não reconhecida|rejeitada)/i.test(sit) ? '<p><span class="sb sb-superado">⊘ SEM RELEVÂNCIA</span></p>' : '';
 const chipPend = (sit, stf) => `<span class="sb sb-prazo">${escP((stf ? Prec.PEND_STF : Prec.PEND)[sit] || ('⏱\ufe0e ' + String(sit).toUpperCase()))}</span>`;
 Prec.camposSTF = o => {
   const ass = String(o.assuntos || '').split(/<br\s*\/?>/i).map(x => x.trim()).filter(Boolean);
@@ -267,6 +273,8 @@ const aData = s => { const m = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{
 /* ---------- comparação com a tabela ---------- */
 Prec.compara = function (doc, recebidos) {
   const stf = Prec.trib(doc) === 'STF';
+  // STJ: a tabela de relevância só recebe temas de relevância, e a de repetitivos, os outros
+  if (!stf) { const rqf = Prec.ehRQF(doc); recebidos = recebidos.filter(o => rqf ? o.tipo === 'de Relevância' : o.tipo !== 'de Relevância'); }
   const porTema = new Map();
   doc.linhas.forEach(l => { if (l.t === 'a') Prec.temasDa(l.r).forEach(t => { if (!porTema.has(t)) porTema.set(t, []); porTema.get(t).push(l); }); });
   const novos = [], mudou = [];
@@ -330,8 +338,8 @@ Prec.linhaNovaSTF = function (f, doc) {
 Prec.linhaNova = function (f) {
   const pend = !f.tese;
   const h = pend ? '<p>' + chipPend(f.sit) + '</p>' + (f.questao ? '<p>Questão submetida a julgamento:</p>' + Prec.paras(f.questao) : '')
-    : (f.sit === 'Revisado' ? CHIP_REV.replace(' Tese atual:', '') : '') + Prec.paras(f.tese);
-  return { t: 'a', id: 's' + f.t, r: 'Tema ' + f.t, rb: Prec.dataDe(f, pend), h, add: hoje(), stj: { sit: f.sit, cods: f.cods, pend } };
+    : (f.sit === 'Revisado' ? CHIP_REV.replace(' Tese atual:', '') : '') + (f.rqf ? chipRQF(f.sit) : '') + Prec.paras(f.tese);
+  return { t: 'a', id: 's' + f.t, r: 'Tema ' + f.t, rb: Prec.dataDe(f, pend), h, add: hoje(), stj: Object.assign({ sit: f.sit, cods: f.cods, pend }, f.rqf ? { rqf: true } : {}) };
 };
 Prec.insere = function (doc, linha, lugar) {
   const [n3, n4] = lugar;
@@ -388,7 +396,7 @@ Prec.incorpora = async function (docId, res, escolha) {
       const cit = Prec.citacaoSTF(f, false); if (!(cel.jur || '').includes(cit)) cel.jur = (cel.jur || '') + '<p>' + escP(cit) + '</p>';
       feito.tese.push(l);
     } else if (m.tipo === 'tese') {
-      l.h = (f.sit === 'Revisado' ? CHIP_REV.replace(' Tese atual:', '') : '') + Prec.paras(f.tese);
+      l.h = (f.sit === 'Revisado' ? CHIP_REV.replace(' Tese atual:', '') : '') + (f.rqf ? chipRQF(f.sit) : '') + Prec.paras(f.tese);
       const d = Prec.dataDe(f, false); if (d) l.rb = d;
       const cel = ud.c[l.id] = ud.c[l.id] || {};
       if (f.questao && !/Questão submetida a julgamento/.test(cel.an || '')) cel.an = `<details class="rec"><summary>Questão submetida a julgamento</summary>${Prec.paras(f.questao)}</details>` + (cel.an || '');
@@ -418,7 +426,7 @@ let recSTJ = null;
 Prec.faixas = function (doc, modo) {
   const ts = []; doc.linhas.forEach(l => { if (l.t === 'a') Prec.temasDa(l.r).forEach(t => ts.push(t)); });
   const max = Math.max(0, ...ts);
-  if (modo === 'tudo') return [[1, max + 300]];
+  if (modo === 'tudo' || Prec.ehRQF(doc)) return [[1, max + 300]];
   const pend = [...new Set(doc.linhas.filter(l => l.t === 'a' && l.stj && l.stj.pend).flatMap(l => Prec.temasDa(l.r)))].sort((a, b) => a - b);
   const fx = [];
   pend.forEach(t => { const u = fx[fx.length - 1]; if (u && t - u[1] <= 25) u[1] = t; else fx.push([t, t]); });
@@ -431,20 +439,21 @@ Prec.abre = async function (docId) {
   if (Prec.ehSV(doc)) return Prec.abreSV(docId, doc);
   if (Prec.trib(doc) === 'STF') return Prec.abreSTF(docId, doc);
   const modoSalvo = CFG.stjModo || 'rapido';
-  recSTJ = { docId, temas: [], erros: [], prog: null, enviada: false };
+  const rqf = Prec.ehRQF(doc);
+  recSTJ = { docId, temas: [], erros: [], prog: null, enviada: false, tipo: rqf ? 'E' : 'T' };
   const nPend = doc.linhas.filter(l => l.t === 'a' && l.stj && l.stj.pend).length;
   Dlg.abre('Temas novos do STJ', `
-    <p>Vou ler a lista oficial de recursos repetitivos do STJ e comparar com esta tabela: temas que ainda não estão nela, temas que ganharam tese e temas cancelados ou revisados. Nada muda antes de você escolher.</p>
+    <p>Vou ler a lista oficial ${rqf ? 'de temas de relevância da questão federal' : 'de recursos repetitivos'} do STJ e comparar com esta tabela: temas que ainda não estão nela, temas que ganharam tese ou mudaram de situação e temas cancelados ou revisados. Nada muda antes de você escolher.${rqf ? ' Leva cerca de 1 minuto.' : ''}</p>
     <p class="mini">O navegador não deixa um site ler outro sozinho; por isso a leitura sai do próprio site do STJ, pelo favorito abaixo.</p>
     <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${escP(Prec.codigoMarcador())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">Temas do STJ → Leis em Tabelas</a></li>
     <li>Escolha o que conferir e clique em <b>Abrir o STJ</b>. Na aba do STJ, clique no favorito.</li>
     <li>Volte para esta aba e acompanhe aqui.</li></ol>
-    <label class="lin"><input type="radio" name="stjModo" value="rapido" ${modoSalvo !== 'tudo' ? 'checked' : ''}> Rápido: temas novos e os ${nPend} temas ainda sem tese (cerca de 2 minutos)</label>
-    <label class="lin"><input type="radio" name="stjModo" value="tudo" ${modoSalvo === 'tudo' ? 'checked' : ''}> Completo: confere a situação de todos os temas (cerca de 5 a 6 minutos)</label>
+    ${rqf ? '' : `<label class="lin"><input type="radio" name="stjModo" value="rapido" ${modoSalvo !== 'tudo' ? 'checked' : ''}> Rápido: temas novos e os ${nPend} temas ainda sem tese (cerca de 2 minutos)</label>
+    <label class="lin"><input type="radio" name="stjModo" value="tudo" ${modoSalvo === 'tudo' ? 'checked' : ''}> Completo: confere a situação de todos os temas (cerca de 5 a 6 minutos)</label>`}
     <p class="st" id="stjSt">${doc.stjEm ? 'Última conferência: ' + dataBR(doc.stjEm) + '. ' : ''}Aguardando o STJ…</p>`,
     [{ t: 'Fechar' }, { t: '↗ Abrir o STJ', pri: true, fica: true, fn: () => {
-      const modo = (document.querySelector('input[name=stjModo]:checked') || {}).value || 'rapido';
-      CFG.stjModo = modo; salvaCfg();
+      const modo = rqf ? 'tudo' : ((document.querySelector('input[name=stjModo]:checked') || {}).value || 'rapido');
+      if (!rqf) { CFG.stjModo = modo; salvaCfg(); }
       recSTJ.faixas = Prec.faixas(doc, modo);
       recSTJ.janela = window.open(STJ_URL, 'lt-stj');
     } }]);
@@ -516,7 +525,7 @@ window.addEventListener('message', async e => {
     if (recSTJ.enviada) return;
     if (!recSTJ.faixas) { const doc = await APP.docDe(recSTJ.docId); recSTJ.faixas = Prec.faixas(doc, CFG.stjModo || 'rapido'); }
     recSTJ.enviada = true;
-    e.source.postMessage({ lt: 'stj-faixas', faixas: recSTJ.faixas }, STJ_ORIG);
+    e.source.postMessage({ lt: 'stj-faixas', faixas: recSTJ.faixas, tipo: recSTJ.tipo || 'T' }, STJ_ORIG);
     stjSt('STJ conectado. Lendo os temas…');
     return;
   }
@@ -526,6 +535,8 @@ window.addEventListener('message', async e => {
   if (m.lt === 'stj-fim') {
     const r = recSTJ; recSTJ = null;
     const doc = await APP.docDe(r.docId);
+    // favorito de versão anterior (não sabe ler os temas de relevância)
+    r.velho = r.tipo === 'E' && r.temas.length > 0 && r.temas.every(o => !('tipo' in o));
     const res = Prec.compara(doc, r.temas);
     Prec.mostra(r.docId, res, r);
   }
@@ -536,6 +547,7 @@ Prec.mostra = function (docId, res, r) {
   const TIPO = { tese: 'ganhou tese', situacao: 'mudou de situação', cancelado: 'foi cancelado', revisado: 'teve a tese revisada' };
   const itemM = m => `<label class="lin stj-it"><input type="checkbox" data-k="m${m.f.t}${escP(m.l.id)}" checked> <b>${escP(m.l.r)}</b> <span class="mini">${TIPO[m.tipo]}${m.tipo === 'situacao' ? ': ' + escP(m.f.sit.toLowerCase()) : ''}</span>${m.f.tese && m.tipo !== 'cancelado' ? ' — ' + escP(m.f.tese.slice(0, 140)) + (m.f.tese.length > 140 ? '…' : '') : ''}</label>`;
   const nada = !res.novos.length && !res.mudou.length;
+  if (r.velho) { Dlg.abre('Temas do STJ: atualize o favorito', '<p>O favorito “Temas do STJ → Leis em Tabelas” da sua barra é de uma versão anterior e não lê os temas de relevância. Abra de novo “⟳ Temas novos do STJ”, arraste o botão para a barra de favoritos (substituindo o antigo) e repita.</p>', [{ t: 'Fechar' }]); return; }
   Dlg.abre(`Temas do ${T}: resultado`, `
     <p>${r.temas.length} tema(s) lidos no ${T} em ${dataBR(hoje())}.${r.erros.length ? ` Algumas consultas falharam (${r.erros.length}); se faltar algo, tente de novo.` : ''}</p>
     ${nada ? '<p>A tabela já está em dia: nenhum tema novo e nenhuma mudança de situação.</p>' : ''}
