@@ -120,6 +120,7 @@ APP.rota = async function () {
   if (window.Voz) Voz.parar && Voz.parar(false);
   Dlg.fecha(); Menu.fecha(); if (window.Editor && Editor.cel) Editor.conclui();
   if (m) { await APP.abreLei(m[1], m[2]); return; }
+  if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
   if (/^#\/receber/.test(h)) { APP.inicio(); Atualiza.receberPortal(); return; }
   APP.inicio();
 };
@@ -332,6 +333,7 @@ APP.desenhaLei = function () {
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
     <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
     <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}
+    ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? `<button class="bt" id="bPrecStj" title="Procura no site do STJ temas repetitivos que ainda não estão na tabela, temas que ganharam tese e temas cancelados ou revisados">⟳ Temas novos do STJ</button>` : ''}
     <button class="bt" id="bLeiCols" title="Colunas desta lei">▥ Colunas</button>
     <button class="bt" id="bLeiGeral" title="Anotação geral sobre a lei, no alto da tabela">✎ Anotação geral</button>
     <button class="bt" id="bLeiMapa" title="Mapa mental no alto da tabela">🗺 Mapa mental</button>
@@ -339,7 +341,7 @@ APP.desenhaLei = function () {
     <button class="bt" id="bLeiImp" title="Imprimir ou salvar em PDF">⎙ Imprimir</button>
     <button class="bt" id="bLeiWord" title="Baixar a lei com as anotações em Word">⤓ Word</button></div>
     ${lei.aviso ? `<p class="aviso-alt">${esc(lei.aviso)}</p>` : ''}
-    ${alterados.length ? `<p class="aviso-alt">O texto de ${alterados.length} artigo${alterados.length > 1 ? 's' : ''} mudou na última atualização: ${alterados.slice(0, 30).map(k => `<a href="#/lei/${lei.id}/${encodeURIComponent(k)}">${esc((arts.find(a => a.id === k) || {}).r || k)}</a>`).join(', ')}${alterados.length > 30 ? '…' : ''}. A marca some quando você clica em “visto” no artigo. <button class="bt" id="bAltVisto">Marcar todos como vistos</button></p>` : ''}
+    ${alterados.length ? `<p class="aviso-alt">O texto de ${alterados.length} ${alterados.length > 1 ? (lei.rotulo || 'artigos') : (lei.rotulo ? lei.rotulo.replace(/s$/, '') : 'artigo')} mudou na última atualização: ${alterados.slice(0, 30).map(k => `<a href="#/lei/${lei.id}/${encodeURIComponent(k)}">${esc((arts.find(a => a.id === k) || {}).r || k)}</a>`).join(', ')}${alterados.length > 30 ? '…' : ''}. A marca some quando você clica em “visto” no artigo. <button class="bt" id="bAltVisto">Marcar todos como vistos</button></p>` : ''}
   </section>`;
   h += `<div id="tab" style="--dc:${cor}"><div class="ln cab">${cols.map((c, i) => `<div class="c" data-ci="${i}"><span class="cn">${esc(APP.nomeCol(c))}</span><button class="cm" data-ci="${i}" title="Opções da coluna">⌄</button>${i < cols.length - 1 ? `<span class="rz" data-ci="${i}" title="Arraste para mudar a largura"></span>` : ''}</div>`).join('')}</div>`;
   const ins = ud.ins || [];
@@ -375,6 +377,7 @@ APP.desenhaLei = function () {
   $('#bLeiGeral').onclick = () => { if (!ud.c._geral) ud.c._geral = { an: '' }; APP.redesenhaMantendo(); setTimeout(() => { const c = $('#' + domId('_geral') + ' .c.ed'); if (c) Editor.edita(c); }, 60); };
   $('#bLeiMapa').onclick = () => Mapas.cria({ antes: '_topo' });
   $('#bLeiImp').onclick = () => APP.imprimir();
+  if ($('#bPrecStj')) $('#bPrecStj').onclick = () => Prec.abre(APP.lei.id);
   $('#bLeiRec').onclick = () => {
     const r = Editor.recolhidos(document.getElementById('tab'));
     if (!r.n) { aviso('Não há textos recolhidos nesta lei. Para criar: edite a anotação e use “▸ Recolher”.', 'aviso'); return; }
@@ -866,8 +869,19 @@ APP.importaPacote = async function (arq, prog) {
   for (const [id, d] of Object.entries(p.docs || {})) {
     const doc = { id, nome: d.nome, epi: '', ementa: d.ementa || '', url: '', col: p.versao || hoje(), linhas: d.linhas, rotulo: d.rotulo || '', local: true, pk: p.id };
     if (d.colNomes) doc.colNomes = d.colNomes;
+    if (d.fonte) doc.fonte = d.fonte;
+    // linhas incorporadas ou atualizadas neste aparelho (ex.: temas novos do STJ) não se perdem ao reimportar o pacote
+    const velho = await DB.get('leis', id);
+    if (velho && velho.doc && Array.isArray(velho.doc.linhas)) {
+      const locais = velho.doc.linhas.filter(l => l.t === 'a' && (l.add || l.upd));
+      if (locais.length) {
+        const L = doc.linhas = doc.linhas.map(l => { const lc = locais.find(x => x.id === l.id && x.upd); return lc && ((l.stj && l.stj.pend) || lc.upd >= (p.versao || '')) ? lc : l; });
+        locais.filter(x => x.add && !L.some(l => l.id === x.id)).forEach(x => { const i = x.apos ? L.findIndex(l => l.id === x.apos) : -1; L.splice(i >= 0 ? i + 1 : L.length, 0, x); });
+      }
+      if (velho.doc.stjEm) doc.stjEm = velho.doc.stjEm;
+    }
     await DB.put('leis', id, { h: 'pacote', doc, local: true, pk: p.id });
-    const reg = { id, nome: d.nome, d: d.d, n: d.linhas.filter(l => l.t === 'a').length, col: p.versao || hoje(), h: 'pacote', pk: p.id, rotulo: d.rotulo || '' };
+    const reg = { id, nome: d.nome, d: d.d, n: doc.linhas.filter(l => l.t === 'a').length, col: p.versao || hoje(), h: 'pacote', pk: p.id, rotulo: d.rotulo || '' };
     const i = CFG.custom.findIndex(x => x.id === id); if (i >= 0) CFG.custom[i] = reg; else CFG.custom.push(reg);
     nAn += reg.n; novas += reg.n;
   }

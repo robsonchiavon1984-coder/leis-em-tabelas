@@ -406,3 +406,9 @@ body.redim-sum #sum,body.redim-sum main{transition:none!important}
 #sbPop .sb-meu .sb-x{font-size:13px;color:var(--suave);padding:0 4px}
 #sbPop .sb-rod{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px solid var(--linha)}
 #dlg .sb{font-size:11px}
+
+/* temas novos do STJ */
+#dlg .stj-lista{max-height:min(46vh,420px);overflow:auto;border:1px solid var(--linha);border-radius:10px;padding:4px 8px}
+#dlg .stj-it{display:block;font-size:13.5px;line-height:1.45;padding:6px 0;border-bottom:1px solid var(--linha);text-align:left}
+#dlg .stj-it:last-child{border-bottom:0}
+#dlg .stj-it input{margin:0 6px 0 0;vertical-align:-2px}
