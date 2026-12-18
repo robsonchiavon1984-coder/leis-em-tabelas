@@ -1045,6 +1045,20 @@ APP.importaPacote = async function (arq, prog) {
         }
         novas++; mexeu = true;
       }
+      // os blocos deste pacote ficam na ordem do pacote (ex.: o julgado do próprio tema antes do relacionado), sem mexer no que é seu
+      const cols = [...new Set(lista.filter(a => a.html).map(a => a.col || 'an'))];
+      const c = ud.c[art];
+      if (c) for (const col of cols) {
+        const ordem = lista.filter(a => a.html && (a.col || 'an') === col).map(a => a.id);
+        if (ordem.length < 2 || !c[col]) continue;
+        const d = document.createElement('div'); d.innerHTML = c[col];
+        const els = [...d.children].filter(x => x.classList.contains('pk') && ordem.includes(x.dataset.pk));
+        const certo = [...els].sort((x, y) => ordem.indexOf(x.dataset.pk) - ordem.indexOf(y.dataset.pk));
+        if (els.every((x, i) => x === certo[i])) continue;
+        const marcas = els.map(x => { const m = document.createComment('pk'); x.before(m); return m; });
+        els.forEach(x => x.remove()); marcas.forEach((m, i) => m.replaceWith(certo[i]));
+        c[col] = d.innerHTML; mexeu = true;
+      }
     }
     ud.pk[p.id] = p.versao;
     if (mexeu) { ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
