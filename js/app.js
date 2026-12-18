@@ -220,7 +220,11 @@ APP.docDe = async function (id) {
   const meta = APP.leis[id];
   if (!meta) throw new Error('lei não encontrada');
   const c = await DB.get('leis', id);
-  if (meta.custom) { if (c && c.doc) return c.doc; throw new Error('texto desta lei não está neste aparelho'); }
+  if (meta.custom) {
+    if (!(c && c.doc)) throw new Error('texto desta lei não está neste aparelho');
+    if (typeof Prec !== 'undefined' && Prec.ordenavel(c.doc) && Prec.ordena(c.doc)) await DB.put('leis', id, c);
+    return c.doc;
+  }
   if (c && c.doc && (c.h === meta.h || c.local)) return c.doc;
   try {
     const r = await fetch('dados/leis/' + id + '.json?v=' + meta.h);
@@ -334,6 +338,7 @@ APP.desenhaLei = function () {
     <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
     <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}
     ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? `<button class="bt" id="bPrecStj" title="Procura no site do STJ temas repetitivos que ainda não estão na tabela, temas que ganharam tese e temas cancelados ou revisados">⟳ Temas novos do STJ</button>` : ''}
+    ${typeof Prec !== 'undefined' && Prec.ordenavel(lei) ? `<button class="bt" id="bNovoTema" title="Incluir à mão um tema nesta tabela; ele entra no assunto escolhido, na ordem numérica">＋ Incluir tema</button>` : ''}
     <button class="bt" id="bLeiCols" title="Colunas desta lei">▥ Colunas</button>
     <button class="bt" id="bLeiGeral" title="Anotação geral sobre a lei, no alto da tabela">✎ Anotação geral</button>
     <button class="bt" id="bLeiMapa" title="Mapa mental no alto da tabela">🗺 Mapa mental</button>
@@ -378,6 +383,7 @@ APP.desenhaLei = function () {
   $('#bLeiMapa').onclick = () => Mapas.cria({ antes: '_topo' });
   $('#bLeiImp').onclick = () => APP.imprimir();
   if ($('#bPrecStj')) $('#bPrecStj').onclick = () => Prec.abre(APP.lei.id);
+  if ($('#bNovoTema')) $('#bNovoTema').onclick = () => APP.novoTema(APP.artAtual);
   $('#bLeiRec').onclick = () => {
     const r = Editor.recolhidos(document.getElementById('tab'));
     if (!r.n) { aviso('Não há textos recolhidos nesta lei. Para criar: edite a anotação e use “▸ Recolher”.', 'aviso'); return; }
@@ -397,9 +403,14 @@ APP.sumario = function () {
   const lei = APP.lei, ud = APP.ud;
   const arts = lei.linhas.filter(l => l.t !== 'h');
   $('#sumTit').textContent = `Sumário (${lei.linhas.filter(l => l.t === 'a').length} ${lei.rotulo || 'artigos'})`;
+  const ord = typeof Prec !== 'undefined' && Prec.ordenavel(lei);
+  const rot = lei.rotulo ? lei.rotulo.charAt(0).toUpperCase() + lei.rotulo.slice(1) : 'Artigos';
+  const bArt = $('#sum .abas button[data-aba="art"]'); if (bArt && bArt.textContent !== rot) bArt.textContent = rot;
+  const ir = $('#irArt'), ex = !ord ? 0 : arts.some(l => Prec.temasDa(l.r).includes(701)) ? 701 : (Prec.temasDa((arts.find(l => Prec.temasDa(l.r).length) || {}).r)[0] || 1);
+  if (ir) ir.placeholder = !lei.rotulo ? 'Ir para o art. (ex.: 5, 1.358-A)' : lei.rotulo === 'temas' ? `Ir para o tema (ex.: ${ex || 701})` : `Ir para (número ou rótulo)`;
   const lk = l => `<a href="#/lei/${lei.id}/${encodeURIComponent(l.id)}" data-id="${esc(l.id)}" class="${l.rv ? 'rv' : ''}">${esc(l.r || l.id)}${ud.c[l.id] && Object.values(ud.c[l.id]).some(v => v) ? '<span class="an" title="tem anotação"></span>' : ''}${ud.est[l.id] ? '<span class="ok">✓</span>' : ''}</a>`;
   let h = '';
-  if (abaSum === 'art') h = arts.map(lk).join('');
+  if (abaSum === 'art') h = (ord ? arts.slice().sort(Prec.cmpRot) : arts).map(lk).join('');
   else {
     const pilha = [{ n: 0, html: '' }];
     const fecha = () => { const t = pilha.pop(); pilha[pilha.length - 1].html += t.abre + t.html + '</div></details>'; };
@@ -412,7 +423,7 @@ APP.sumario = function () {
     while (pilha.length > 1) fecha();
     h = pilha[0].html;
   }
-  $('#sumLista').innerHTML = h || '<p class="mini" style="padding:10px">Sem artigos.</p>';
+  $('#sumLista').innerHTML = h || `<p class="mini" style="padding:10px">Sem ${esc(lei.rotulo || 'artigos')}.</p>`;
   if (window.Vinc) Vinc.pintaSumario();
   if (APP.artAtual) APP.marcaSumario(APP.artAtual, true);
 };
@@ -448,7 +459,7 @@ APP.vaiPara = function (id, inicial) {
     const alvo = APP.achaArt(APP.lei.linhas, id);
     if (alvo) el = document.getElementById(domId(alvo));
   }
-  if (!el) { aviso('Artigo não encontrado nesta lei: ' + id, 'aviso'); return false; }
+  if (!el) { aviso((APP.lei.rotulo === 'temas' ? 'Tema não encontrado nesta tabela: ' : APP.lei.rotulo ? 'Não encontrado nesta tabela: ' : 'Artigo não encontrado nesta lei: ') + id, 'aviso'); return false; }
   if (el.classList.contains('rv') && !CFG.revogados) { document.body.classList.remove('sem-revogados'); }
   const alvoY = () => el.getBoundingClientRect().top + window.scrollY - parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) - 46;
   window.scrollTo(0, alvoY());
@@ -579,6 +590,10 @@ APP.menuLinha = function (row, ancora) {
     const tabelaPropria = APP.ehTabelaPropria();
     itens.push({ ico: '✎', t: tabelaPropria ? `Editar o texto (${APP.nomeCol({ k: 'txt', n: COLS0[1].n }).toLowerCase()}) desta linha` : 'Editar o texto da lei neste artigo', fn: () => Editor.edita($('.c.txt', row), true) });
     if (tabelaPropria) itens.push({ ico: '#', t: 'Corrigir o número (rótulo) e a data desta linha', fn: () => APP.mudaRotulo(k) });
+    if (typeof Prec !== 'undefined' && Prec.ordenavel(APP.lei)) {
+      itens.push({ ico: '＋', t: 'Incluir um tema nesta tabela (no assunto desta linha)', fn: () => APP.novoTema(k) });
+      if (l.add) itens.push({ ico: '✕', t: 'Excluir este tema (incluído neste aparelho)', fn: () => APP.excluiTema(k) });
+    }
     if (ud.c[k] && ud.c[k].txt != null) itens.push({ ico: '↺', t: APP.ehTabelaPropria() ? 'Voltar ao texto original' : 'Voltar ao texto oficial', fn: () => { delete ud.c[k].txt; APP.salvaUD(); APP.redesenhaMantendo(); } });
     if (ud.alt[k]) itens.push({ ico: '✓', t: 'Marcar a alteração do texto como vista', fn: () => { delete ud.alt[k]; APP.salvaUD(); row.classList.remove('alt'); } });
     if (Canetas.temNaLinha(k)) itens.push({ ico: '⌫', t: 'Tirar todas as canetas deste artigo', fn: () => Canetas.limpaLinha(k) });
@@ -606,13 +621,69 @@ APP.mudaRotulo = function (k) {
       const ld = doc.linhas.find(x => x.id === k); if (!ld) return;
       if (ld.r !== r && !ld.rOrig) ld.rOrig = ld.r;
       ld.r = r; if (rb) ld.rb = rb; else delete ld.rb; ld.upd = hoje();
+      const moveu = typeof Prec !== 'undefined' && Prec.ordenavel(doc) && Prec.ordena(doc);
       await DB.put('leis', APP.lei.id, Object.assign({}, c, { doc }));
       APP.lei = Object.assign({}, doc, { id: APP.lei.id }); APP.redesenhaMantendo(); APP.sumario();
+      if (moveu) setTimeout(() => APP.vaiPara(k), 60);
       const tms = typeof Prec !== 'undefined' ? Prec.temasDa(r) : [];
       const dup = doc.linhas.filter(x => x.t === 'a' && x.id !== k && tms.length && Prec.temasDa(x.r).some(t => tms.includes(t)));
       aviso(dup.length ? `Rótulo salvo. Atenção: ${dup.length > 1 ? 'há outras linhas' : 'há outra linha'} com o mesmo tema (${dup.map(x => x.r + (x.rb ? ', ' + x.rb : '')).join('; ')}).` : 'Rótulo salvo.', dup.length ? 'aviso' : 'ok', 8000);
     } }]);
   setTimeout(() => { const i = $('#rtR'); if (i) { i.focus(); i.select(); } }, 50);
+};
+/* caminho de títulos ([[nível, título], ...]) do grupo em que está a linha */
+APP.grupoDe = function (linhas, k) {
+  const cam = [];
+  for (const l of linhas) {
+    if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) cam.pop(); cam.push([l.n, l.x]); }
+    else if (l.id === k) return cam.slice();
+  }
+  return [];
+};
+APP.novoTema = function (k) {
+  const lei = APP.lei; if (!lei) return;
+  const grupos = []; const cam = [];
+  lei.linhas.forEach(l => { if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) cam.pop(); cam.push([l.n, l.x]); grupos.push(cam.slice()); } });
+  const atual = JSON.stringify(k ? APP.grupoDe(lei.linhas, k) : []);
+  const ops = grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === atual ? ' selected' : ''}>${esc(g.map(x => x[1]).join(' › '))}</option>`).join('');
+  Dlg.abre('Incluir um tema', `<label class="lin">Número <input type="text" id="ntN" style="width:120px" placeholder="ex.: 1350" inputmode="numeric"></label>
+    <label class="lin">Data <input type="text" id="ntB" style="width:140px" placeholder="ex.: 18/12/2026"></label>
+    <label class="lin">Assunto <select id="ntG" style="flex:1;max-width:100%">${ops}</select></label>
+    <label class="lin" style="align-items:flex-start">Tese <textarea id="ntT" rows="6" style="flex:1" placeholder="Texto da tese (pode editar depois com dois cliques)"></textarea></label>
+    <p class="mini">O tema entra no assunto escolhido, na ordem numérica. Para incluir vários temas de uma vez, direto do site do STJ, use “⟳ Temas novos do STJ”.</p>
+    <p class="mini" id="ntErr" style="color:#b03a2e;display:none"></p>`,
+    [{ t: 'Cancelar' }, { t: 'Incluir', pri: true, fn: async () => {
+      const err = t => { const p = $('#ntErr'); p.textContent = t; p.style.display = ''; return false; };
+      const nb = $('#ntN').value.trim().replace(/^temas?\s*/i, '');
+      if (!/^\d{1,3}(?:\.\d{3})*$|^\d+$/.test(nb)) return err('Escreva o número do tema (só o número, ex.: 1350).');
+      const n = parseInt(nb.replace(/\./g, ''), 10);
+      const tese = $('#ntT').value.trim(); if (!tese) return err('Escreva a tese (ou um resumo dela).');
+      const c = await DB.get('leis', lei.id); const doc = c && c.doc; if (!doc) { aviso('Não encontrei esta tabela neste aparelho.', 'erro'); return; }
+      const ja = doc.linhas.filter(l => l.t === 'a' && Prec.temasDa(l.r).includes(n));
+      if (ja.length && !confirm(`A tabela já tem o Tema ${n} (${ja.map(l => APP.grupoDe(doc.linhas, l.id).map(x => x[1]).join(' › ')).join('; ')}). Incluir outra linha com ele no assunto escolhido?`)) return false;
+      const id = 'm' + n + '-' + Date.now().toString(36);
+      const g = grupos[+$('#ntG').value] || [];
+      const linha = { t: 'a', id, r: 'Tema ' + n, h: tese.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean).map(x => '<p>' + esc(x) + '</p>').join(''), add: hoje(), grp: g };
+      const rb = $('#ntB').value.trim(); if (rb) linha.rb = rb;
+      Prec.poeNoGrupo(doc, linha, g); Prec.ordena(doc); doc.col = hoje();
+      await DB.put('leis', lei.id, Object.assign({}, c, { doc, local: true }));
+      const reg = (CFG.custom || []).find(x => x.id === lei.id); if (reg) { reg.n = doc.linhas.filter(l => l.t === 'a').length; salvaCfg(); }
+      APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
+      setTimeout(() => { history.replaceState(null, '', `#/lei/${lei.id}/${encodeURIComponent(id)}`); APP.vaiPara(id); }, 60);
+      aviso(`Tema ${n} incluído.`, 'ok');
+    } }]);
+  setTimeout(() => { const i = $('#ntN'); if (i) i.focus(); }, 50);
+};
+APP.excluiTema = async function (k) {
+  const lei = APP.lei; const l = lei.linhas.find(x => x.id === k); if (!l || !l.add) return;
+  if (!confirm(`Excluir a linha “${l.r}” desta tabela, com o que estiver escrito nela?`)) return;
+  const c = await DB.get('leis', lei.id); const doc = c && c.doc; if (!doc) return;
+  doc.linhas = doc.linhas.filter(x => x.id !== k);
+  await DB.put('leis', lei.id, Object.assign({}, c, { doc }));
+  const reg = (CFG.custom || []).find(x => x.id === lei.id); if (reg) { reg.n = doc.linhas.filter(x => x.t === 'a').length; salvaCfg(); }
+  delete APP.ud.c[k]; delete APP.ud.alt[k]; delete APP.ud.est[k]; APP.salvaUD();
+  APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
+  aviso('Linha excluída.', 'ok');
 };
 APP.posicaoDe = function (row, lado) {
   const k = row.dataset.k;
@@ -667,6 +738,17 @@ APP.achaArt = function (linhasTodas, v) {
     const nr = semAcento(bruto).replace(/^art(igo)?s?\.?\s*/, '').replace(/[º°.,\s]/g, '');
     const l = linhas.find(x => !/~/.test(x.id) && semAcento(x.r || '').replace(/^art(igo)?s?\.?\s*/, '').replace(/[º°.,\s]/g, '') === nr);
     if (l) return l.id;
+  }
+  // tabela de temas: "701", "tema 701", "1.249" levam à linha do tema; "resp 1.366.721" ao rótulo que o contém
+  if (linhas.some(x => /^\s*Temas?\b/i.test(x.r || ''))) {
+    const nb = semAcento(bruto).replace(/^temas?\s*/, '');
+    if (/^\d{1,3}(?:\.\d{3})*$|^\d+$/.test(nb)) {
+      const t = parseInt(nb.replace(/\./g, ''), 10);
+      const l = linhas.find(x => typeof Prec !== 'undefined' && Prec.temasDa(x.r).includes(t)); if (l) return l.id;
+    }
+    const nz = semAcento(bruto).replace(/[^a-z0-9]/g, '');
+    if (nz.length >= 3) { const l = linhas.find(x => semAcento(x.r || '').replace(/[^a-z0-9]/g, '').includes(nz)); if (l) return l.id; }
+    return null;
   }
   // artigo dentro de um grupo revogado ("Arts. 112 a 115")
   const num = parseInt(base, 10); if (isNaN(num)) return null;
@@ -896,16 +978,27 @@ APP.importaPacote = async function (arq, prog) {
     const doc = { id, nome: d.nome, epi: '', ementa: d.ementa || '', url: '', col: p.versao || hoje(), linhas: d.linhas, rotulo: d.rotulo || '', local: true, pk: p.id };
     if (d.colNomes) doc.colNomes = d.colNomes;
     if (d.fonte) doc.fonte = d.fonte;
+    if (d.ordem) doc.ordem = d.ordem;
     // linhas incorporadas ou atualizadas neste aparelho (ex.: temas novos do STJ) não se perdem ao reimportar o pacote
     const velho = await DB.get('leis', id);
     if (velho && velho.doc && Array.isArray(velho.doc.linhas)) {
       const locais = velho.doc.linhas.filter(l => l.t === 'a' && (l.add || l.upd));
       if (locais.length) {
-        const L = doc.linhas = doc.linhas.map(l => { const lc = locais.find(x => x.id === l.id && x.upd); return lc && ((l.stj && l.stj.pend) || lc.upd >= (p.versao || '')) ? lc : l; });
-        locais.filter(x => x.add && !L.some(l => l.id === x.id)).forEach(x => { const i = x.apos ? L.findIndex(l => l.id === x.apos) : -1; L.splice(i >= 0 ? i + 1 : L.length, 0, x); });
+        const L = doc.linhas = doc.linhas.map(l => {
+          const lc = locais.find(x => x.id === l.id && x.upd); if (!lc) return l;
+          if ((l.stj && l.stj.pend) || lc.upd >= (p.versao || '')) return lc;
+          // número (rótulo) que você corrigiu continua, a não ser que o pacote também o tenha mudado
+          if (lc.rOrig && l.r === lc.rOrig) return Object.assign({}, l, { r: lc.r, rb: lc.rb, rOrig: lc.rOrig, upd: lc.upd });
+          return l;
+        });
+        locais.filter(x => x.add && !L.some(l => l.id === x.id)).forEach(x => {
+          if (x.grp && typeof Prec !== 'undefined') { Prec.poeNoGrupo(doc, x, x.grp); return; }
+          const i = x.apos ? L.findIndex(l => l.id === x.apos) : -1; L.splice(i >= 0 ? i + 1 : L.length, 0, x);
+        });
       }
       if (velho.doc.stjEm) doc.stjEm = velho.doc.stjEm;
     }
+    if (typeof Prec !== 'undefined' && Prec.ordenavel(doc)) Prec.ordena(doc);
     await DB.put('leis', id, { h: 'pacote', doc, local: true, pk: p.id });
     const reg = { id, nome: d.nome, d: d.d, n: doc.linhas.filter(l => l.t === 'a').length, col: p.versao || hoje(), h: 'pacote', pk: p.id, rotulo: d.rotulo || '' };
     const i = CFG.custom.findIndex(x => x.id === id); if (i >= 0) CFG.custom[i] = reg; else CFG.custom.push(reg);

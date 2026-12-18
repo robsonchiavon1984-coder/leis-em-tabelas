@@ -18,6 +18,53 @@ Prec.RAMO = {
 };
 Prec.ehTabela = lei => !!(lei && lei.fonte === 'stj-repetitivos');
 Prec.temasDa = r => /^\s*Temas?\b/i.test(String(r || '')) ? (String(r).replace(/(\d)\.(\d{3})/g, '$1$2').match(/\d+/g) || []).map(Number) : [];
+/* ---------- ordem da tabela: assuntos em ordem alfabética e, dentro de cada um, temas em ordem numérica ---------- */
+Prec.ordenavel = d => !!(d && (d.ordem === 'num' || Prec.ehTabela(d)));
+const semAc = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+Prec.cmpRot = (a, b) => {
+  const ta = Prec.temasDa(a.r), tb = Prec.temasDa(b.r);
+  if (ta.length && tb.length) return ta[0] - tb[0] || ta.length - tb.length;
+  if (ta.length !== tb.length) return ta.length ? -1 : 1; // linhas sem número de tema (julgado identificado pelo recurso) vão depois
+  return semAc(a.r).localeCompare(semAc(b.r), 'pt', { numeric: true });
+};
+Prec.cmpTit = (a, b) => semAc(a).localeCompare(semAc(b), 'pt', { numeric: true });
+/* reordena doc.linhas; devolve true se a ordem mudou. Títulos iguais no mesmo nível se juntam. */
+Prec.ordena = function (doc) {
+  const L = doc.linhas || [];
+  const assin = L.map(l => l.t === 'h' ? 'h' + l.n + ':' + l.x : l.id).join('\u0001');
+  const raiz = { n: 0, rows: [], kids: [] }, pilha = [raiz];
+  for (const l of L) {
+    if (l.t === 'h') {
+      while (pilha.length > 1 && pilha[pilha.length - 1].n >= l.n) pilha.pop();
+      const pai = pilha[pilha.length - 1];
+      let no = pai.kids.find(k => k.h.n === l.n && semAc(k.h.x) === semAc(l.x));
+      if (!no) { no = { n: l.n, h: l, rows: [], kids: [] }; pai.kids.push(no); }
+      pilha.push(no);
+    } else pilha[pilha.length - 1].rows.push(l);
+  }
+  const out = [];
+  const emite = (no, cam) => {
+    if (no.h) out.push(no.h);
+    no.rows.sort(Prec.cmpRot).forEach(l => { if (l.add) l.grp = cam; out.push(l); });
+    no.kids.sort((a, b) => Prec.cmpTit(a.h.x, b.h.x)).forEach(k => emite(k, cam.concat([[k.h.n, k.h.x]])));
+  };
+  emite(raiz, []);
+  doc.linhas = out;
+  return out.map(l => l.t === 'h' ? 'h' + l.n + ':' + l.x : l.id).join('\u0001') !== assin;
+};
+/* põe a linha no grupo (caminho de títulos [[nível, título], ...]), criando os títulos que faltarem */
+Prec.poeNoGrupo = function (doc, linha, cam) {
+  const L = doc.linhas; let ini = 0, fim = L.length;
+  for (const [n, x] of (cam || [])) {
+    let i = -1;
+    for (let j = ini; j < fim; j++) if (L[j].t === 'h' && L[j].n === n && semAc(L[j].x) === semAc(x)) { i = j; break; }
+    if (i < 0) { L.splice(fim, 0, { t: 'h', n, x }); i = fim; }
+    ini = i + 1; let f = L.findIndex((l, j) => j > i && l.t === 'h' && l.n <= n); fim = f < 0 ? L.length : f;
+  }
+  // antes do primeiro subtítulo do grupo (as linhas do grupo vêm antes dos subgrupos)
+  let pos = L.findIndex((l, j) => j >= ini && j < fim && l.t === 'h'); if (pos < 0) pos = fim;
+  L.splice(pos, 0, linha);
+};
 const escP = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /* ---------- o que o favorito faz, já no site do STJ ---------- */
@@ -166,21 +213,10 @@ Prec.linhaNova = function (f) {
   return { t: 'a', id: 's' + f.t, r: 'Tema ' + f.t, rb: Prec.dataDe(f, pend), h, add: hoje(), stj: { sit: f.sit, cods: f.cods, pend } };
 };
 Prec.insere = function (doc, linha, lugar) {
-  const L = doc.linhas; const [n3, n4] = lugar;
-  let i3 = L.findIndex(l => l.t === 'h' && l.n === 3 && l.x === n3);
-  if (i3 < 0) { L.push({ t: 'h', n: 3, x: n3 }); i3 = L.length - 1; }
-  let fim3 = L.findIndex((l, i) => i > i3 && l.t === 'h' && l.n === 3); if (fim3 < 0) fim3 = L.length;
-  let ini, fim;
-  if (n4) {
-    let i4 = L.findIndex((l, i) => i > i3 && i < fim3 && l.t === 'h' && l.n === 4 && l.x === n4);
-    if (i4 < 0) { L.splice(fim3, 0, { t: 'h', n: 4, x: n4 }); i4 = fim3; fim3++; }
-    ini = i4 + 1; fim = L.findIndex((l, i) => i > i4 && l.t === 'h' && l.n <= 4); if (fim < 0) fim = L.length;
-  } else { ini = i3 + 1; fim = L.findIndex((l, i) => i > i3 && l.t === 'h'); if (fim < 0) fim = L.length; }
-  const d = aData(linha.rb);
-  let pos = fim;
-  if (d) for (let i = ini; i < fim; i++) { const di = aData(L[i].rb); if (L[i].t === 'a' && di && di < d) { pos = i; break; } }
-  linha.apos = pos > 0 ? (L[pos - 1] || {}).id || null : null;
-  L.splice(pos, 0, linha);
+  const [n3, n4] = lugar;
+  linha.grp = [[3, n3]].concat(n4 ? [[4, n4]] : []);
+  Prec.poeNoGrupo(doc, linha, linha.grp);
+  Prec.ordena(doc);
 };
 
 /* ---------- aplica na tabela (e nos dados do usuário) ---------- */
@@ -229,7 +265,7 @@ Prec.incorpora = async function (docId, res, escolha) {
     l.stj = Object.assign({}, l.stj || {}, { sit: f.sit, pend: !f.tese && !!Prec.PEND[f.sit], cods: (l.stj && l.stj.cods && l.stj.cods.length) ? l.stj.cods : f.cods });
     l.upd = hoje(); ud.alt[l.id] = hoje();
   }
-  doc.col = hoje(); doc.stjEm = hoje();
+  doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
   await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
   const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
   ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
