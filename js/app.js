@@ -34,6 +34,7 @@ const DB = {
   async get(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const q = d.transaction(st).objectStore(st).get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
   async put(st, k, v) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
   async del(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).delete(k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  async chaves(st) { const d = await this.abre(); return new Promise((res, rej) => { const q = d.transaction(st).objectStore(st).getAllKeys(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); },
   async tudo(st) {
     const d = await this.abre();
     return new Promise((res, rej) => {
@@ -45,7 +46,10 @@ const DB = {
 const COLS0 = [{ k: 'art', n: 'Art.', w: 96 }, { k: 'txt', n: 'Texto da lei', w: 3 }, { k: 'an', n: 'Anotações', w: 2.2 }, { k: 'jur', n: 'Jurisprudência', w: 1.8 }];
 const CFG0 = { tema: 'light', fs: 15, notas: true, revogados: true, cols: COLS0, disc: {}, discNovas: [], leiDisc: {}, voz: { voz: 'faber', vel: '1', seg: true, an: false, par: true }, bk: 0, ultima: null, mudou: 0 };
 const CFG = (() => { let c = {}; try { c = JSON.parse(localStorage.getItem('lt-cfg') || '{}'); } catch (e) { } return Object.assign(JSON.parse(JSON.stringify(CFG0)), c); })();
-function salvaCfg() { try { localStorage.setItem('lt-cfg', JSON.stringify(CFG)); } catch (e) { aviso('Não foi possível gravar a configuração neste navegador.', 'erro'); } }
+function salvaCfg() {
+  try { CFG.regT = Date.now(); localStorage.setItem('lt-cfg', JSON.stringify(CFG)); } catch (e) { aviso('Não foi possível gravar a configuração neste navegador.', 'erro'); }
+  if (typeof APP !== 'undefined' && APP.espelhaRegistro) APP.espelhaRegistro();
+}
 function marcaMudanca() { CFG.mudou = Date.now(); salvaCfg(); APP.pontoBackup(); }
 
 function hashTexto(t) { let h = 2166136261; t = String(t || ''); for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
@@ -105,6 +109,59 @@ APP.montaLeis = function () {
   APP.disc = base;
 };
 APP.discDe = k => APP.disc.find(d => d.k === k);
+
+/* ---------------- registro das tabelas de pacote (várias abas abertas) ----------------
+   A configuração fica no navegador (localStorage), compartilhada pelas abas. Uma aba aberta há tempo, com
+   a configuração antiga na memória, podia regravá-la e "desfazer" tabelas importadas em outra aba.
+   Agora: cada gravação leva a hora (regT); a aba que recebe uma gravação mais velha regrava a sua; o registro
+   das tabelas tem cópia no IndexedDB, que vale na abertura se for mais novo; e, na primeira vez, o registro é
+   conferido com as tabelas guardadas neste aparelho. */
+let tEsp = 0;
+APP.espelhaRegistro = function () {
+  clearTimeout(tEsp);
+  tEsp = setTimeout(() => { DB.put('kv', 'registro', { t: CFG.regT || Date.now(), custom: CFG.custom || [], pacotes: CFG.pacotes || {} }).catch(() => { }); }, 300);
+};
+APP.conferirRegistro = async function () {
+  try {
+    const kv = await DB.get('kv', 'registro');
+    CFG.custom = CFG.custom || []; CFG.pacotes = CFG.pacotes || {};
+    let mudou = false;
+    if (kv && (kv.t || 0) > (CFG.regT || 0)) {
+      (kv.custom || []).forEach(r => { const i = CFG.custom.findIndex(x => x.id === r.id); if (i < 0) CFG.custom.push(r); else CFG.custom[i] = r; });
+      const ids = new Set((kv.custom || []).map(r => r.id));
+      CFG.custom = CFG.custom.filter(r => ids.has(r.id) || r.h !== 'pacote');
+      CFG.pacotes = Object.assign({}, kv.pacotes || {});
+      mudou = true;
+    } else if (!kv) {
+      const cat = new Set((APP.cat.leis || []).map(l => l.id));
+      for (const id of await DB.chaves('leis')) {
+        if (cat.has(id)) continue;
+        const r = await DB.get('leis', id); if (!r || r.h !== 'pacote' || !r.doc || !r.pk) continue;
+        const doc = r.doc, n = (doc.linhas || []).filter(l => l.t === 'a').length;
+        const i = CFG.custom.findIndex(x => x.id === id), x = i >= 0 ? CFG.custom[i] : null;
+        if (!CFG.pacotes[r.pk]) { CFG.pacotes[r.pk] = { nome: doc.pkNome || doc.nome, versao: doc.col || '', em: hoje(), n }; mudou = true; }
+        if (x && x.pk === r.pk && x.n === n && x.nome === doc.nome && (x.rotulo || '') === (doc.rotulo || '')) continue;
+        const d = doc.d || APP.DOC_PREC[id] || (x && x.pk === r.pk && x.d) || ((CFG.discNovas || []).find(y => y.pk === r.pk) || {}).k || (x && x.d);
+        if (!d) continue;
+        const reg = { id, nome: doc.nome, d, n, col: doc.col || hoje(), h: 'pacote', pk: r.pk, rotulo: doc.rotulo || '' };
+        if (i >= 0) CFG.custom[i] = reg; else CFG.custom.push(reg);
+        mudou = true;
+      }
+    }
+    if (mudou) { salvaCfg(); APP.montaLeis(); } else if (!kv) APP.espelhaRegistro();
+  } catch (e) { console.warn('registro', e); }
+};
+window.addEventListener('storage', e => {
+  if (e.key !== 'lt-cfg' || !e.newValue) return;
+  let c; try { c = JSON.parse(e.newValue); } catch (er) { return; }
+  // gravação de uma aba com a configuração mais velha (ou de uma versão antiga do aplicativo): vale a desta aba
+  if ((c.regT || 0) < (CFG.regT || 0)) { salvaCfg(); return; }
+  const reg = x => JSON.stringify([x.custom, x.pacotes, x.discNovas, x.disc, x.leiDisc]);
+  const antes = reg(CFG);
+  Object.keys(CFG).forEach(k => { delete CFG[k]; });
+  Object.assign(CFG, JSON.parse(JSON.stringify(CFG0)), c);
+  if (APP.cat && reg(CFG) !== antes) { APP.montaLeis(); if (!APP.lei) APP.inicio(); }
+});
 APP.corLei = id => { const l = APP.leis[id]; const d = l && APP.discDe(l.d); return d ? d.cor : '#2e6f73'; };
 APP.leisDaDisc = k => Object.values(APP.leis).filter(l => l.d === k || (l.tb || []).includes(k));
 
@@ -1034,7 +1091,7 @@ APP.importaPacote = async function (arq, prog) {
   (p.disciplinas || []).forEach(d => { const x = CFG.discNovas.find(y => y.k === d.k); if (!x) CFG.discNovas.push({ k: d.k, nome: d.nome, g: d.g, pk: p.id }); else if (x.pk === p.id) x.nome = d.nome; });
   CFG.custom = CFG.custom || [];
   for (const [id, d] of Object.entries(p.docs || {})) {
-    const doc = { id, nome: d.nome, epi: '', ementa: d.ementa || '', url: '', col: p.versao || hoje(), linhas: d.linhas, rotulo: d.rotulo || '', local: true, pk: p.id };
+    const doc = { id, nome: d.nome, epi: '', ementa: d.ementa || '', url: '', col: p.versao || hoje(), linhas: d.linhas, rotulo: d.rotulo || '', local: true, pk: p.id, d: d.d, pkNome: p.nome };
     if (d.colNomes) doc.colNomes = d.colNomes;
     if (d.fonte) doc.fonte = d.fonte;
     if (d.ordem) doc.ordem = d.ordem;
@@ -1277,6 +1334,7 @@ APP.inicia = async function () {
   APP.ligaTopo();
   try { await APP.carregaCatalogo(false); }
   catch (e) { $('#main').innerHTML = `<section class="cartao" style="padding:20px"><h2>Não foi possível abrir</h2><p>${esc(e.message)}</p></section>`; return; }
+  await APP.conferirRegistro();
   await APP.carregaResumo();
   if (window.Vinc) await Vinc.carrega();
   APP.pontoBackup();
