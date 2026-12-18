@@ -66,9 +66,10 @@ Prec.ordena = function (doc) {
   const out = [];
   const emite = (no, cam) => {
     if (no.h) out.push(no.h);
-    no.rows.sort(Prec.cmpRot).forEach(l => { if (l.add) l.grp = cam; out.push(l); });
-    no.kids.sort((a, b) => Prec.cmpTit(a.h.x, b.h.x)).forEach(k => emite(k, cam.concat([[k.h.n, k.h.x]])));
+    no.rows.sort(Prec.cmpRot).forEach(l => { if (l.add || l.mov) l.grp = cam; out.push(l); });
+    no.kids.sort((a, b) => Prec.cmpTit(a.h.x, b.h.x)).forEach(k => { if (temLinha(k)) emite(k, cam.concat([[k.h.n, k.h.x]])); });
   };
+  const temLinha = no => no.rows.length > 0 || no.kids.some(temLinha);  // assunto que ficou vazio some
   emite(raiz, []);
   doc.linhas = out;
   return out.map(l => l.t === 'h' ? 'h' + l.n + ':' + l.x : l.id).join('\u0001') !== assin;

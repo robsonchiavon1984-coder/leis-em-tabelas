@@ -209,6 +209,7 @@ APP.inicio = function () {
   const ult = CFG.ultima && APP.leis[CFG.ultima.lei];
   h += `<div class="ini-cont">${ult ? `<a class="bt" href="#/lei/${ult.id}${CFG.ultima.art ? '/' + encodeURIComponent(CFG.ultima.art) : ''}">↩ Continuar: ${esc(ult.nome)}${CFG.ultima.art ? ' · art. ' + esc(CFG.ultima.art) : ''}</a>` : ''}
    <button class="bt" id="bIniCfg">⚙ Configurações</button><button class="bt" id="bIniPacote">⇪ Importar anotações (pacote)</button>
+   <button class="bt" id="bIniEtq" title="Todas as suas etiquetas e as linhas marcadas com cada uma">🏷 Etiquetas</button>
    <button class="bt" id="bIniAtualiza">⟳ Verificar atualizações</button><button class="bt" id="bIniNova">＋ Incluir lei</button></div>
    <div id="resBusca" class="cartao oculto"></div>`;
   APP.GRUPOS.forEach(([g, nome]) => {
@@ -245,6 +246,7 @@ APP.inicio = function () {
   $('#bBuscaTodas').onclick = () => APP.buscaTodas(q.value.trim());
   $('#bIniCfg').onclick = () => Config.abre();
   $('#bIniPacote').onclick = () => Config.abre('pacotes');
+  $('#bIniEtq').onclick = () => Etq.abre();
   $('#bIniAtualiza').onclick = () => Atualiza.verifica(true);
   $('#bIniNova').onclick = () => Atualiza.dialogoColar(null);
 };
@@ -268,6 +270,7 @@ APP.buscaTodas = async function (termo) {
       if (l.t === 'h') continue;
       const partes = [Parser.textoDe((ud.c[l.id] || {}).txt || l.h)];
       Object.entries(ud.c[l.id] || {}).forEach(([k, v]) => { if (k !== 'txt') partes.push(Parser.textoDe(v)); });
+      if (ud.tg && ud.tg[l.id] && ud.tg[l.id].length) partes.push('etiquetas: ' + ud.tg[l.id].join(', '));
       const txt = partes.join(' · '); const i = semAcento(txt).indexOf(t);
       if (i < 0) continue;
       tot++;
@@ -350,7 +353,7 @@ APP.linhaHTML = function (l, i) {
     const cl = span > 1 ? ' sp' + span : '';
     if (col.k === 'art') {
       const st = ud.st[l.id] || 0;
-      cel += `<div class="c art${cl}"><div class="rot">${esc(l.r || '')}</div>${l.rb ? `<div class="rub${/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(l.rb) ? ' dt' : ''}">${esc(l.rb)}</div>` : ''}
+      cel += `<div class="c art${cl}"><div class="rot">${esc(l.r || '')}</div>${l.rb ? `<div class="rub${/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(l.rb) ? ' dt' : ''}">${esc(l.rb)}</div>` : ''}${window.Etq ? Etq.html(l.id) : ''}
         <div class="estr" title="Relevância">${[1, 2, 3].map(n => `<button data-st="${n}" class="${st >= n ? '' : 'v'}" title="${n} estrela${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
         <div class="ops">${l.t === 'a' ? `<label title="Marcar como estudado"><input type="checkbox" class="cEst"${ud.est[l.id] ? ' checked' : ''}></label>` : ''}<button class="bLer" title="Ler em voz alta a partir daqui">▶</button><button class="bMn" title="Mais opções">⋮</button></div></div>`;
     } else if (col.k === 'txt') {
@@ -378,7 +381,7 @@ APP.insHTML = function (ins) {
     const span = sp[col.k] ? Math.min(sp[col.k], cols.length - ci) : 1;
     if (span > 1) pula = span - 1;
     const cl = span > 1 ? ' sp' + span : '';
-    if (col.k === 'art') cel += `<div class="c art${cl}"><div class="rot">${esc(c.rot || 'nota')}</div><div class="ops"><button class="bMn" title="Mais opções">⋮</button></div></div>`;
+    if (col.k === 'art') cel += `<div class="c art${cl}"><div class="rot">${esc(c.rot || 'nota')}</div>${window.Etq ? Etq.html('u:' + ins.id) : ''}<div class="ops"><button class="bMn" title="Mais opções">⋮</button></div></div>`;
     else cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(APP.nomeCol(col))}…">${c[col.k] || ''}</div>`;
   });
   return `<div class="ln u" data-k="u:${ins.id}" data-ins="${ins.id}">${cel}</div>`;
@@ -410,6 +413,7 @@ APP.desenhaLei = function () {
       ? `<button class="bt" id="bPrecStj" title="Procura no portal do STF temas de repercussão geral que ainda não estão na tabela, temas que ganharam tese e temas cancelados">⟳ Temas novos do STF</button>`
       : `<button class="bt" id="bPrecStj" title="Procura no site do STJ temas repetitivos que ainda não estão na tabela, temas que ganharam tese e temas cancelados ou revisados">⟳ Temas novos do STJ</button>`) : ''}
     ${typeof Prec !== 'undefined' && Prec.ordenavel(lei) ? `<button class="bt" id="bNovoTema" title="Incluir à mão ${Prec.uni(lei).um} nesta tabela; ${Prec.uni(lei).ele} entra no assunto escolhido, na ordem numérica">＋ Incluir ${Prec.uni(lei).s}</button>` : ''}
+    <button class="bt" id="bLeiEtq" title="Todas as suas etiquetas e as linhas marcadas com cada uma (em todas as leis e tabelas)">🏷 Etiquetas</button>
     <button class="bt" id="bLeiCols" title="Colunas desta lei">▥ Colunas</button>
     <button class="bt" id="bLeiGeral" title="Anotação geral sobre a lei, no alto da tabela">✎ Anotação geral</button>
     <button class="bt" id="bLeiMapa" title="Mapa mental no alto da tabela">🗺 Mapa mental</button>
@@ -456,6 +460,7 @@ APP.desenhaLei = function () {
   $('#bLeiImp').onclick = () => APP.imprimir();
   if ($('#bPrecStj')) $('#bPrecStj').onclick = () => Prec.abre(APP.lei.id);
   if ($('#bNovoTema')) $('#bNovoTema').onclick = () => APP.novoTema(APP.artAtual);
+  $('#bLeiEtq').onclick = () => Etq.abre();
   $('#bLeiRec').onclick = () => {
     const r = Editor.recolhidos(document.getElementById('tab'));
     if (!r.n) { aviso('Não há textos recolhidos nesta lei. Para criar: edite a anotação e use “▸ Recolher”.', 'aviso'); return; }
@@ -648,6 +653,11 @@ APP.menuLinha = function (row, ancora) {
     itens.push({ ico: '🔗', t: 'Copiar o link deste artigo', fn: () => { APP.copia(location.href.split('#')[0] + `#/lei/${APP.lei.id}/${encodeURIComponent(k)}`); } });
     itens.push('-');
   }
+  if (!ehMapa && window.Etq) {
+    const nt = Etq.daLinha(k).length;
+    itens.push({ ico: '🏷', t: nt ? `Etiquetas desta linha (${nt})…` : 'Pôr etiquetas nesta linha (palavras para achá-la depois)…', fn: () => Etq.edita(k) });
+    itens.push('-');
+  }
   itens.push({ ico: '＋', t: 'Inserir linha de anotação abaixo', fn: () => APP.insereLinha(row, 'depois') });
   itens.push({ ico: '＋', t: 'Inserir linha de anotação acima', fn: () => APP.insereLinha(row, 'antes') });
   itens.push({ ico: '🗺', t: 'Inserir mapa mental abaixo', fn: () => Mapas.cria(APP.posicaoDe(row, 'depois')) });
@@ -668,6 +678,7 @@ APP.menuLinha = function (row, ancora) {
     if (tabelaPropria) itens.push({ ico: '#', t: 'Corrigir o número (rótulo) e a data desta linha', fn: () => APP.mudaRotulo(k) });
     if (typeof Prec !== 'undefined' && Prec.ordenavel(APP.lei)) {
       const u = Prec.uni(APP.lei);
+      itens.push({ ico: '↕', t: 'Mudar de assunto (corrigir a estrutura)…', fn: () => APP.mudaAssunto(k) });
       itens.push({ ico: '＋', t: `Incluir ${u.um} nesta tabela (no assunto desta linha)`, fn: () => APP.novoTema(k) });
       if (l.add) itens.push({ ico: '✕', t: `Excluir ${u.este} (incluíd${u.o} neste aparelho)`, fn: () => APP.excluiTema(k) });
     }
@@ -753,6 +764,40 @@ APP.novoTema = function (k) {
     } }]);
   setTimeout(() => { const i = $('#ntN'); if (i) i.focus(); }, 50);
 };
+/* tabela de precedentes: levar a linha para outro assunto (ou para um assunto novo); vale também depois de reimportar o pacote */
+APP.mudaAssunto = function (k) {
+  const lei = APP.lei; if (!lei) return;
+  const l = lei.linhas.find(x => x.id === k); if (!l) return;
+  const grupos = []; const cam = [];
+  lei.linhas.forEach(x => { if (x.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= x.n) cam.pop(); cam.push([x.n, x.x]); grupos.push(cam.slice()); } });
+  const atual = APP.grupoDe(lei.linhas, k), atualJ = JSON.stringify(atual);
+  const nTopo = grupos.length ? Math.min(...grupos.map(g => g[0][0])) : 3;
+  const materias = grupos.filter(g => g.length === 1);
+  const ops = grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === atualJ ? ' selected' : ''}>${esc('\u00a0\u00a0'.repeat(g.length - 1) + g.map(x => x[1]).join(' › '))}</option>`).join('');
+  const opsM = materias.map((g, i) => `<option value="${i}"${atual.length && g[0][1] === atual[0][1] ? ' selected' : ''}>${esc(g[0][1])}</option>`).join('');
+  Dlg.abre(`Mudar de assunto — ${l.r || k}`, `<p class="mini">Assunto atual: <b>${esc(atual.map(x => x[1]).join(' › ') || '(sem assunto)')}</b></p>
+    <label class="lin">Levar para <select id="maG" style="flex:1;max-width:100%">${ops}</select></label>
+    <p class="mini" style="margin-top:12px">Ou crie um assunto novo:</p>
+    <label class="lin">Matéria <select id="maM" style="flex:1;max-width:100%">${opsM}</select></label>
+    <label class="lin">Assunto novo <input type="text" id="maN" style="flex:1" placeholder="ex.: Saúde pública"></label>
+    <p class="mini">A linha entra no assunto escolhido, na ordem numérica, com tudo o que você anotou nela. O assunto que ficar vazio some da tabela. A mudança continua se você reimportar o pacote.</p>`,
+    [{ t: 'Cancelar' }, { t: 'Mudar', pri: true, fn: async () => {
+      const novo = $('#maN').value.trim().replace(/\s+/g, ' ');
+      let destino;
+      if (novo) { const m = materias[+$('#maM').value]; destino = m ? [m[0], [m[0][0] + 1, novo]] : [[nTopo, novo]]; }
+      else destino = grupos[+$('#maG').value];
+      if (!destino || JSON.stringify(destino) === atualJ) return;
+      const c = await DB.get('leis', lei.id); const doc = c && c.doc; if (!doc) { aviso('Não encontrei esta tabela neste aparelho.', 'erro'); return; }
+      const i = doc.linhas.findIndex(x => x.id === k); if (i < 0) return;
+      const [ld] = doc.linhas.splice(i, 1);
+      ld.grp = destino; ld.mov = hoje(); ld.upd = hoje();
+      Prec.poeNoGrupo(doc, ld, destino); Prec.ordena(doc); doc.col = hoje();
+      await DB.put('leis', lei.id, Object.assign({}, c, { doc, local: true }));
+      APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
+      setTimeout(() => APP.vaiPara(k), 60);
+      aviso(`${l.r || 'Linha'} agora em: ${destino.map(x => x[1]).join(' › ')}.`, 'ok', 6000);
+    } }]);
+};
 APP.excluiTema = async function (k) {
   const lei = APP.lei; const l = lei.linhas.find(x => x.id === k); if (!l || !l.add) return;
   if (!confirm(`Excluir a linha “${l.r}” desta tabela, com o que estiver escrito nela?`)) return;
@@ -760,7 +805,9 @@ APP.excluiTema = async function (k) {
   doc.linhas = doc.linhas.filter(x => x.id !== k);
   await DB.put('leis', lei.id, Object.assign({}, c, { doc }));
   const reg = (CFG.custom || []).find(x => x.id === lei.id); if (reg) { reg.n = doc.linhas.filter(x => x.t === 'a').length; salvaCfg(); }
-  delete APP.ud.c[k]; delete APP.ud.alt[k]; delete APP.ud.est[k]; APP.salvaUD();
+  delete APP.ud.c[k]; delete APP.ud.alt[k]; delete APP.ud.est[k];
+  if (APP.ud.tg && APP.ud.tg[k] && window.Etq) await Etq.esquece(lei.id, k);
+  APP.salvaUD();
   APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
   aviso('Linha excluída.', 'ok');
 };
@@ -846,6 +893,7 @@ APP.excluiLinha = function (row) {
   if ((temTexto || row.classList.contains('m')) && !confirm('Excluir esta linha e o que estiver escrito nela?')) return;
   if (k.startsWith('u:')) { const id = k.slice(2); ud.ins = ud.ins.filter(x => x.id !== id); delete ud.mapas[id]; }
   delete ud.c[k]; delete ud.sp[k]; delete ud.orf[k];
+  if (ud.tg && ud.tg[k] && window.Etq) Etq.esquece(APP.lei.id, k);
   APP.salvaUD(); APP.redesenhaMantendo();
 };
 APP.mescla = function (k, a, b) {
@@ -934,7 +982,7 @@ Busca.faz = function (termo, semRolar) {
   Busca.limpa(); Busca.termo = termo;
   if (!termo || termo.length < 2) return;
   const t = semAcento(termo);
-  const cels = $$('#tab .ln:not(.cab) .c.txt, #tab .ln:not(.cab) .c.ed, #tab .ln:not(.cab) .c.art .rot');
+  const cels = $$('#tab .ln:not(.cab) .c.txt, #tab .ln:not(.cab) .c.ed, #tab .ln:not(.cab) .c.art .rot, #tab .ln:not(.cab) .c.art .tgs');
   cels.forEach(cel => {
     if (cel.isContentEditable) return;
     const w = document.createTreeWalker(cel, NodeFilter.SHOW_TEXT); const nos = []; let n;
@@ -1061,6 +1109,7 @@ APP.restaura = async function (arq, modo) {
       Object.entries(v[f] || {}).forEach(([kk, vv]) => { if (f === 'c') novo.c[kk] = Object.assign({}, novo.c[kk] || {}, vv); else novo[f][kk] = vv; });
     });
     const ids = new Set(novo.ins.map(x => x.id)); (v.ins || []).forEach(x => { if (!ids.has(x.id)) novo.ins.push(x); });
+    Object.entries(v.tg || {}).forEach(([kk, ts]) => { novo.tg = novo.tg || {}; const a = novo.tg[kk] || []; (ts || []).forEach(t => { if (!a.some(y => semAcento(y) === semAcento(t))) a.push(t); }); if (a.length) novo.tg[kk] = a; });
     if (v.cols) novo.cols = v.cols;
     novo.t = Date.now();
     await DB.put('ud', k, novo);
@@ -1069,6 +1118,7 @@ APP.restaura = async function (arq, modo) {
   if (pac.cfg) { const manter = { bk: Date.now() }; Object.assign(CFG, pac.cfg, manter); salvaCfg(); }
   APP.montaLeis();
   if (window.Vinc) Vinc.reconstroi();
+  if (window.Etq) await Etq.reconstroi();
 };
 APP.pontoBackup = function () {
   const b = $('#pontoBk'); if (!b) return;
@@ -1102,11 +1152,14 @@ APP.importaPacote = async function (arq, prog) {
       if (locais.length) {
         const L = doc.linhas = doc.linhas.map(l => {
           const lc = locais.find(x => x.id === l.id && x.upd); if (!lc) return l;
+          const mov = lc.mov ? { grp: lc.grp, mov: lc.mov } : {};
           if ((l.stj && l.stj.pend) || lc.upd >= (p.versao || '')) return lc;
           // número (rótulo) que você corrigiu continua, a não ser que o pacote também o tenha mudado
-          if (lc.rOrig && l.r === lc.rOrig) return Object.assign({}, l, { r: lc.r, rb: lc.rb, rOrig: lc.rOrig, upd: lc.upd });
-          return l;
+          if (lc.rOrig && l.r === lc.rOrig) return Object.assign({}, l, { r: lc.r, rb: lc.rb, rOrig: lc.rOrig, upd: lc.upd }, mov);
+          return Object.assign({}, l, mov);
         });
+        // linhas que você mudou de assunto voltam para o assunto escolhido
+        L.filter(l => l.mov && l.grp && typeof Prec !== 'undefined').forEach(l => { L.splice(L.indexOf(l), 1); Prec.poeNoGrupo(doc, l, l.grp); });
         locais.filter(x => x.add && !L.some(l => l.id === x.id)).forEach(x => {
           if (x.grp && typeof Prec !== 'undefined') { Prec.poeNoGrupo(doc, x, x.grp); return; }
           const i = x.apos ? L.findIndex(l => l.id === x.apos) : -1; L.splice(i >= 0 ? i + 1 : L.length, 0, x);
