@@ -200,8 +200,9 @@ APP.rota = async function () {
   Dlg.fecha(); Menu.fecha(); if (window.Editor && Editor.cel) Editor.conclui();
   if (window.Assuntos) await Assuntos.flush();
   if (m) { await APP.abreLei(m[1], m[2]); return; }
-  const me = h.match(/^#\/etiquetas(?:\/(.*))?$/);
-  if (me) { APP.inicio({ etq: me[1] || '' }); return; }
+  /* #/etiquetas, #/etiquetas/<termo>, #/etiquetas/:<disciplina> e #/etiquetas/:<disciplina>/<termo> */
+  const me = h.match(/^#\/etiquetas(?:\/:([\w-]+))?(?:\/(.*))?$/);
+  if (me) { APP.inicio({ etq: me[2] || '', disc: me[1] || '' }); return; }
   const mg = h.match(/^#\/g\/([\w-]+)$/);
   if (mg) { APP.grupo(mg[1]); return; }
   if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
@@ -227,7 +228,7 @@ APP.discsHTML = function (gs) {
       const ls = APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1));
       if (!ls.length && (!d.nova || d.pk)) return; // disciplina do catálogo (ou de pacote) ainda sem normas
       const tab = g === 'prec' || ls.every(l => l.pk);
-      cards += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}</small></header><ul>`;
+      cards += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}</small><a class="d-etq oculto" href="#/etiquetas/:${d.k}" title="Etiquetas de ${esc(d.nome)}, em ordem alfabética, com busca">🏷</a></header><ul>`;
       ls.forEach((l, i) => {
         const r = l.virtual && window.Assuntos ? Assuntos.resumo() : (APP.resumo[l.id] || {});
         const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
@@ -239,6 +240,13 @@ APP.discsHTML = function (gs) {
     if (cards) h += `<section class="grupo" data-g="${g}"><h2>${esc(nome)}</h2><div class="discs">${cards}</div></section>`;
   });
   return h;
+};
+/* opções do filtro de disciplina da busca de etiquetas: as disciplinas com normas, por área */
+APP.opcoesDisc = function () {
+  return '<option value="">Todas as disciplinas</option>' + APP.GRUPOS.map(([g, nome]) => {
+    const ds = APP.disc.filter(d => d.g === g && APP.leisDaDisc(d.k).some(l => !l.virtual));
+    return ds.length ? `<optgroup label="${esc(nome)}">${ds.map(d => `<option value="${esc(d.k)}">${esc(d.nome)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
 };
 /* números de uma área: disciplinas com normas, normas (ou tabelas) e o que já foi estudado */
 APP.resumoGrupo = function (g) {
@@ -280,6 +288,7 @@ APP.inicio = function (opt) {
    <div class="ini-busca"><input type="search" id="qIni" placeholder="Procurar lei por nome, número ou sigla (ex.: CDC, 8.078, improbidade)" autocomplete="off">
    <button class="bt" id="bBuscaTodas" title="Procura o termo no texto e nas anotações de todas as leis">Buscar no texto de todas as leis</button></div>
    <div class="ini-busca ini-etq"><input type="search" id="qEtqIni" placeholder="Procurar etiqueta em todo o acervo (ex.: prescrição, honorários, CF, art. 5º)" autocomplete="off">
+   <select id="qEtqDisc" title="Procurar as etiquetas de uma disciplina só">${APP.opcoesDisc()}</select>
    <a class="bt" id="bIniEtq" href="#/etiquetas" title="Todas as etiquetas de todas as leis e tabelas, em ordem alfabética">🏷 Todas as etiquetas, de A a Z</a></div></section>`;
   const ult = CFG.ultima && APP.leis[CFG.ultima.lei];
   const ultAs = ult && ult.virtual;
@@ -302,6 +311,7 @@ APP.inicio = function (opt) {
   h += `<div id="iniLeis" class="oculto">${APP.discsHTML(APP.GRUPOS)}<p class="mini ini-nada oculto" id="iniNada">Nenhuma lei com esse nome, número ou sigla. Para procurar no texto e nas anotações, use “Buscar no texto de todas as leis”.</p></div>`;
   const main = $('#main'); main.innerHTML = h; window.scrollTo(0, 0);
   APP.ligaDiscs(main);
+  if (window.EtqAcervo) EtqAcervo.marcaDiscs(main);
   const q = $('#qIni');
   q.oninput = deb(() => {
     const t = q.value.trim();
@@ -317,7 +327,7 @@ APP.inicio = function (opt) {
   $('#bIniPacote').onclick = () => Config.abre('pacotes');
   $('#bIniAtualiza').onclick = () => Atualiza.verifica(true);
   $('#bIniNova').onclick = () => Atualiza.dialogoColar(null);
-  if (window.EtqAcervo) EtqAcervo.liga(opt && opt.etq);
+  if (window.EtqAcervo) EtqAcervo.liga(opt && opt.etq, opt && opt.disc);
 };
 /* redesenha a página que está aberta (inicial ou de uma área) */
 APP.paginaAtual = function () { const m = (location.hash || '').match(/^#\/g\/([\w-]+)$/); if (m) APP.grupo(m[1]); else if (/^#\/etiquetas/.test(location.hash || '')) APP.rota(); else APP.inicio(); };
@@ -339,6 +349,7 @@ APP.grupo = function (g) {
    <div id="grLeis">${APP.discsHTML([G]).replace(/<h2>[\s\S]*?<\/h2>/, '')}<p class="mini ini-nada oculto" id="grNada">Nada com esse nome nesta área.</p></div>`;
   window.scrollTo(0, 0);
   APP.ligaDiscs(main);
+  if (window.EtqAcervo) EtqAcervo.marcaDiscs(main);
   const q = $('#qGr');
   q.oninput = deb(() => { const n = APP.filtraDiscs($('#grLeis'), q.value); $('#grNada').classList.toggle('oculto', !q.value.trim() || n > 0); }, 120);
   q.onkeydown = e => { if (e.key === 'Enter') { const li = $('#grLeis .disc:not(.oculto) li:not(.oculta) a'); if (li) location.hash = li.getAttribute('href'); } };

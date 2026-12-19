@@ -4,11 +4,12 @@
    tabelas: em ordem alfabética, com busca e índice de letras. Cada etiqueta
    mostra, por lei ou tabela, as linhas que a têm (nas tabelas de
    precedentes, com o começo do texto) e pode abrir a lei já filtrada.
-   Rotas: #/etiquetas (todas, de A a Z) e #/etiquetas/<termo> (busca).
+   Rotas: #/etiquetas (todas, de A a Z), #/etiquetas/<termo> (busca) e, só com as
+   leis de uma disciplina, #/etiquetas/:<disciplina> e #/etiquetas/:<disciplina>/<termo>.
    ===================================================================== */
 'use strict';
 (function () {
-const A = { abertas: new Set(), cache: null, porC: new Map(), docs: new Map(), volta: null, termo: '', todas: false, vez: 0 };
+const A = { abertas: new Set(), cache: null, porC: new Map(), docs: new Map(), volta: null, termo: '', todas: false, vez: 0, disc: '' };
 const sp = s => s.replace(/[^0-9a-z]+/g, ' ').trim();          // para procurar sem pontuação ("cf art 5" acha "CF, art. 5º")
 const ehPrec = id => window.PainelLei ? PainelLei.ehPrec(id) : false;
 const ORDEM = ['prec-sv', 'prec-rg', 'prec-repetitivos', 'prec-rqf', 'prec-sumulas-stf', 'prec-sumulas-stj', 'prec-tjsc', 'prec-cjf'];
@@ -43,6 +44,52 @@ A.agrega = async function () {
   }).sort((a, b) => Etq.cmp(a.c, b.c));
   A.cache = { x, rev: Etq.rev, lista };
   return lista;
+};
+
+/* ---------- só as leis (e tabelas) de uma disciplina: as que têm nela a disciplina principal
+   (a CF, que a página da área mostra também em Civil, Penal etc., fica só em Constitucional) ---------- */
+const nomeDisc = k => ((APP.discDe && APP.discDe(k)) || {}).nome || k;
+A.daDisc = async function (disc) {
+  const lista = await A.agrega();
+  if (!disc) return lista;
+  if (A.cacheD && A.cacheD.lista0 === lista && A.cacheD.disc === disc) return A.cacheD.lista;
+  const ls = new Set(Object.values(APP.leis).filter(l => l.d === disc && !l.virtual).map(l => l.id)), out = [];
+  lista.forEach(e => {
+    const por = new Map(); let n = 0, nt = 0;
+    e.por.forEach((v, l) => { if (ls.has(l)) { por.set(l, v); n += v.length; if (ehPrec(l)) nt++; } });
+    if (por.size) out.push(Object.assign({}, e, { por, n, nl: por.size - nt, nt }));
+  });
+  A.cacheD = { lista0: lista, disc, lista: out };
+  return out;
+};
+/* quantas etiquetas tem cada disciplina */
+A.contaDiscs = async function () {
+  const lista = await A.agrega();
+  if (A.cacheC && A.cacheC.lista === lista) return A.cacheC.m;
+  const m = new Map();
+  lista.forEach(e => {
+    const ds = new Set();
+    e.por.forEach((v, l) => { const x = APP.leis[l]; if (x && !x.virtual) ds.add(x.d); });
+    ds.forEach(d => m.set(d, (m.get(d) || 0) + 1));
+  });
+  A.cacheC = { lista, m };
+  return m;
+};
+/* na página inicial e na página da área: o 🏷 de cada disciplina, com quantas etiquetas ela tem, e as do filtro */
+A.marcaDiscs = async function (raiz) {
+  let m; try { m = await A.contaDiscs(); } catch (e) { return; }
+  if (!raiz || !raiz.isConnected) return;
+  $$('.disc[data-d] .d-etq', raiz).forEach(a => {
+    const k = a.closest('.disc').dataset.d, n = m.get(k) || 0;
+    a.classList.toggle('oculto', !n);
+    a.textContent = '🏷 ' + fmt(n);
+    a.title = `${fmt(n)} ${n === 1 ? 'etiqueta' : 'etiquetas'} em ${nomeDisc(k)}: abrir em ordem alfabética, com busca`;
+  });
+  $$('#qEtqDisc option', raiz).forEach(o => {
+    if (!o.value) return;
+    const n = m.get(o.value) || 0;
+    o.textContent = `${nomeDisc(o.value)} (${fmt(n)})`; o.disabled = !n && o.value !== A.disc;
+  });
 };
 
 /* ---------- linhas de cada lei ou tabela: posição, rótulo e, nos precedentes, o começo do texto ---------- */
@@ -111,9 +158,10 @@ A.mostra = async function (termo) {
   A.termo = termo = (termo || '').trim();
   box.classList.remove('oculto');
   ['#iniGrupos', '#iniLeis'].forEach(s => { const el = $(s); if (el) el.classList.add('oculto'); });
-  document.title = 'Etiquetas — Leis em Tabelas';
+  const disc = A.disc, nd = disc ? nomeDisc(disc) : '';
+  document.title = 'Etiquetas' + (disc ? ' — ' + nd : '') + ' — Leis em Tabelas';
   if (!box.firstChild) box.innerHTML = '<p class="mini" style="padding:14px 18px">Reunindo as etiquetas de todas as leis e tabelas…</p>';
-  const lista = await A.agrega();
+  const lista = await A.daDisc(disc);
   if (vez !== A.vez || !box.isConnected) return;
   A.porC = new Map(lista.map(e => [e.c, e]));
   const f = sp(Etq.chave(termo));
@@ -121,7 +169,7 @@ A.mostra = async function (termo) {
   const fontes = new Set(); lista.forEach(e => e.por.forEach((v, l) => fontes.add(l)));
   const cab = !lista.length ? '' : f
     ? `${vis.length === 1 ? '1 etiqueta' : fmt(vis.length) + ' etiquetas'} de ${fmt(lista.length)} com “${esc(termo)}”, em ordem alfabética`
-    : `${fmt(lista.length)} etiquetas, em ordem alfabética, em ${fmt(fontes.size)} leis e tabelas`;
+    : `${fmt(lista.length)} etiquetas, em ordem alfabética, em ${fmt(fontes.size)} ${disc ? (fontes.size === 1 ? 'lei ou tabela' : 'leis e tabelas') + ' de ' + esc(nd) : 'leis e tabelas'}`;
   let ult = '', itens = '';
   const letras = [];
   vis.forEach(e => {
@@ -133,9 +181,11 @@ A.mostra = async function (termo) {
     itens += `<details class="ea-tg" data-c="${esc(e.c)}"${ancora}${auto ? ' data-auto="1"' : ''}${aberta ? ' open' : ''}><summary><span class="ea-tn">${esc(e.t)}</span><span class="ea-q">${q}</span><span class="pl-n" title="linhas com esta etiqueta">${fmt(e.n)}</span></summary><div class="ea-in"></div></details>`;
   });
   const vazio = !lista.length
-    ? 'Ainda não há etiquetas neste aparelho. Elas vêm dos pacotes de etiquetas (⇪ Importar anotações) ou de “🏷 Etiquetas”, no menu ⋮ de uma linha.'
-    : `Nenhuma etiqueta com “${esc(termo)}”.`;
-  box.innerHTML = `<div class="ea-topo"><div class="ea-t"><h2>🏷 Etiquetas de todo o acervo</h2><span class="ea-cab" id="eaCab">${cab}</span>
+    ? (disc ? `Ainda não há etiquetas nas leis de ${esc(nd)} neste aparelho. Elas vêm dos pacotes de etiquetas (⇪ Importar anotações) ou de “🏷 Etiquetas”, no menu ⋮ de uma linha.`
+      : 'Ainda não há etiquetas neste aparelho. Elas vêm dos pacotes de etiquetas (⇪ Importar anotações) ou de “🏷 Etiquetas”, no menu ⋮ de uma linha.')
+    : `Nenhuma etiqueta com “${esc(termo)}”${disc ? ' em ' + esc(nd) : ''}.`;
+  box.innerHTML = `<div class="ea-topo"><div class="ea-t"><h2>🏷 ${disc ? 'Etiquetas de ' + esc(nd) : 'Etiquetas de todo o acervo'}</h2><span class="ea-cab" id="eaCab">${cab}</span>
+      ${disc ? '<button class="bt ea-todas" title="Mostrar as etiquetas de todas as disciplinas">Todas as disciplinas</button>' : ''}
       <button class="bt ea-sobe" title="Voltar ao campo de busca">↑ Procurar</button><a class="bt" href="#/" title="Voltar aos cartões da página inicial">× Fechar</a></div>
       ${letras.length > 1 ? `<nav class="ea-letras">${letras.map(L => `<button data-l="${L === '0–9' ? '0' : L}">${L}</button>`).join('')}</nav>` : ''}</div>
     <div class="ea-lista">${itens || `<p class="ea-vazio">${vazio}</p>`}</div>`;
@@ -151,18 +201,25 @@ A.fecha = function () {
 };
 
 /* ---------- ligação com a página inicial ---------- */
-/* etq: undefined (página inicial comum), '' (todas, de A a Z) ou o termo procurado */
-A.liga = function (etq) {
+/* etq: undefined (página inicial comum), '' (todas, de A a Z) ou o termo procurado; disc: a disciplina do filtro ('' = todas) */
+const rotaDe = t => (A.disc ? '#/etiquetas/:' + A.disc : '#/etiquetas') + (t ? '/' + encodeURIComponent(t) : '');
+A.liga = function (etq, disc) {
   const q = $('#qEtqIni'); if (!q) return;
   A.docs = new Map();                       // os textos podem ter mudado desde a última vez
-  A.todas = etq === '';
-  q.oninput = deb(() => {
+  A.todas = etq === '' && !disc;
+  A.disc = disc || '';
+  const sel = $('#qEtqDisc');
+  const poeDica = () => { q.placeholder = A.disc ? `Procurar etiqueta em ${nomeDisc(A.disc)} (ex.: prescrição, competência)` : 'Procurar etiqueta em todo o acervo (ex.: prescrição, honorários, CF, art. 5º)'; };
+  if (sel) { sel.value = A.disc; if (sel.value !== A.disc) A.disc = ''; }
+  poeDica();
+  const atualiza = () => {
     const t = q.value.trim();
-    const qi = $('#qIni'); if (t && qi && qi.value) { qi.value = ''; ['#iniLeis', '#iniNada'].forEach(s => { const el = $(s); if (el) el.classList.add('oculto'); }); }
-    if (t) { history.replaceState(null, '', '#/etiquetas/' + encodeURIComponent(t)); A.mostra(t); }
-    else if (A.todas) { history.replaceState(null, '', '#/etiquetas'); A.mostra(''); }
+    const qi = $('#qIni'); if ((t || A.disc) && qi && qi.value) { qi.value = ''; ['#iniLeis', '#iniNada'].forEach(s => { const el = $(s); if (el) el.classList.add('oculto'); }); }
+    if (t || A.todas || A.disc) { history.replaceState(null, '', rotaDe(t)); A.mostra(t); }
     else { history.replaceState(null, '', '#/'); A.fecha(); }
-  }, 200);
+  };
+  q.oninput = deb(atualiza, 200);
+  if (sel) sel.onchange = () => { A.disc = sel.value; poeDica(); atualiza(); };
   q.onkeydown = e => {
     if (e.key !== 'Enter') return;
     const d = $('#iniEtq details.ea-tg'); if (!d) return;
@@ -174,7 +231,8 @@ A.liga = function (etq) {
 A.sai = function () {
   if (!ativo()) return;
   const q = $('#qEtqIni'); if (q) q.value = '';
-  history.replaceState(null, '', '#/'); A.todas = false; A.fecha();
+  const sel = $('#qEtqDisc'); if (sel) sel.value = '';
+  history.replaceState(null, '', '#/'); A.todas = false; A.disc = ''; A.fecha();
 };
 
 document.addEventListener('toggle', e => {
@@ -187,6 +245,7 @@ document.addEventListener('click', e => {
   const l = t.closest('.ea-letras button[data-l]');
   if (l) { rolaAte($('#ea-L-' + l.dataset.l)); return; }
   if (t.closest('.ea-sobe')) { const q = $('#qEtqIni'); window.scrollTo(0, 0); if (q) q.focus(); return; }
+  if (t.closest('.ea-todas')) { const sel = $('#qEtqDisc'); if (sel) { sel.value = ''; A.todas = true; sel.onchange(); } return; }
   const fb = t.closest('.ea-filtra');
   if (fb) { e.preventDefault(); A.volta = { h: location.hash, y: window.scrollY }; PainelLei.abreFiltrada(fb.dataset.lei, fb.closest('details.ea-tg').dataset.c, fb.dataset.k); return; }
   const a = t.closest('a[href^="#/lei/"]');
