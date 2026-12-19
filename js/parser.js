@@ -64,6 +64,30 @@
     }
     return box.innerHTML.replace(/\s+/g, ' ').replace(/<p>\s*<\/p>/g, '').replace(/<b>\s*<\/b>/g, '').replace(/<span class="r">\s*<\/span>/g, '').trim();
   }
+  /* texto solto entre parágrafos (o Portal fecha o parágrafo antes de um link: Decreto 9.830, art. 14): volta ao parágrafo
+     de antes; e o pedaço que continua a frase ("ou no art. 4º-A...", ", e com observância...") se junta a ele */
+  function costura(h) {
+    const partes = h.split(/(<p>[\s\S]*?<\/p>|<table\b[\s\S]*?<\/table>)/);
+    const tx = x => ws(x.replace(/<[^>]+>/g, ' '));
+    if (!partes.filter((x, i) => i % 2 === 0).map(tx).some(t => t && !RE_HEAD.test(t))) return h;
+    const junta = (a, b) => { b = b.trim(); return a.slice(0, -4).replace(/\s+$/, '') + (/^(<[^>]+>)*[,.;:)]/.test(b) ? '' : ' ') + b + '</p>'; };
+    const out = [];
+    partes.forEach((x, i) => {
+      if (i % 2) { out.push(x); return; }
+      const t = tx(x); if (!t) return;
+      if (RE_HEAD.test(t) || !out.length || !out[out.length - 1].startsWith('<p>')) out.push(x);
+      else out[out.length - 1] = junta(out[out.length - 1], x);
+    });
+    const res = [];
+    for (const x of out) {
+      if (res.length && res[res.length - 1].startsWith('<p>') && x.startsWith('<p>')) {
+        const t = tx(x.slice(3, -4)), ant = tx(res[res.length - 1].slice(3, -4));
+        if ((/^[,.;:)]/.test(t) || (/^[a-zà-ú]/.test(t) && !/^[a-z]{1,2}\)/.test(t) && !/[.:;!?]$|[;:,]\s*(e|ou)$/.test(ant))) && !x.startsWith('<p> <span class="r">') && !x.startsWith('<p><span class="r">')) { res[res.length - 1] = junta(res[res.length - 1], x.slice(3, -4)); continue; }
+      }
+      res.push(x);
+    }
+    return res.join('');
+  }
   function marcaNotas(h) {
     return h.split(/(<[^>]+>)/).map(p => p.startsWith('<') ? p : p.replace(RE_NOTA, m => '<span class="nt">' + m + '</span>')).join('');
   }
@@ -71,6 +95,27 @@
     if (!/^art\d/.test(b.getAttribute('id') || '') || !b.querySelector('span.rotulo')) return false;
     const t = textoBloco(b).replace(/\u00a0/g, ' ').replace(/^\s+/, '');
     return !!t && !'“"‘«'.includes(t[0]) && RE_ART.test(t);
+  }
+  /* recuo (blockquote) que só tem títulos (h1 a h6), sem texto citado entre aspas */
+  function soTitulos(c) {
+    const hs = [];
+    for (const x of c.childNodes) {
+      if (x.nodeType === 3) { if (ws(x.nodeValue)) return false; continue; }
+      if (x.nodeType !== 1) continue;
+      if (!/^H[1-6]$/.test(x.tagName)) {
+        if (!ws(x.textContent) && !x.querySelector('img,table')) continue;   // "<b></b>" vazio antes do título
+        return false;
+      }
+      hs.push(x);
+    }
+    return hs.length > 0 && !hs.some(h => /^[“"‘«]/.test(ws(h.textContent)));
+  }
+  /* bloco de texto alterado (div.alteracao, às vezes um dentro do outro) que só tem recuos com títulos */
+  function soTitulosAlt(c) {
+    const els = [...c.children];
+    if (!els.length || [...c.childNodes].some(x => x.nodeType === 3 && ws(x.nodeValue))) return false;
+    return els.every(x => (/^H[1-6]$/.test(x.tagName) && !/^[“"‘«]/.test(ws(x.textContent)))
+      || (x.tagName === 'BLOCKQUOTE' && soTitulos(x)) || (x.tagName === 'DIV' && /\balteracao\b/.test(x.getAttribute('class') || '') && soTitulosAlt(x)));
   }
   function* blocos(raiz) {
     for (const c of [...raiz.childNodes]) {
@@ -81,20 +126,24 @@
         for (const td of c.querySelectorAll('td,th')) yield* blocos(td);
         continue;
       }
+      // títulos da própria lei dentro de um recuo (Código Penal, antes do art. 32: "TÍTULO V — DAS PENAS"): são títulos
+      if (n === 'blockquote' && soTitulos(c)) { yield* blocos(c); continue; }
       if (['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'blockquote', 'ul', 'ol', 'pre'].includes(n)) { yield [n, c]; continue; }
       if (n === 'div') {
         const cls = c.getAttribute('class') || '';
         if (/\balteracao\b/.test(cls) && !(c.parentElement && c.parentElement.closest('div.alteracao'))) {
           // texto que altera outra norma: fica dentro do artigo corrente (salvo artigo verdadeiro posto ali por engano)
           let real = false;
-          for (const [kk, b] of blocos(c)) { if (!real && kk === 'p' && artReal(b)) real = true; yield [real ? kk : 'alt', b]; }
+          // só títulos num recuo (Código Civil, antes do art. 1.728: "TÍTULO IV — Da Tutela..."): decide-se no artigo corrente
+          const soH = soTitulosAlt(c);
+          for (const [kk, b] of blocos(c)) { if (!real && kk === 'p' && artReal(b)) real = true; yield [real ? kk : (soH ? 'alth' : 'alt'), b]; }
           continue;
         }
         if (c.querySelector('table') && !c.querySelector(':scope>p,:scope>h2,:scope>h3,:scope>h4') && /\brolagem\b/.test(cls)) yield ['table', c];
         else yield* blocos(c);
         continue;
       }
-      if (['center', 'font', 'span', 'section', 'article', 'main', 'b', 'strong', 'i', 'em', 'u', 'small'].includes(n)) {
+      if (['center', 'font', 'span', 'section', 'article', 'main', 'b', 'strong', 'i', 'em', 'u', 'small', 'dl', 'dd', 'dt'].includes(n)) {
         if (c.querySelector('p,h2,h3,h4,table,div')) yield* blocos(c); else yield ['p', c];
         continue;
       }
@@ -239,6 +288,30 @@
       while ((x = w.nextNode())) if (!x.parentElement.closest('del,s,strike')) fora += x.nodeValue;
       const sp = dels[0].querySelector('span.rotulo');
       if (sp && /Revogad|VETAD|Vetad|Suprimid/.test(fora)) dels[0].replaceWith(sp);
+      else if (!sp && !p.querySelector('span.rotulo') && /^art\d/.test(p.getAttribute('id') || '') && /Revogad|VETAD|Vetad|Suprimid/.test(fora)) {
+        // rótulo partido entre texto riscado e não riscado ("A<del>rt. 232. ...</del> (Revogado...)"): refaz o rótulo
+        const m = ws(p.textContent).match(/^(Art\.\s*\d+(?:[º°o]|\.\d+)?(?:-[A-Z]+)?)\s*[.º°]?/);
+        const notas = ws(fora).match(RE_NOTA);
+        if (m && notas) { p.textContent = ''; const n = doc.createElement('span'); n.className = 'rotulo'; n.textContent = m[1] + '.'; p.appendChild(n); p.appendChild(doc.createTextNode(' ' + notas.join(' '))); }
+      }
+    });
+    // artigo inteiro riscado, com a nota de revogação ou de suspensão também riscada
+    // (Lei 8.112, art. 23: "Execução suspensa pela RSF nº 46"): fica o rótulo e a nota
+    const rotTx = sp => sp.textContent.replace(/\s+/g, '').replace(/\.$/, '');
+    const vivos = new Set([...doc.querySelectorAll('span.rotulo')].filter(sp => !sp.closest('del,s,strike')).map(rotTx));
+    doc.querySelectorAll('p').forEach(p => {
+      const dels = p.querySelectorAll('del,s,strike');
+      if (!dels.length || !/^art\d/.test(p.getAttribute('id') || '')) return;
+      let fora = '';
+      const w = doc.createTreeWalker(p, 4); let x;
+      while ((x = w.nextNode())) if (!x.parentElement.closest('del,s,strike')) fora += x.nodeValue;
+      if (ws(fora)) return;
+      const sp = dels[0].querySelector('span.rotulo');
+      if (!sp || !/^\s*Art/.test(sp.textContent) || vivos.has(rotTx(sp))) return;
+      const dentro = ws([...dels].map(d => d.textContent).join(' '));
+      const m = dentro.match(/\((?:Revogad|Execu[çc][ãa]o suspensa|Vetad|VETAD|Suprimid)[^()]*\)/);
+      if (!m) return;
+      p.textContent = ''; p.appendChild(sp); p.appendChild(doc.createTextNode(' ' + m[0]));
     });
     doc.querySelectorAll('del,s,strike').forEach(x => x.remove());
     doc.querySelectorAll('[style]').forEach(x => { if (/line-through/i.test(x.getAttribute('style'))) x.remove(); });
@@ -253,9 +326,11 @@
     };
     const unico = base => { let id = base, k = 2; while (ids[id]) id = base + '~' + (k++); ids[id] = 1; return id; };
     let rubCand = null;
-    for (const [kind, bl] of blocos(raiz)) {
+    for (let [kind, bl] of blocos(raiz)) {
       const candAnt = rubCand; rubCand = null;
       if (modo === 'veto') continue;   // partes vetadas promulgadas depois, coladas no fim da página: o texto já está nos artigos da lei
+      // títulos que o Portal pôs no bloco de texto alterado: são da própria lei, salvo se o artigo corrente altera outra norma
+      if (kind === 'alth') kind = cur && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ')) ? 'alt' : bl.tagName.toLowerCase();
       if (kind === 'alt') {
         if (cur && modo !== 'fim') {
           if (bl.nodeType === 3) { const t = ws(bl.nodeValue); if (t) cur.h += '<p>' + t + '</p>'; }
@@ -344,11 +419,12 @@
       const frag = limpa(bl); cur.h += frag;
       if (kind === 'p' && modo === 'corpo' && cur.t === 'a' && frag && pareceRubrica(txt)) rubCand = [cur, frag, txt];
     }
-    const out = [];
+    const out = [], vistos = new Map();
     for (const l of linhas) {
       if (l.t === 'h') { out.push(l); continue; }
       let h = l.h;
       if (h && !h.startsWith('<')) h = '<p>' + h + '</p>';
+      if (l.t === 'a') h = costura(h);
       h = marcaNotas(h); l.h = h;
       if (l.t === 'a') {
         const semNota = h.replace(/<span class="nt">.*?<\/span>/g, '');
@@ -356,6 +432,10 @@
         const puro = ws(semNota.replace(/<[^>]+>/g, ' '));
         const resto = semRot.replace(/<[^>]+>/g, ' ').replace(/[\s.;:,–\-()]+/g, '');
         l.rv = (!resto || /^(Revogad[oa]s?|VETAD[OA]S?|Vetad[oa]s?|Suprimid[oa])+$/i.test(resto) || (RE_REVOGADO.test(puro) && puro.length < 120)) ? 1 : 0;
+        // o mesmo artigo repetido, palavra por palavra, na página do Portal (Lei 9.636, art. 16): fica um só
+        const chave = h.replace(/[ \t\r\n\u00a0]+/g, ''), base = l.id.split('~')[0];
+        if (l.id.includes('~') && vistos.get(base) === chave) continue;
+        if (!vistos.has(l.id)) vistos.set(l.id, chave);
       }
       out.push(l);
     }
