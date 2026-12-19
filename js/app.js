@@ -68,7 +68,7 @@ const APP = {
     ['prec-sv', 'Súmulas vinculantes', '#7a2e4a'], ['prec-rqf', 'Relevância da questão federal', '#3d6b8c'], ['prec-sumulas-stf', 'Súmulas do STF', '#7a5230'],
     ['prec-sumulas-stj', 'Súmulas do STJ', '#2f5d8a'], ['prec-tjsc', 'Súmulas e precedentes do TJSC', '#2e6b58'], ['prec-cjf', 'Enunciados do CJF', '#6b4f9c']],
   /* tabelas de precedentes de pacotes antigos (que as punham num cartão só) vão para o cartão da espécie */
-  DOC_PREC: { 'ts-teses-de-repercuss-o-geral-stf': 'prec-rg', 'ts-temas-sem-repercussao-geral-stf': 'prec-rg', 'ts-teses-de-recursos-repetitivos-stj': 'prec-repetitivos', 'ts-sumulas-vinculantes-stf': 'prec-sv', 'ts-relevancia-questao-federal-stj': 'prec-rqf', 'ts-sumulas-stf': 'prec-sumulas-stf',
+  DOC_PREC: { 'ts-teses-de-repercuss-o-geral-stf': 'prec-rg', 'ts-temas-sem-repercussao-geral-stf': 'prec-rg', 'ts-teses-de-recursos-repetitivos-stj': 'prec-repetitivos', 'ts-sumulas-vinculantes-stf': 'prec-sv', 'ts-relevancia-questao-federal-stj': 'prec-rqf', 'ts-sumulas-stf': 'prec-sumulas-stf', 'ts-sumulas-stj': 'prec-sumulas-stj',
     'ts-enunciados-cjf-civil': 'prec-cjf', 'ts-enunciados-cjf-processo-civil': 'prec-cjf', 'ts-enunciados-cjf-comercial': 'prec-cjf', 'ts-enunciados-cjf-extrajudicial': 'prec-cjf', 'ts-enunciados-cjf-administrativo': 'prec-cjf', 'ts-enunciados-cjf-penal': 'prec-cjf', 'ts-enunciados-cjf-notarial': 'prec-cjf', 'ts-enunciados-cjf-tributario': 'prec-cjf', 'ts-enunciados-cjf-saude': 'prec-cjf', 'ts-enunciados-cjf-seguridade': 'prec-cjf', 'ts-enunciados-cjf-desportivo': 'prec-cjf', 'ts-enunciados-cjf-patrimonio-cultural': 'prec-cjf', 'ts-enunciados-cjf-crises-ambientais': 'prec-cjf', 'ts-enunciados-cjf-equidade-racial': 'prec-cjf' },
 };
 
@@ -191,6 +191,7 @@ APP.rota = async function () {
   if (/^#\/receber-stf/.test(h)) { APP.inicio(); Prec.receber('STF'); return; }
   if (/^#\/receber-sv/.test(h)) { APP.inicio(); Prec.receber('SV'); return; }
   if (/^#\/receber-sstf/.test(h)) { APP.inicio(); Prec.receber('SSTF'); return; }
+  if (/^#\/receber-sstj/.test(h)) { APP.inicio(); Prec.receber('SSTJ'); return; }
   if (/^#\/receber/.test(h)) { APP.inicio(); Atualiza.receberPortal(); return; }
   APP.inicio();
 };
@@ -479,7 +480,9 @@ APP.desenhaLei = function () {
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
     <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
     <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}
-    ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? (Prec.ehSumSTF(lei)
+    ${typeof Prec !== 'undefined' && Prec.ehTabela(lei) ? (Prec.ehSumSTJ(lei)
+      ? `<button class="bt" id="bPrecStj" title="Confere na base de súmulas do STJ as súmulas novas, as canceladas e as de redação revista">⟳ Súmulas novas do STJ</button>`
+      : Prec.ehSumSTF(lei)
       ? `<button class="bt" id="bPrecStj" title="Confere na pesquisa de jurisprudência do STF as súmulas que ainda não estão na tabela e as que passaram a constar como canceladas, revogadas, superadas ou alteradas">⟳ Conferir no STF</button>`
       : Prec.ehSV(lei)
       ? `<button class="bt" id="bPrecStj" title="Procura no portal do STF súmulas vinculantes que ainda não estão na tabela e súmulas canceladas, publicadas ou com a redação revista">⟳ Súmulas novas do STF</button>`
@@ -814,7 +817,7 @@ APP.novoTema = function (k) {
     <label class="lin">${en ? 'Jornada' : 'Data'} <input type="text" id="ntB" style="width:140px" placeholder="ex.: ${en ? 'XI Jornada' : '18/12/2026'}"></label>
     <label class="lin">Assunto <select id="ntG" style="flex:1;max-width:100%">${ops}</select></label>
     <label class="lin" style="align-items:flex-start">${en ? 'Texto' : sv ? 'Enunciado' : 'Tese'} <textarea id="ntT" rows="6" style="flex:1" placeholder="Texto ${sv ? 'do enunciado' : 'da tese'} (pode editar depois com dois cliques)"></textarea></label>
-    <p class="mini">${u.o === 'a' ? 'A' : 'O'} ${u.s} entra no assunto escolhido, na ordem numérica.${Prec.ehTabela(lei) ? ` Para incluir ${u.p} de uma vez, direto do site do tribunal, use “⟳ ${esc(Prec.ehSumSTF(lei) ? 'Conferir no STF' : Prec.ehSV(lei) ? 'Súmulas novas do STF' : Prec.trib(lei) === 'STF' ? 'Temas novos do STF' : 'Temas novos do STJ')}”.` : ''}</p>
+    <p class="mini">${u.o === 'a' ? 'A' : 'O'} ${u.s} entra no assunto escolhido, na ordem numérica.${Prec.ehTabela(lei) ? ` Para incluir ${u.p} de uma vez, direto do site do tribunal, use “⟳ ${esc(Prec.ehSumSTJ(lei) ? 'Súmulas novas do STJ' : Prec.ehSumSTF(lei) ? 'Conferir no STF' : Prec.ehSV(lei) ? 'Súmulas novas do STF' : Prec.trib(lei) === 'STF' ? 'Temas novos do STF' : 'Temas novos do STJ')}”.` : ''}</p>
     <p class="mini" id="ntErr" style="color:#b03a2e;display:none"></p>`,
     [{ t: 'Cancelar' }, { t: 'Incluir', pri: true, fn: async () => {
       const err = t => { const p = $('#ntErr'); p.textContent = t; p.style.display = ''; return false; };

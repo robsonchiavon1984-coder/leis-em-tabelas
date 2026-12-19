@@ -30,7 +30,7 @@ Prec.RAMO_STF = {
   'DIREITO PROCESSUAL PENAL MILITAR': 'Direito penal e processual penal militar', 'DIREITO PENAL MILITAR': 'Direito penal e processual penal militar', 'REGISTROS PÚBLICOS': 'Direito notarial e registral'
 };
 /* tabelas de precedentes com busca de temas novos: recursos repetitivos (STJ) e repercussão geral (STF, com e sem RG) */
-Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stj-rqf', 'stf-rg', 'stf-rg-sem', 'stf-sv', 'stf-sumulas'].includes(lei.fonte));
+Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stj-rqf', 'stf-rg', 'stf-rg-sem', 'stf-sv', 'stf-sumulas', 'stj-sumulas'].includes(lei.fonte));
 Prec.ehRQF = lei => !!(lei && lei.fonte === 'stj-rqf');
 Prec.ehSV = lei => !!(lei && lei.fonte === 'stf-sv');
 Prec.trib = lei => lei && /^stf-/.test(lei.fonte || '') ? 'STF' : 'STJ';
@@ -440,6 +440,7 @@ Prec.abre = async function (docId) {
   const doc = await APP.docDe(docId);
   if (Prec.ehSV(doc)) return Prec.abreSV(docId, doc);
   if (Prec.ehSumSTF(doc)) return Prec.abreSSTF(docId, doc);
+  if (Prec.ehSumSTJ(doc)) return Prec.abreSSTJ(docId, doc);
   if (Prec.trib(doc) === 'STF') return Prec.abreSTF(docId, doc);
   const modoSalvo = CFG.stjModo || 'rapido';
   const rqf = Prec.ehRQF(doc);
@@ -475,9 +476,10 @@ Prec.abreSTF = function (docId, doc) {
     [{ t: 'Fechar' }, { t: '↗ Abrir o STF', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(STF_URL, 'lt-stf'); } }]);
 };
 Prec.receber = function (trib) {
-  if (trib === 'SSTF') {
-    const r = (CFG.custom || []).find(x => APP.leis[x.id] && x.id === 'ts-sumulas-stf');
-    if (!r) { aviso('Importe antes o pacote de súmulas do STF.', 'aviso'); return; }
+  if (trib === 'SSTF' || trib === 'SSTJ') {
+    const alvo = trib === 'SSTF' ? 'ts-sumulas-stf' : 'ts-sumulas-stj';
+    const r = (CFG.custom || []).find(x => APP.leis[x.id] && x.id === alvo);
+    if (!r) { aviso(`Importe antes o pacote de súmulas do ${trib === 'SSTF' ? 'STF' : 'STJ'}.`, 'aviso'); return; }
     return Prec.abre(r.id);
   }
   if (trib === 'SV') {
@@ -1025,5 +1027,266 @@ window.addEventListener('message', async e => {
     const r = recSTJ; recSTJ = null;
     const doc = await APP.docDe(r.docId);
     Prec.mostraSSTF(r.docId, Prec.compSSTF(doc, r), r, doc);
+  }
+});
+
+/* =====================================================================
+   Súmulas do STJ: o favorito lê, na base de Súmulas Anotadas do STJ,
+   a lista de súmulas (ramo, enunciado, datas e nota de cancelamento) e o
+   detalhe das que ainda não estão na tabela; a tabela recebe as novas e
+   marca as canceladas e as de redação revista.
+   ===================================================================== */
+const SCON_ORIG = 'https://scon.stj.jus.br';
+const SCON_SUM_URL = SCON_ORIG + '/SCON/sumstj/';
+Prec.ehSumSTJ = lei => !!(lei && lei.fonte === 'stj-sumulas');
+Prec.ACR_STJ = ['ICMS', 'IPI', 'IPTU', 'IPVA', 'ISS', 'IOF', 'DPVAT', 'STJ', 'STF', 'INCRA', 'SESC', 'SENAC', 'PIS', 'PASEP', 'FGTS', 'REFIS', 'CDC', 'ECA', 'INSS', 'SFH'];
+Prec.NOMES_STJ = ['Justiça Federal', 'Justiça Estadual', 'Justiça do Trabalho', 'Justiça Trabalhista', 'Justiça Militar', 'Justiça Eleitoral', 'Fazenda Pública', 'Fazenda Nacional', 'Ministério Público', 'Defensoria Pública', 'Tribunal do Júri', 'Sistema Financeiro da Habitação', 'Sistema Financeiro Nacional', 'Fundo de Garantia por Tempo de Serviço', 'Marinha Mercante', 'Superior Tribunal de Justiça', 'Supremo Tribunal Federal', 'União', 'Lei de Drogas', 'Lei Maria da Penha', 'Lei de Execução Penal', 'Lei de Falências', 'Estatuto da Criança e do Adolescente', 'Código de Defesa do Consumidor', 'Código de Trânsito Brasileiro', 'Código Tributário Nacional', 'Código de Processo Civil', 'Código de Processo Penal', 'Código Civil', 'Código Penal'];
+/* "DIREITO PROCESSUAL CIVIL" -> "Direito processual civil"; siglas e nomes próprios ficam como devem (o pacote usa a mesma regra) */
+Prec.fraseSTJ = function (s) {
+  let t = linhaSSTF(s).toLowerCase();
+  t = t.replace(/[a-zà-úç0-9]+/g, w => Prec.ACR_STJ.includes(w.toUpperCase()) ? w.toUpperCase() : w);
+  Prec.NOMES_STJ.forEach(n => { t = t.replace(new RegExp('(?<![a-zà-úç])' + n.toLowerCase() + '(?![a-zà-úç])', 'g'), n); });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+Prec.ramoSTJ = function (ramo) {
+  const r = linhaSSTF(ramo); if (!r) return [];
+  const i = r.indexOf(' - ');
+  const mat = Prec.fraseSTJ(i < 0 ? r : r.slice(0, i)), ass = i < 0 ? '' : Prec.fraseSTJ(r.slice(i + 3));
+  return ass ? [[3, mat], [4, ass]] : [[3, mat]];
+};
+/* verbete da lista: enunciado, órgão, datas e a nota que vem depois (cancelamento etc.) */
+Prec.verbeteSTJ = function (v) {
+  const t = linhaSSTF(v);
+  const m = t.match(/\((?:S[ÚU]MULA\s+(?:N\.\s*)?\d+,\s*)?([A-ZÁÉÍÓÚÂÊÔÃÕÇ ]+),\s*([^()]*(?:julgad|DJ)[^()]*)\)/);
+  if (!m) return { en: t, org: '', jul: '', dj: '', djd: '', nota: '' };
+  const j = m[2].match(/julgad[oa]\s+em\s*([\d/]+)/i), d = m[2].match(/\b(DJEN|DJe|DJU|DJ)\s*(?:de\s*)?([\d/]+)/);
+  return { en: t.slice(0, m.index).trim(), org: m[1].trim(), jul: j ? j[1] : '', dj: d ? d[1] : '', djd: d ? d[2] : '', nota: t.slice(m.index + m[0].length).trim() };
+};
+Prec.canceladaSTJ = v => /CANCELAMENTO|CANCELOU|S[ÚU]MULA CANCELADA|foi cancelada|REVOGA[ÇC][ÃA]O|S[ÚU]MULA REVOGADA/i.test(Prec.verbeteSTJ(v).nota || '');
+Prec.codigoMarcadorSSTJ = function () {
+  const f = function () {
+    var APPURL = '__APP__', ORIG = '__ORIG__';
+    var alvo = window.opener && !window.opener.closed ? window.opener : null;
+    if (!alvo) alvo = window.open(APPURL + '#/receber-sstj', 'leis-em-tabelas');
+    var st = document.getElementById('lt-st');
+    if (!st) { st = document.createElement('div'); st.id = 'lt-st'; st.style.cssText = 'position:fixed;z-index:2147483647;top:12px;right:12px;max-width:380px;background:#1f3a5f;color:#fff;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)'; document.body.appendChild(st); }
+    var fala = function (t) { st.textContent = 'Leis em Tabelas: ' + t; };
+    if (location.origin !== 'https://scon.stj.jus.br') { fala('abra a página de súmulas do STJ (scon.stj.jus.br/SCON/sumstj) e clique de novo.'); return; }
+    fala('aguardando o Leis em Tabelas…');
+    var envia = function (m) { try { alvo.postMessage(m, ORIG); } catch (e) { } };
+    var comecou = false, iv = setInterval(function () { envia({ lt: 'sstj-pronto' }); }, 600);
+    setTimeout(function () { clearInterval(iv); if (!comecou) fala('o Leis em Tabelas não respondeu. Abra a tabela de súmulas do STJ e use “Súmulas novas do STJ”.'); }, 30000);
+    var espera = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var le = async function (u) {
+      for (var k = 0; k < 3; k++) {
+        try { var r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); return new TextDecoder('iso-8859-1').decode(await r.arrayBuffer()); }
+        catch (er) { if (k === 2) throw er; await espera(2000); }
+      }
+    };
+    var detalhe = function (h) {
+      var d = new DOMParser().parseFromString(h, 'text/html'), o = { tit: ((d.querySelector('.modal-title') || {}).textContent || '').replace(/\s+/g, ' ').trim(), sec: {} };
+      d.querySelectorAll('.paragrafoBRS').forEach(function (p) {
+        var t = ((p.querySelector('.docTitulo') || {}).textContent || '').replace(/\s+/g, ' ').trim(), x = p.querySelector('.docTexto');
+        if (!t || !x) return;
+        var c = x.cloneNode(true);
+        c.querySelectorAll('br').forEach(function (b) { b.replaceWith('\n'); });
+        c.querySelectorAll('p,div,li').forEach(function (b) { b.append('\n'); });
+        o.sec[t] = (o.sec[t] ? o.sec[t] + '\n§\n' : '') + c.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').trim();
+      });
+      return o;
+    };
+    window.addEventListener('message', async function (e) {
+      if (e.origin !== ORIG || !e.data || e.data.lt !== 'sstj-ir' || comecou) return;
+      comecou = true; clearInterval(iv); alvo = e.source;
+      var tem = {}; (e.data.tem || []).forEach(function (n) { tem[n] = 1; });
+      try {
+        fala('lendo a lista de súmulas…');
+        var d = new DOMParser().parseFromString(await le('/SCON/sumstj/toc.jsp?tipo=sumula+ou+su&l=1000&i=1'), 'text/html');
+        var itens = Array.prototype.map.call(d.querySelectorAll('.gridSumula'), function (x) {
+          var n = +((x.querySelector('.numeroSumula') || {}).textContent || 0);
+          var v = x.querySelector('.blocoVerbete'), c = v ? v.cloneNode(true) : null, rs = c && c.querySelector('.ramoSumula');
+          var ramo = rs ? rs.textContent.replace(/\s+/g, ' ').trim() : ''; if (rs) rs.remove();
+          var oc = x.querySelector('[onclick*="loadDetalheModal"]'), u = oc ? ((oc.getAttribute('onclick') || '').match(/'(\/SCON\/sumstj\/doc\.jsp[^']+)'/) || [])[1] : '';
+          return { n: n, ramo: ramo, verbete: c ? c.textContent.replace(/\s+/g, ' ').trim() : '', u: (u || '').replace(/&amp;/g, '&') };
+        }).filter(function (o) { return o.n; });
+        if (!itens.length) throw new Error('a lista de súmulas veio vazia');
+        var novas = itens.filter(function (o) { return !tem[o.n] && o.u; });
+        for (var i = 0; i < novas.length; i++) {
+          fala('lendo a súmula ' + novas[i].n + ' (' + (i + 1) + ' de ' + novas.length + ')…');
+          var o = detalhe(await le(novas[i].u));
+          var m = o.tit.match(/S[úu]mula\s+(\d+)/i);
+          if (m && +m[1] === novas[i].n) novas[i].sec = o.sec;
+          envia({ lt: 'sstj-prog', n: i + 1, total: novas.length });
+          await espera(300);
+        }
+        envia({ lt: 'sstj-itens', itens: itens.map(function (o) { return { n: o.n, ramo: o.ramo, verbete: o.verbete, sec: o.sec || null }; }) });
+        envia({ lt: 'sstj-fim', n: itens.length }); fala('pronto: ' + itens.length + ' súmulas lidas. Volte para a aba do Leis em Tabelas.');
+      } catch (er) { envia({ lt: 'sstj-erro', erro: String(er) }); fala('não consegui ler as súmulas do STJ (' + er + '). Tente de novo.'); }
+    });
+  };
+  const orig = location.origin === 'null' ? SITE.replace(/\/[^/]*\/$/, '') : location.origin;
+  const appUrl = location.origin + location.pathname;
+  return 'javascript:(' + f.toString().replace('__APP__', appUrl).replace('__ORIG__', orig) + ')()';
+};
+Prec.abreSSTJ = function (docId, doc) {
+  recSTJ = { docId, itens: [], enviada: false, trib: 'SSTJ' };
+  const n = doc.linhas.filter(l => l.t === 'a').length;
+  Dlg.abre('Súmulas do STJ: conferir', `
+    <p>Vou ler, na base de Súmulas Anotadas do STJ, a lista de todas as súmulas e comparar com esta tabela (${n} súmulas): súmulas novas (com o detalhe de cada uma), súmulas canceladas e enunciados com a redação revista. Nada muda antes de você escolher. Leva menos de 1 minuto.</p>
+    <p class="mini">O navegador não deixa um site ler outro sozinho; por isso a leitura sai da própria página de súmulas do STJ, pelo favorito abaixo.</p>
+    <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${escP(Prec.codigoMarcadorSSTJ())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">Súmulas do STJ → Leis em Tabelas</a></li>
+    <li>Clique em <b>Abrir o STJ</b> e espere a página carregar (se aparecer a verificação automática do STJ, aguarde). Na aba do STJ, clique no favorito.</li>
+    <li>Volte para esta aba e acompanhe aqui.</li></ol>
+    <p class="st" id="stjSt">${doc.stjEm ? 'Última conferência: ' + dataBR(doc.stjEm) + '. ' : ''}Aguardando o STJ…</p>`,
+    [{ t: 'Fechar' }, { t: '↗ Abrir o STJ', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(SCON_SUM_URL, 'lt-stj-sum'); } }]);
+};
+/* legislação estruturada do STJ ("LEG:FED LEI:009784 ANO:1999 / ART:00050 INC:00002 PAR:00001") em texto */
+Prec.romano = function (n) { let r = ''; [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].forEach(([v, x]) => { while (n >= v) { r += x; n -= v; } }); return r; };
+Prec.orgSTJ = o => linhaSSTF(o).split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+Prec.legSTJ = function (s) {
+  const out = []; let cur = null;
+  const num = x => String(+x || x);
+  String(s || '').split(/\n/).forEach(ln => {
+    ln = ln.trim(); if (!ln || ln === '§') return;
+    let m = ln.match(/^LEG:(\w+)\s+([A-Z]+):([\d*]+)(?:\s+ANO:(\d{4}))?/);
+    if (m) {
+      const tipo = { LEI: 'Lei', LCP: 'Lei Complementar', DEL: 'Decreto-Lei', DEC: 'Decreto', CFB: 'Constituição Federal', EMC: 'Emenda Constitucional', SUM: 'Súmula', MPR: 'Medida Provisória', RES: 'Resolução', RGI: 'Regimento Interno', PRT: 'Portaria' }[m[2]] || m[2];
+      const n = /^\*+$/.test(m[3]) ? '' : (m[2] === 'SUM' ? String(+m[3]) : (+m[3]).toLocaleString('pt-BR'));
+      cur = { nome: m[2] === 'CFB' ? 'Constituição Federal' + (m[4] ? ' de ' + m[4] : '') : tipo + (n ? ' ' + n : '') + (m[4] ? '/' + m[4] : ''), arts: [], sigla: '' };
+      const ja = out.find(g => g.nome === cur.nome); if (ja) { cur = ja; return; }
+      out.push(cur); return;
+    }
+    m = ln.match(/^\*+\s+(\S+)\s+(.+)$/); if (m && cur) { if (!cur.sigla) cur.sigla = Prec.fraseSTJ(m[2].trim()); return; }
+    if (/^(ART|PAR|INC|LET|ALI)/.test(ln) && cur) {
+      const p = {}; ln.replace(/(ART|PAR|INC|LET|ALI|CAP):(\S+)/g, (x, k, v) => { p[k] = v; });
+      let t = p.ART ? 'art. ' + num(p.ART).replace(/^0+/, '') : '';
+      if (p.PAR) t += /UNICO|ÚNICO/i.test(p.PAR) ? ', parágrafo único' : ', § ' + num(p.PAR) + 'º';
+      if (p.INC) t += ', inciso ' + Prec.romano(+String(p.INC).replace(/\D/g, '') || 0);
+      if (p.LET || p.ALI) t += ', alínea ' + String(p.LET || p.ALI).toLowerCase().replace(/^0+/, '');
+      if (t) cur.arts.push(t);
+    }
+  });
+  return out.map(g => (g.sigla && !/^constitui/i.test(g.sigla) ? `${g.nome} (${g.sigla})` : g.nome) + (g.arts.length ? ': ' + g.arts.join('; ') : '') + '.');
+};
+Prec.blocosSSTJ = function (o) {
+  const v = Prec.verbeteSTJ(o.verbete);
+  let html = '';
+  if (v.org) html += `<p>${escP('Aprovada pela ' + Prec.orgSTJ(v.org) + (v.jul ? ' em ' + datasBR2(v.jul) : '') + (v.dj ? '; ' + v.dj + ' de ' + datasBR2(v.djd) : ''))}.</p>`;
+  const sec = o.sec || {};
+  if (v.nota.length > 3) html += `<details class="rec"><summary>Observações do STJ</summary><p>${escP(datasBR2(v.nota))}</p></details>`;
+  const leg = Prec.legSTJ(sec['Referência Legislativa']);
+  if (leg.length) html += '<details class="rec"><summary>Legislação citada</summary>' + leg.map(p => `<p>${escP(p)}</p>`).join('') + '</details>';
+  const exc = String(sec['Excerto dos Precedentes Originários'] || '').split(/\n\s*\n|\n§\n/).map(x => linhaSSTF(x.replace(/Inteiro Teor do Acórdão|Consulta Processual/g, ' ')).replace(/\[\s*\.\s*\.\s*\.\s*\]/g, '[...]')).filter(Boolean);
+  if (exc.length) html += '<details class="rec"><summary>Excerto dos precedentes originários</summary>' + exc.map(p => `<p>${escP(datasBR2(p))}</p>`).join('') + '</details>';
+  const pr = Prec.precSTJ(sec['Precedentes']);
+  if (pr.length) html += `<details class="rec"><summary>Precedentes (${pr.length} ${pr.length === 1 ? 'julgado' : 'julgados'})</summary>` + pr.map(p => `<p>${escP(p)}</p>`).join('') + '</details>';
+  return { html, ap: datasBR2(v.jul || v.djd || '') };
+};
+Prec.precSTJ = function (s) {
+  const t = String(s || '').replace(/\s+/g, ' ');
+  const re = /([A-Z][A-Za-z]{0,8}(?:\s(?:no|nos|na)\s[A-Z][A-Za-z]{0,8})*(?:\s(?:AgRg|AgInt|EDcl|EREsp|QO))*)\s(\d[\d.]*)\s([A-Z]{2})\s[\d/.-]+\s+Decis[ãa]o:\s*([\d/]+)\s+(DJEN|DJe|DJU|DJ)\s+DATA:\s*([\d/]+)(?:\s+(?:PG|P[ÁA]G\.?):?\s*\S+)?/g;
+  const out = []; let m;
+  while ((m = re.exec(t))) out.push(`${m[1]} ${m[2]}/${m[3]}, julgado em ${datasBR2(m[4])}, ${m[5]} de ${datasBR2(m[6])}`);
+  return out;
+};
+Prec.compSSTJ = function (doc, r) {
+  const porN = new Map();
+  doc.linhas.forEach(l => { if (l.t === 'a') Prec.temasDa(l.r).forEach(n => { if (!porN.has(n)) porN.set(n, []); porN.get(n).push(l); }); });
+  const vistos = new Map(); (r.itens || []).forEach(o => { if (o && o.n) vistos.set(+o.n, o); });
+  const novos = [], mudou = [];
+  [...vistos.values()].sort((a, b) => a.n - b.n).forEach(o => {
+    const v = Prec.verbeteSTJ(o.verbete), canc = Prec.canceladaSTJ(o.verbete);
+    const ls = porN.get(+o.n);
+    if (!ls) { if (!canc && v.en) novos.push(Object.assign({}, o, { en: v.en })); return; }
+    ls.forEach(l => {
+      const st = (l.stj && l.stj.sit) || 'vigente';
+      if (canc) { if (!['cancelada', 'revogada'].includes(st) && !/SÚMULA (CANCELADA|REVOGADA)/.test(l.h)) mudou.push({ l, o, en: v.en, tipo: 'cancelada', nota: v.nota }); return; }
+      if (st === 'vigente' && v.en && !normT(l.h).includes(normT(v.en))) mudou.push({ l, o, en: v.en, tipo: 'revista' });
+    });
+  });
+  return { novos, mudou, n: vistos.size };
+};
+Prec.mostraSSTJ = function (docId, res, r, doc) {
+  const grupos = Prec.gruposDe(doc);
+  const chave = g => JSON.stringify(g.map(x => [x[0], semAc(x[1])]));
+  const opG = o => {
+    const ramo = Prec.ramoSTJ(o.ramo), achou = grupos.findIndex(g => chave(g) === chave(ramo));
+    const sug = achou >= 0 ? achou : -1, lug = JSON.stringify(Prec.lugarSV(doc, o.en));
+    let h = (achou < 0 && ramo.length) ? `<option value="r" selected>${escP(ramo.map(x => x[1]).join(' › '))} (novo assunto, como no STJ)</option>` : '';
+    h += grupos.map((g, i) => `<option value="${i}"${(sug === i || (sug < 0 && !ramo.length && JSON.stringify(g) === lug)) ? ' selected' : ''}>${escP(g.map(x => x[1]).join(' › '))}</option>`).join('');
+    return h;
+  };
+  const itemN = o => `<div class="stj-it"><label class="lin"><input type="checkbox" data-k="n${o.n}" checked> <b>Súmula ${o.n}</b> — ${escP(o.en.slice(0, 200))}${o.en.length > 200 ? '…' : ''}</label>
+    <label class="lin mini">Assunto <select data-g="${o.n}" style="flex:1;max-width:100%">${opG(o)}</select></label></div>`;
+  const desc = m => m.tipo === 'revista' ? 'teve a redação revista' : 'foi cancelada';
+  const itemM = m => `<label class="lin stj-it"><input type="checkbox" data-k="m${m.o.n}${escP(m.l.id)}" checked> <b>${escP(m.l.r)}</b> <span class="mini">${desc(m)}</span>${m.tipo === 'revista' ? ' — ' + escP(m.en.slice(0, 160)) + (m.en.length > 160 ? '…' : '') : ''}</label>`;
+  const nada = !res.novos.length && !res.mudou.length;
+  Dlg.abre('Súmulas do STJ: resultado', `
+    <p>${res.n} súmula(s) lidas no STJ em ${dataBR(hoje())}.</p>
+    ${nada ? '<p>A tabela já está em dia: nenhuma súmula nova e nenhuma mudança.</p>' : ''}
+    ${res.novos.length ? `<section><h4>Súmulas novas (${res.novos.length})</h4><div class="stj-lista">${res.novos.map(itemN).join('')}</div></section>` : ''}
+    ${res.mudou.length ? `<section><h4>Súmulas da tabela que mudaram (${res.mudou.length})</h4><div class="stj-lista">${res.mudou.map(itemM).join('')}</div></section>` : ''}
+    ${nada ? '' : '<p class="mini">As novas entram no assunto escolhido, na ordem numérica, com a data de aprovação, a legislação citada, o excerto dos precedentes originários e os precedentes na coluna de julgados. Ficam marcadas como “texto alterado”, como nas leis, até você marcar como visto.</p>'}`,
+    nada ? [{ t: 'Fechar' }] : [{ t: 'Agora não' }, { t: 'Incorporar as marcadas', pri: true, fn: async () => {
+      const escolha = new Set([...document.querySelectorAll('#dlg .stj-it input:checked')].map(x => x.dataset.k));
+      const lugares = {};
+      document.querySelectorAll('#dlg select[data-g]').forEach(sl => { const o = res.novos.find(x => String(x.n) === sl.dataset.g); lugares[sl.dataset.g] = sl.value === 'r' ? Prec.ramoSTJ(o && o.ramo) : grupos[+sl.value]; });
+      const feito = await Prec.incorporaSSTJ(docId, res, escolha, lugares);
+      aviso(`Tabela atualizada: ${feito.novos.length} súmula(s) nova(s), ${feito.outros.length} com mudança.`, 'ok', 8000);
+    } }]);
+};
+Prec.incorporaSSTJ = async function (docId, res, escolha, lugares) {
+  const c = await DB.get('leis', docId); const doc = c.doc;
+  const ud = (APP.lei && APP.lei.id === docId && APP.ud) ? APP.ud : await APP.udDe(docId);
+  const feito = { novos: [], outros: [] };
+  for (const o of res.novos) {
+    if (escolha && !escolha.has('n' + o.n)) continue;
+    const id = 's' + o.n; if (doc.linhas.some(l => l.id === id)) continue;
+    const b = Prec.blocosSSTJ(o);
+    const linha = { t: 'a', id, r: 'Súmula ' + o.n, h: '<p>' + escP(o.en) + '</p>', add: hoje(), stj: { sit: 'vigente' } };
+    if (b.ap) linha.rb = b.ap;
+    linha.grp = (lugares && lugares[o.n]) || Prec.ramoSTJ(o.ramo);
+    if (!linha.grp || !linha.grp.length) linha.grp = Prec.lugarSV(doc, o.en);
+    Prec.poeNoGrupo(doc, linha, linha.grp); Prec.ordena(doc);
+    const cel = ud.c[id] = ud.c[id] || {};
+    if (b.html) cel.jur = (cel.jur || '') + b.html;
+    ud.alt[id] = hoje(); feito.novos.push(linha);
+  }
+  for (const m of res.mudou) {
+    if (escolha && !escolha.has('m' + m.o.n + m.l.id)) continue;
+    const l = doc.linhas.find(x => x.id === m.l.id); if (!l) continue;
+    const celU = ud.c[l.id];
+    const novo = m.tipo === 'revista'
+      ? '<p><span class="sb sb-atencao">⚠\ufe0e REDAÇÃO REVISTA</span> Redação atual na base de súmulas do STJ:</p><p>' + escP(m.en) + '</p><p><u>Redação anterior</u></p>'
+      : `<p><span class="sb sb-superado">⊘ SÚMULA CANCELADA</span> ${escP(datasBR2(m.nota || 'Consta como cancelada na base de súmulas do STJ.'))}</p>`;
+    l.h = novo + l.h; if (celU && celU.txt != null) celU.txt = novo + celU.txt;
+    if (m.tipo === 'cancelada') l.stj = Object.assign({}, l.stj || {}, { sit: 'cancelada' });
+    l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
+  }
+  doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
+  const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
+  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
+  if (window.Vinc) Vinc.reconstroi();
+  return feito;
+};
+window.addEventListener('message', async e => {
+  if (e.origin !== SCON_ORIG || !e.data || !/^sstj-/.test(e.data.lt || '')) return;
+  const m = e.data;
+  if (!recSTJ || recSTJ.trib !== 'SSTJ') return;
+  if (m.lt === 'sstj-pronto') {
+    if (recSTJ.enviada) return; recSTJ.enviada = true;
+    const doc = await APP.docDe(recSTJ.docId);
+    const tem = []; doc.linhas.forEach(l => { if (l.t === 'a') tem.push(...Prec.temasDa(l.r)); });
+    e.source.postMessage({ lt: 'sstj-ir', tem }, SCON_ORIG); stjSt('STJ conectado. Lendo as súmulas…'); return;
+  }
+  if (m.lt === 'sstj-itens' && Array.isArray(m.itens)) { recSTJ.itens.push(...m.itens); return; }
+  if (m.lt === 'sstj-prog') { stjSt(`Lendo no STJ o detalhe das súmulas novas: ${m.n} de ${m.total}…`); return; }
+  if (m.lt === 'sstj-erro') { stjSt('Não deu para ler as súmulas do STJ: ' + m.erro + '. Tente de novo.'); recSTJ.enviada = false; return; }
+  if (m.lt === 'sstj-fim') {
+    const r = recSTJ; recSTJ = null;
+    const doc = await APP.docDe(r.docId);
+    Prec.mostraSSTJ(r.docId, Prec.compSSTJ(doc, r), r, doc);
   }
 });
