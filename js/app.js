@@ -200,6 +200,8 @@ APP.rota = async function () {
   Dlg.fecha(); Menu.fecha(); if (window.Editor && Editor.cel) Editor.conclui();
   if (window.Assuntos) await Assuntos.flush();
   if (m) { await APP.abreLei(m[1], m[2]); return; }
+  const me = h.match(/^#\/etiquetas(?:\/(.*))?$/);
+  if (me) { APP.inicio({ etq: me[1] || '' }); return; }
   const mg = h.match(/^#\/g\/([\w-]+)$/);
   if (mg) { APP.grupo(mg[1]); return; }
   if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
@@ -265,7 +267,7 @@ APP.limpaTopo = function () {
   document.documentElement.style.setProperty('--dcs', '#1f3a5f');
   APP.lei = null; APP.ud = null; APP.linhas = []; APP.remAtual = null;
 };
-APP.inicio = function () {
+APP.inicio = function (opt) {
   APP.limpaTopo();
   $('#tTit').textContent = 'Leis em Tabelas';
   $('#tSub').textContent = 'código anotado em tabelas';
@@ -276,14 +278,15 @@ APP.inicio = function () {
   let h = `<section class="ini-cab"><h1>Leis em Tabelas</h1>
    <p>${tot} normas, ${nArt.toLocaleString('pt-BR')} artigos, cada um numa linha para anotar. Texto oficial atualizado em ${dataBR(APP.cat.versao)}. Falta alguma? Use “Incluir lei”.</p>
    <div class="ini-busca"><input type="search" id="qIni" placeholder="Procurar lei por nome, número ou sigla (ex.: CDC, 8.078, improbidade)" autocomplete="off">
-   <button class="bt" id="bBuscaTodas" title="Procura o termo no texto e nas anotações de todas as leis">Buscar no texto de todas as leis</button></div></section>`;
+   <button class="bt" id="bBuscaTodas" title="Procura o termo no texto e nas anotações de todas as leis">Buscar no texto de todas as leis</button></div>
+   <div class="ini-busca ini-etq"><input type="search" id="qEtqIni" placeholder="Procurar etiqueta em todo o acervo (ex.: prescrição, honorários, CF, art. 5º)" autocomplete="off">
+   <a class="bt" id="bIniEtq" href="#/etiquetas" title="Todas as etiquetas de todas as leis e tabelas, em ordem alfabética">🏷 Todas as etiquetas, de A a Z</a></div></section>`;
   const ult = CFG.ultima && APP.leis[CFG.ultima.lei];
   const ultAs = ult && ult.virtual;
   h += `<div class="ini-cont">${ult ? `<a class="bt" href="#/lei/${ult.id}${CFG.ultima.art ? '/' + encodeURIComponent(CFG.ultima.art) : ''}">↩ Continuar: ${esc(ult.nome)}${ultAs ? (CFG.assNome ? ' · ' + esc(CFG.assNome.replace(/^Outros temas — .*/, 'Outros temas')) : '') : CFG.ultima.art ? ' · art. ' + esc(CFG.ultima.art) : ''}</a>` : ''}
    <button class="bt" id="bIniCfg">⚙ Configurações</button><button class="bt" id="bIniPacote">⇪ Importar anotações (pacote)</button>
-   <button class="bt" id="bIniEtq" title="Todas as suas etiquetas e as linhas marcadas com cada uma">🏷 Etiquetas</button>
    <button class="bt" id="bIniAtualiza">⟳ Verificar atualizações</button><button class="bt" id="bIniNova">＋ Incluir lei</button></div>
-   <div id="resBusca" class="cartao oculto"></div>`;
+   <div id="resBusca" class="cartao oculto"></div><section id="iniEtq" class="cartao ea oculto"></section>`;
   // um cartão por área
   let gc = '';
   APP.GRUPOS.forEach(([g, nome]) => {
@@ -302,6 +305,7 @@ APP.inicio = function () {
   const q = $('#qIni');
   q.oninput = deb(() => {
     const t = q.value.trim();
+    if (window.EtqAcervo) { if (t) EtqAcervo.sai(); else if (EtqAcervo.ativo()) return; }
     $('#iniGrupos').classList.toggle('oculto', !!t);
     $('#iniLeis').classList.toggle('oculto', !t);
     const n = APP.filtraDiscs($('#iniLeis'), t);
@@ -311,12 +315,12 @@ APP.inicio = function () {
   $('#bBuscaTodas').onclick = () => APP.buscaTodas(q.value.trim());
   $('#bIniCfg').onclick = () => Config.abre();
   $('#bIniPacote').onclick = () => Config.abre('pacotes');
-  $('#bIniEtq').onclick = () => Etq.abre();
   $('#bIniAtualiza').onclick = () => Atualiza.verifica(true);
   $('#bIniNova').onclick = () => Atualiza.dialogoColar(null);
+  if (window.EtqAcervo) EtqAcervo.liga(opt && opt.etq);
 };
 /* redesenha a página que está aberta (inicial ou de uma área) */
-APP.paginaAtual = function () { const m = (location.hash || '').match(/^#\/g\/([\w-]+)$/); if (m) APP.grupo(m[1]); else APP.inicio(); };
+APP.paginaAtual = function () { const m = (location.hash || '').match(/^#\/g\/([\w-]+)$/); if (m) APP.grupo(m[1]); else if (/^#\/etiquetas/.test(location.hash || '')) APP.rota(); else APP.inicio(); };
 /* página de uma área: as disciplinas e as leis (ou as tabelas de precedentes) */
 APP.grupo = function (g) {
   const G = APP.GRUPOS.find(x => x[0] === g);

@@ -39,7 +39,7 @@ P.etiquetas = function () {
   return [...mapa.entries()].map(([c, e]) => ({
     c, t: Object.entries(e.formas).sort((a, b) => b[1] - a[1])[0][0],
     linhas: e.linhas.sort((a, b) => (ord.has(a.k) ? ord.get(a.k) : 1e9) - (ord.has(b.k) ? ord.get(b.k) : 1e9))
-  })).sort((a, b) => a.c.localeCompare(b.c, 'pt', { numeric: true }));
+  })).sort((a, b) => Etq.cmp(a.c, b.c));
 };
 function desenhaEtq(box) {
   const lei = APP.lei, todas = P.etiquetas(), f = ch(P.busca.etq);
@@ -90,8 +90,21 @@ P.aplica = function () {
   });
   if (typeof Busca !== 'undefined') Busca.sumarioFiltro();
 };
+/* abrir uma lei já filtrada por uma etiqueta (vem da lista de etiquetas de todo o acervo) */
+P.pendente = null;
+P.abreFiltrada = function (lei, c, k) { P.pendente = { lei, c }; location.hash = `#/lei/${lei}/${encodeURIComponent(k)}`; };
 /* depois de redesenhar a tabela */
-P.reaplica = function () { if (P.filtro && APP.lei && P.filtro.lei === APP.lei.id) P.aplica(); else if (P.filtro && APP.lei && P.filtro.lei !== APP.lei.id) P.filtro = null; };
+P.reaplica = function () {
+  if (P.pendente && APP.lei && P.pendente.lei === APP.lei.id) {
+    P.filtro = P.pendente; P.pendente = null; P.aplica();
+    const fil = P.etiquetas().find(e => e.c === P.filtro.c);
+    const b = $('#sum .abas button[data-aba="etq"]'); if (b && !b.hidden) b.click();
+    if (fil) aviso(`Na tabela, só ${fil.linhas.length === 1 ? 'a linha' : 'as ' + fil.linhas.length + ' linhas'} com #${fil.t}. Para ver todas: “Mostrar todos”, na aba Etiquetas do sumário.`, 'ok', 6000);
+    return;
+  }
+  P.pendente = null;
+  if (P.filtro && APP.lei && P.filtro.lei === APP.lei.id) P.aplica(); else if (P.filtro && APP.lei && P.filtro.lei !== APP.lei.id) P.filtro = null;
+};
 /* etiqueta posta ou tirada numa linha */
 P.mudouEtq = function () { if (P.filtro) P.aplica(); if (abaAtual() === 'etq') P.desenha('etq'); };
 

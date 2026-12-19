@@ -8,8 +8,13 @@
    ===================================================================== */
 'use strict';
 (function () {
-const Etq = { idx: null };
+const Etq = { idx: null, rev: 0 };
 const ch = t => semAcento(t).replace(/\s+/g, ' ').trim();
+/* ordem alfabética: sem acento e sem as aspas ou sinais do começo (“Quorum” fica no Q) */
+const COL = new Intl.Collator('pt', { numeric: true, sensitivity: 'base' });
+Etq.chave = ch;
+Etq.ordem = c => c.replace(/^[^0-9a-z]+/, '') || c;
+Etq.cmp = (a, b) => COL.compare(Etq.ordem(a), Etq.ordem(b)) || COL.compare(a, b);
 Etq.normal = t => String(t || '').replace(/[\u200b\s]+/g, ' ').replace(/^[#\s,;]+|[\s,;]+$/g, '').trim().slice(0, 80);
 Etq.daLinha = (k, ud) => (((ud || APP.ud || {}).tg || {})[k] || []);
 
@@ -26,7 +31,7 @@ Etq.reconstroi = async function () {
     Object.entries((ud && ud.tg) || {}).forEach(([k, ts]) => { if (ts && ts.length) (m[lei] = m[lei] || {})[k] = ts.slice(); });
   });
   const x = { v: 1, m };
-  await DB.put('kv', 'etiquetas', x);
+  await DB.put('kv', 'etiquetas', x); Etq.idx = x; Etq.rev++;
   if (window.Assuntos) Assuntos.mudouEtq();
   return x;
 };
@@ -34,7 +39,7 @@ Etq.gravaIndice = async function (lei, k, ts) {
   const x = await Etq.indice();
   if (ts && ts.length) (x.m[lei] = x.m[lei] || {})[k] = ts.slice();
   else if (x.m[lei]) { delete x.m[lei][k]; if (!Object.keys(x.m[lei]).length) delete x.m[lei]; }
-  await DB.put('kv', 'etiquetas', x); Etq.idx = x;
+  await DB.put('kv', 'etiquetas', x); Etq.idx = x; Etq.rev++;
   if (window.Assuntos) Assuntos.mudouEtq();
 };
 /* na tabela "Julgados por assunto", a etiqueta é da linha da tabela de origem */
@@ -47,7 +52,7 @@ Etq.todas = function (x) {
     e.n++; e.formas[t] = (e.formas[t] || 0) + 1; cont.set(c, e);
   })));
   return [...cont.entries()].map(([c, e]) => ({ c, t: Object.entries(e.formas).sort((a, b) => b[1] - a[1])[0][0], n: e.n }))
-    .sort((a, b) => a.c.localeCompare(b.c, 'pt', { numeric: true }));
+    .sort((a, b) => Etq.cmp(a.c, b.c));
 };
 
 /* ---------- na tabela ---------- */
@@ -135,7 +140,7 @@ Etq.abre = async function (sel) {
     if (!f && total > LIM) {
       const top = todas.slice().sort((a, b) => b.n - a.n).slice(0, LIM);
       if (atual && !top.some(e => e.c === atual)) { const e = todas.find(y => y.c === atual); if (e) top.push(e); }
-      todas = top.sort((a, b) => a.c.localeCompare(b.c, 'pt', { numeric: true }));
+      todas = top.sort((a, b) => Etq.cmp(a.c, b.c));
     }
     $('#etqTodasN').textContent = !f && total > LIM ? `As ${LIM} etiquetas mais usadas, de ${total}. Escreva acima para procurar entre todas.` : '';
     $('#etqTodas').innerHTML = todas.length ? todas.map(e => `<button class="tg${e.c === atual ? ' on' : ''}" data-c="${esc(e.c)}">${esc(e.t)} <small>${e.n}</small></button>`).join('')
