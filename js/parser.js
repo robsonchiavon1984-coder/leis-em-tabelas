@@ -37,8 +37,8 @@
     return String(h).replace(/<sup>\s*(?:<u>)?\s*o\s*(?:<\/u>)?\s*<\/sup>/gi, 'º').replace(/<sup>\s*(?:<u>)?\s*a\s*(?:<\/u>)?\s*<\/sup>/gi, 'ª').replace(/&nbsp;/g, ' ')
       // artigos revogados numa linha só, separados por quebra ("Art. 3º (Revogado...)<br> Art. 4º (Revogado...)", DL 37): um parágrafo para cada
       .replace(/<br\s*\/?>(\s*)(?=Arts?\.?\s*\d+(?:[^<]|<(?:em|i|b|strong|u)\b[^>]*>|<\/(?:em|i|b|strong|u)>){0,80}?(?:<a[^>]*>)?\s*\(\s*(?:Revogad|Vetad|VETAD|Suprimid))/g, '</p><p>$1')
-      // "At. 248." (Código Eleitoral): erro de digitação no rótulo
-      .replace(/(<p[^>]*>\s*)At\.(\s*\d)/g, '$1Art.$2')
+      // "At. 248.", "Ar. 337." (Código Eleitoral): erro de digitação no rótulo
+      .replace(/(<p[^>]*>\s*)A[tr]\.(\s*\d)/g, '$1Art.$2')
       // dois títulos no mesmo parágrafo centralizado ("TÍTULO II<br> Da Organização...<br> CAPÍTULO I<br> Da Criação...", Lei 9.096): um parágrafo para cada
       .replace(/(<(p|h[1-6])\b[^>]*>)((?:(?!<\/\2>)[\s\S])*?)(<\/\2\s*>)/gi, (m, a, t, c, f) => t.toLowerCase() !== 'p' || /centralizado/.test(a) ? separaNiveis(a, c, f) : m)
       // "Art. 18</span> - A (VETADO)" com id "art18a" (LC 95): o rótulo é "Art. 18-A"
