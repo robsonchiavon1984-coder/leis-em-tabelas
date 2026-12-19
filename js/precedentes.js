@@ -1136,7 +1136,7 @@ Prec.abreSSTJ = function (docId, doc) {
     <p class="mini">O navegador não deixa um site ler outro sozinho; por isso a leitura sai da própria página de súmulas do STJ, pelo favorito abaixo.</p>
     <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${escP(Prec.codigoMarcadorSSTJ())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">Súmulas do STJ → Leis em Tabelas</a></li>
     <li>Clique em <b>Abrir o STJ</b> e espere a página carregar (se aparecer a verificação automática do STJ, aguarde). Na aba do STJ, clique no favorito.</li>
-    <li>Volte para esta aba e acompanhe aqui.</li></ol>
+    <li>Volte para esta aba e acompanhe aqui. Se a verificação do STJ tiver aparecido, ela desfaz a ligação entre as abas: o resultado abre numa nova aba do Leis em Tabelas.</li></ol>
     <p class="st" id="stjSt">${doc.stjEm ? 'Última conferência: ' + dataBR(doc.stjEm) + '. ' : ''}Aguardando o STJ…</p>`,
     [{ t: 'Fechar' }, { t: '↗ Abrir o STJ', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(SCON_SUM_URL, 'lt-stj-sum'); } }]);
 };
