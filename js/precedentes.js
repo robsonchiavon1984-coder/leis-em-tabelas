@@ -30,7 +30,7 @@ Prec.RAMO_STF = {
   'DIREITO PROCESSUAL PENAL MILITAR': 'Direito penal e processual penal militar', 'DIREITO PENAL MILITAR': 'Direito penal e processual penal militar', 'REGISTROS PÚBLICOS': 'Direito notarial e registral'
 };
 /* tabelas de precedentes com busca de temas novos: recursos repetitivos (STJ) e repercussão geral (STF, com e sem RG) */
-Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stj-rqf', 'stf-rg', 'stf-rg-sem', 'stf-sv', 'stf-sumulas', 'stj-sumulas'].includes(lei.fonte));
+Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stj-rqf', 'stf-rg', 'stf-rg-sem', 'stf-sv', 'stf-sumulas', 'stj-sumulas', 'tjsc-sumulas', 'tjsc-irdr', 'tjsc-iac'].includes(lei.fonte));
 Prec.ehRQF = lei => !!(lei && lei.fonte === 'stj-rqf');
 Prec.ehSV = lei => !!(lei && lei.fonte === 'stf-sv');
 Prec.trib = lei => lei && /^stf-/.test(lei.fonte || '') ? 'STF' : 'STJ';
@@ -441,6 +441,7 @@ Prec.abre = async function (docId) {
   if (Prec.ehSV(doc)) return Prec.abreSV(docId, doc);
   if (Prec.ehSumSTF(doc)) return Prec.abreSSTF(docId, doc);
   if (Prec.ehSumSTJ(doc)) return Prec.abreSSTJ(docId, doc);
+  if (Prec.ehTJSC(doc)) return Prec.abreTJSC(docId, doc);
   if (Prec.trib(doc) === 'STF') return Prec.abreSTF(docId, doc);
   const modoSalvo = CFG.stjModo || 'rapido';
   const rqf = Prec.ehRQF(doc);
@@ -476,6 +477,12 @@ Prec.abreSTF = function (docId, doc) {
     [{ t: 'Fechar' }, { t: '↗ Abrir o STF', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(STF_URL, 'lt-stf'); } }]);
 };
 Prec.receber = function (trib) {
+  if (trib === 'TJSC') {
+    /* a aba do TJSC não sabe qual tabela pediu: abre a que estava aberta por último, ou a de súmulas */
+    const ult = (CFG.ultTJSC && APP.leis[CFG.ultTJSC]) ? CFG.ultTJSC : ['ts-sumulas-tjsc', 'ts-irdr-tjsc', 'ts-iac-tjsc'].find(id => APP.leis[id]);
+    if (!ult) { aviso('Importe antes o pacote de súmulas e precedentes do TJSC.', 'aviso'); return; }
+    return Prec.abre(ult);
+  }
   if (trib === 'SSTF' || trib === 'SSTJ') {
     const alvo = trib === 'SSTF' ? 'ts-sumulas-stf' : 'ts-sumulas-stj';
     const r = (CFG.custom || []).find(x => APP.leis[x.id] && x.id === alvo);
@@ -1288,5 +1295,290 @@ window.addEventListener('message', async e => {
     const r = recSTJ; recSTJ = null;
     const doc = await APP.docDe(r.docId);
     Prec.mostraSSTJ(r.docId, Prec.compSSTJ(doc, r), r, doc);
+  }
+});
+
+/* =====================================================================
+   Súmulas e precedentes do TJSC: conferência no site do TJSC.
+   Súmulas: a lista da página de súmulas (e o PDF das que ainda não estão
+   na tabela). IRDR e IAC: as tabelas em PDF do NUGEPNAC, lidas aqui pelo
+   pdf.js com a mesma regra que montou o pacote (js/tjsc-pdf.js).
+   ===================================================================== */
+const TJSC_ORIG = 'https://www.tjsc.jus.br';
+const TJSC_SUM_URL = TJSC_ORIG + '/web/jurisprudencia/sumulas-do-tjsc';
+const TJSC_NUGEP_URL = TJSC_ORIG + '/web/nucleo-de-gerenciamento-de-precedentes-e-acoes-coletivas';
+Prec.TJSC_PDF = {
+  irdr: { rot: 'IRDR', nome: 'IRDR do TJSC', marca: 'IRDR-COMPLETA', url: TJSC_ORIG + '/documents/3133632/3200197/IRDR-COMPLETA/7ab8e228-b5c3-a8ee-8654-2f18a6e23141' },
+  iac: { rot: 'IAC', nome: 'IAC do TJSC', marca: 'IAC-COMPLETA', url: TJSC_ORIG + '/documents/3133632/3200301/IAC-COMPLETA/739851f8-ce56-92f6-ccea-00d665041a96' }
+};
+Prec.ehTJSC = lei => !!(lei && /^tjsc-/.test(lei.fonte || ''));
+Prec.tipoTJSC = lei => ({ 'tjsc-sumulas': 'sumulas', 'tjsc-irdr': 'irdr', 'tjsc-iac': 'iac' })[(lei && lei.fonte) || ''] || '';
+/* o pdf.js só é carregado quando é preciso ler um PDF do TJSC */
+Prec.pdfjs = async function () {
+  if (!window.pdfjsLib) {
+    await new Promise((ok, falha) => { const s = document.createElement('script'); s.src = 'vendor/pdfjs/pdf.min.js'; s.onload = ok; s.onerror = () => falha(new Error('não foi possível carregar o leitor de PDF (vendor/pdfjs)')); document.head.appendChild(s); });
+  }
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+  return window.pdfjsLib;
+};
+Prec.codigoMarcadorTJSC = function () {
+  const f = function () {
+    var APPURL = '__APP__', ORIG = '__ORIG__';
+    var alvo = window.opener && !window.opener.closed ? window.opener : null;
+    if (!alvo) alvo = window.open(APPURL + '#/receber-tjsc', 'leis-em-tabelas');
+    var st = document.getElementById('lt-st');
+    if (!st) { st = document.createElement('div'); st.id = 'lt-st'; st.style.cssText = 'position:fixed;z-index:2147483647;top:12px;right:12px;max-width:380px;background:#1f3a5f;color:#fff;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)'; document.body.appendChild(st); }
+    var fala = function (t) { st.textContent = 'Leis em Tabelas: ' + t; };
+    if (location.origin !== 'https://www.tjsc.jus.br') { fala('abra o site do TJSC (www.tjsc.jus.br) e clique de novo.'); return; }
+    fala('aguardando o Leis em Tabelas…');
+    var envia = function (m) { try { alvo.postMessage(m, ORIG); } catch (e) { } };
+    var comecou = false, iv = setInterval(function () { envia({ lt: 'tjsc-pronto' }); }, 600);
+    setTimeout(function () { clearInterval(iv); if (!comecou) fala('o Leis em Tabelas não respondeu. Abra a tabela do TJSC e use “Conferir no TJSC”.'); }, 30000);
+    var espera = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var pega = async function (u, bin) {
+      for (var k = 0; k < 3; k++) {
+        try { var r = await fetch(u, { credentials: 'same-origin' }); if (!r.ok) throw new Error('HTTP ' + r.status); return bin ? await r.arrayBuffer() : await r.text(); }
+        catch (er) { if (k === 2) throw er; await espera(2000); }
+      }
+    };
+    var limpa = function (s) { return String(s || '').replace(/\s+/g, ' ').trim(); };
+    window.addEventListener('message', async function (e) {
+      if (e.origin !== ORIG || !e.data || e.data.lt !== 'tjsc-ir' || comecou) return;
+      comecou = true; clearInterval(iv); alvo = e.source;
+      var quer = e.data.quer, tem = {}; (e.data.tem || []).forEach(function (n) { tem[n] = 1; });
+      try {
+        if (quer === 'sumulas') {
+          fala('lendo a página de súmulas…');
+          var d = new DOMParser().parseFromString(await pega('/web/jurisprudencia/sumulas-do-tjsc'), 'text/html');
+          var itens = [];
+          Array.prototype.forEach.call(d.querySelectorAll('tbody tr'), function (tr) {
+            var a = tr.querySelector('a[href]'), tds = tr.querySelectorAll('td'); if (!a) return;
+            var tit = limpa(a.textContent.replace(/\(abre em nova aba\/janela\)/, ''));
+            var m = tit.match(/S[úu]mula\s+(\d+)\s*(?:\((.*?)\))?/i); if (!m) return;
+            itens.push({ n: +m[1], obs: m[2] || '', texto: tds[1] ? limpa(tds[1].textContent) : '', href: new URL(a.getAttribute('href'), location.href).href });
+          });
+          if (!itens.length) throw new Error('a página de súmulas veio sem a tabela');
+          var novas = itens.filter(function (o) { return !tem[o.n]; });
+          for (var i = 0; i < novas.length; i++) {
+            fala('lendo o PDF da súmula ' + novas[i].n + ' (' + (i + 1) + ' de ' + novas.length + ')…');
+            try { novas[i].pdf = await pega(novas[i].href, true); } catch (er) { }
+            envia({ lt: 'tjsc-prog', n: i + 1, total: novas.length });
+          }
+          envia({ lt: 'tjsc-sumulas', itens: itens });
+          envia({ lt: 'tjsc-fim', n: itens.length }); fala('pronto: ' + itens.length + ' súmulas lidas. Volte para a aba do Leis em Tabelas.');
+        } else {
+          var cfg = e.data.cfg || {}, url = cfg.url;
+          fala('procurando a tabela ' + cfg.rot + ' do NUGEPNAC…');
+          try {
+            var pg = new DOMParser().parseFromString(await pega('/web/nucleo-de-gerenciamento-de-precedentes-e-acoes-coletivas'), 'text/html');
+            var a2 = Array.prototype.find.call(pg.querySelectorAll('a[href]'), function (a) { return a.getAttribute('href').indexOf(cfg.marca) >= 0; });
+            if (a2) url = new URL(a2.getAttribute('href'), location.href).href;
+          } catch (er) { }
+          fala('baixando a tabela ' + cfg.rot + ' (PDF)…');
+          var buf = await pega(url, true);
+          envia({ lt: 'tjsc-pdf', tipo: quer, url: url, pdf: buf });
+          envia({ lt: 'tjsc-fim' }); fala('pronto: tabela ' + cfg.rot + ' lida. Volte para a aba do Leis em Tabelas.');
+        }
+      } catch (er) { envia({ lt: 'tjsc-erro', erro: String(er) }); fala('não consegui ler o site do TJSC (' + er + '). Tente de novo.'); }
+    });
+  };
+  const orig = location.origin === 'null' ? SITE.replace(/\/[^/]*\/$/, '') : location.origin;
+  const appUrl = location.origin + location.pathname;
+  return 'javascript:(' + f.toString().replace('__APP__', appUrl).replace('__ORIG__', orig) + ')()';
+};
+Prec.abreTJSC = function (docId, doc) {
+  CFG.ultTJSC = docId; salvaCfg();
+  const tipo = Prec.tipoTJSC(doc), sum = tipo === 'sumulas', cfg = Prec.TJSC_PDF[tipo];
+  recSTJ = { docId, trib: 'TJSC', tipo, itens: [], pdf: null, enviada: false };
+  const n = doc.linhas.filter(l => l.t === 'a').length;
+  Dlg.abre('TJSC: conferir', `
+    <p>${sum ? `Vou ler a página de súmulas do TJSC e comparar com esta tabela (${n} súmulas): súmulas novas (com o PDF de cada uma), súmulas revogadas e enunciados com a redação alterada.`
+      : `Vou ler a tabela ${cfg.rot} do Núcleo de Gerenciamento de Precedentes do TJSC (o PDF “${cfg.marca}”) e comparar com esta tabela (${n} temas): temas novos, temas que ganharam tese ou tiveram a tese alterada, temas cancelados e mudanças de situação.`} Nada muda antes de você escolher. Leva menos de 1 minuto.</p>
+    <p class="mini">O navegador não deixa um site ler outro sozinho; por isso a leitura sai do próprio site do TJSC, pelo favorito abaixo (o mesmo serve para as súmulas, o IRDR e o IAC).</p>
+    <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${escP(Prec.codigoMarcadorTJSC())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">TJSC → Leis em Tabelas</a></li>
+    <li>Clique em <b>Abrir o TJSC</b>. Na aba do TJSC, clique no favorito.</li>
+    <li>Volte para esta aba e acompanhe aqui.</li></ol>
+    <p class="st" id="stjSt">${doc.stjEm ? 'Última conferência: ' + dataBR(doc.stjEm) + '. ' : ''}Aguardando o TJSC…</p>`,
+    [{ t: 'Fechar' }, { t: '↗ Abrir o TJSC', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(sum ? TJSC_SUM_URL : TJSC_NUGEP_URL, 'lt-tjsc'); } }]);
+};
+/* ---------- comparação ---------- */
+Prec.porNumero = function (doc) {
+  const porN = new Map();
+  doc.linhas.forEach(l => { if (l.t === 'a') Prec.temasDa(l.r).forEach(n => { if (!porN.has(n)) porN.set(n, []); porN.get(n).push(l); }); });
+  return porN;
+};
+Prec.compTJSCSum = function (doc, itens) {
+  const porN = Prec.porNumero(doc), vistos = new Map();
+  (itens || []).forEach(o => { if (o && o.n) vistos.set(+o.n, o); });
+  const novos = [], mudou = [];
+  [...vistos.values()].sort((a, b) => a.n - b.n).forEach(o => {
+    const rev = /revogad|cancelad/i.test(o.obs || ''), ls = porN.get(+o.n);
+    if (!ls) { novos.push(o); return; }
+    ls.forEach(l => {
+      const st = (l.stj && l.stj.sit) || 'vigente';
+      if (rev) { if (st !== 'revogada' && !/SÚMULA REVOGADA/.test(l.h)) mudou.push({ l, o, tipo: 'revogada' }); return; }
+      if (st === 'vigente' && o.texto && !normT(l.h).includes(normT(o.texto))) mudou.push({ l, o, tipo: 'revista' });
+    });
+  });
+  return { novos, mudou, n: vistos.size };
+};
+Prec.compTJSCTemas = function (doc, rows, tipo) {
+  const porN = Prec.porNumero(doc), novos = [], mudou = [];
+  rows.forEach(o => {
+    const b = TJSCPdf.blocos(o, tipo); if (!b.tema) return;
+    const ls = porN.get(b.tema);
+    if (!ls) { novos.push(b); return; }
+    ls.forEach(l => {
+      const st = l.stj || {};
+      if (b.fora) { if (!/⊘ (CANCELADO|NÃO ADMITIDO)/.test(l.h)) mudou.push({ l, b, tipo: 'cancelado' }); return; }
+      if (!b.pend && (st.pend || /SEM TESE<\/span>/.test(l.h))) { mudou.push({ l, b, tipo: 'tese' }); return; }
+      if (!b.pend && b.tese && !normT(l.h).includes(normT(b.tese).slice(0, 160))) { mudou.push({ l, b, tipo: 'revista' }); return; }
+      if (semAc(st.sit || '') !== semAc(b.sit)) mudou.push({ l, b, tipo: 'situacao' });
+    });
+  });
+  return { novos, mudou, n: rows.length };
+};
+/* assunto de um tema novo: dentro do ramo da matéria do TJSC, o assunto com mais palavras em comum */
+Prec.lugarTJSC = function (doc, b) {
+  const grupos = Prec.gruposDe(doc).filter(g => g.length > 1 && semAc(g[0][1]) === semAc(b.ramo));
+  if (!grupos.length) return null;
+  const sub = { linhas: [] }; let dentro = false;
+  doc.linhas.forEach(l => { if (l.t === 'h' && l.n === 3) dentro = semAc(l.x) === semAc(b.ramo); if (dentro) sub.linhas.push(l); });
+  return Prec.lugarSV(sub, (b.questao || '') + ' ' + (b.tese || ''));
+};
+Prec.mostraTJSC = function (docId, res, doc, tipo) {
+  const sum = tipo === 'sumulas', grupos = Prec.gruposDe(doc);
+  const chave = g => JSON.stringify(g.map(x => [x[0], semAc(x[1])]));
+  const opG = o => {
+    const sug = sum ? Prec.lugarSV(doc, o.texto) : (Prec.lugarTJSC(doc, o) || [[3, o.ramo]]);
+    const achou = grupos.findIndex(g => chave(g) === chave(sug));
+    let h = achou < 0 ? `<option value="r" selected>${escP(sug.map(x => x[1]).join(' › '))} (matéria do TJSC, sem assunto)</option>` : '';
+    h += grupos.map((g, i) => `<option value="${i}"${achou === i ? ' selected' : ''}>${escP(g.map(x => x[1]).join(' › '))}</option>`).join('');
+    return { h, sug };
+  };
+  const lug = {};
+  const itemN = o => {
+    const k = sum ? o.n : o.tema, txt = sum ? o.texto : (o.tese || o.questao), g = opG(o); lug[k] = g.sug;
+    const marca = sum ? (/revogad/i.test(o.obs || '') ? ' <span class="mini">(revogada)</span>' : '') : (o.fora ? ` <span class="mini">(${escP(o.sit.toLowerCase())})</span>` : o.pend ? ' <span class="mini">(sem tese ainda)</span>' : '');
+    return `<div class="stj-it"><label class="lin"><input type="checkbox" data-k="n${k}" checked> <b>${sum ? 'Súmula' : 'Tema'} ${k}</b>${marca} — ${escP(String(txt || '').slice(0, 200))}${String(txt || '').length > 200 ? '…' : ''}</label>
+    <label class="lin mini">Assunto <select data-g="${k}" style="flex:1;max-width:100%">${g.h}</select></label></div>`;
+  };
+  const desc = m => ({ revogada: 'foi revogada', revista: sum ? 'teve a redação alterada' : 'teve a tese alterada', cancelado: 'foi cancelado (ou não admitido)', tese: 'ganhou tese', situacao: 'mudou de situação: ' + (m.b ? m.b.sit : '') })[m.tipo];
+  const itemM = m => `<label class="lin stj-it"><input type="checkbox" data-k="m${escP(m.l.id)}" checked> <b>${escP(m.l.r)}</b> <span class="mini">${escP(desc(m))}</span></label>`;
+  const nada = !res.novos.length && !res.mudou.length;
+  Dlg.abre(`TJSC: resultado`, `
+    <p>${res.n} ${sum ? 'súmula(s) lidas' : 'tema(s) lidos'} no TJSC em ${dataBR(hoje())}.</p>
+    ${nada ? '<p>A tabela já está em dia: nada novo e nenhuma mudança.</p>' : ''}
+    ${res.novos.length ? `<section><h4>${sum ? 'Súmulas novas' : 'Temas novos'} (${res.novos.length})</h4><div class="stj-lista">${res.novos.map(itemN).join('')}</div></section>` : ''}
+    ${res.mudou.length ? `<section><h4>${sum ? 'Súmulas' : 'Temas'} da tabela que mudaram (${res.mudou.length})</h4><div class="stj-lista">${res.mudou.map(itemM).join('')}</div></section>` : ''}
+    ${nada ? '' : `<p class="mini">${sum ? 'As novas entram no assunto escolhido, na ordem numérica, com o documento da súmula e o link para o PDF na coluna de julgados.' : 'Os novos entram no assunto escolhido, na ordem numérica, com a questão submetida a julgamento, o processo, o órgão, o relator, a situação e a suspensão de processos.'} Ficam marcados como “texto alterado”, como nas leis, até você marcar como visto.</p>`}`,
+    nada ? [{ t: 'Fechar' }] : [{ t: 'Agora não' }, { t: 'Incorporar as marcadas', pri: true, fn: async () => {
+      const escolha = new Set([...document.querySelectorAll('#dlg .stj-it input:checked')].map(x => x.dataset.k));
+      const lugares = {};
+      document.querySelectorAll('#dlg select[data-g]').forEach(sl => { lugares[sl.dataset.g] = sl.value === 'r' ? lug[sl.dataset.g] : grupos[+sl.value]; });
+      const feito = await Prec.incorporaTJSC(docId, res, escolha, lugares, tipo);
+      aviso(`Tabela atualizada: ${feito.novos.length} ${sum ? 'súmula(s) nova(s)' : 'tema(s) novo(s)'}, ${feito.outros.length} com mudança.`, 'ok', 8000);
+    } }]);
+};
+Prec.blocosSumTJSC = function (o) {
+  const ps = o.pars || [];
+  let html = '';
+  const m = ps.length ? ps[0].match(/^\s*S[ÚU]MULA\s+\d+\s*[-–]+\s*(.+?)\s*(?:\(RETIFICADA\))?\s*$/i) : null;
+  if (m) html += `<p>${escP(m[1].replace(/\b(CIVIL|COMERCIAL|PÚBLICO|PUBLICO)\b/g, w => w.charAt(0) + w.slice(1).toLowerCase()))}.</p>`;
+  const corpo = ps.slice(1).filter(p => !normT(o.texto).includes(normT(p)) || normT(p).length < 20);
+  if (corpo.length) html += '<details class="rec"><summary>Documento da súmula no TJSC (íntegra)</summary>' + corpo.map(p => `<p>${escP(p)}</p>`).join('') + '</details>';
+  if (o.href) html += `<p><a href="${escP(o.href)}" target="_blank" rel="noopener">PDF da súmula no site do TJSC ↗</a></p>`;
+  return html;
+};
+Prec.incorporaTJSC = async function (docId, res, escolha, lugares, tipo) {
+  const c = await DB.get('leis', docId); const doc = c.doc;
+  const ud = (APP.lei && APP.lei.id === docId && APP.ud) ? APP.ud : await APP.udDe(docId);
+  const feito = { novos: [], outros: [] }, sum = tipo === 'sumulas';
+  for (const o of res.novos) {
+    const k = sum ? o.n : o.tema;
+    if (escolha && !escolha.has('n' + k)) continue;
+    const id = (sum ? 's' : 't') + k; if (doc.linhas.some(l => l.id === id)) continue;
+    let linha, cel;
+    if (sum) {
+      const rev = /revogad|cancelad/i.test(o.obs || '');
+      linha = { t: 'a', id, r: 'Súmula ' + k, h: (rev ? '<p><span class="sb sb-superado">⊘ SÚMULA REVOGADA</span> Consta como revogada na página de súmulas do TJSC.</p>' : '') + '<p>' + escP(o.texto) + '</p>', add: hoje(), stj: { sit: rev ? 'revogada' : 'vigente' } };
+      cel = { jur: Prec.blocosSumTJSC(o) };
+    } else {
+      linha = { t: 'a', id, r: 'Tema ' + k, h: o.h, add: hoje(), stj: { sit: o.sit, pend: o.pend } };
+      cel = { an: o.an, jur: o.jur };
+    }
+    linha.grp = (lugares && lugares[k]) || (sum ? Prec.lugarSV(doc, o.texto) : [[3, o.ramo]]);
+    Prec.poeNoGrupo(doc, linha, linha.grp); Prec.ordena(doc);
+    const cu = ud.c[id] = ud.c[id] || {};
+    if (cel.an) cu.an = (cu.an || '') + cel.an;
+    if (cel.jur) cu.jur = (cu.jur || '') + cel.jur;
+    ud.alt[id] = hoje(); feito.novos.push(linha);
+  }
+  for (const m of res.mudou) {
+    if (escolha && !escolha.has('m' + m.l.id)) continue;
+    const l = doc.linhas.find(x => x.id === m.l.id); if (!l) continue;
+    const cu = ud.c[l.id] = ud.c[l.id] || {};
+    let novo = '';
+    if (m.tipo === 'revogada') { novo = '<p><span class="sb sb-superado">⊘ SÚMULA REVOGADA</span> Consta como revogada na página de súmulas do TJSC.</p>'; l.stj = Object.assign({}, l.stj || {}, { sit: 'revogada' }); }
+    else if (m.tipo === 'revista' && sum) novo = '<p><span class="sb sb-atencao">⚠\ufe0e REDAÇÃO ALTERADA</span> Redação atual na página de súmulas do TJSC:</p><p>' + escP(m.o.texto) + '</p><p><u>Redação anterior</u></p>';
+    else if (m.tipo === 'revista') { novo = '<p><span class="sb sb-atencao">⚠\ufe0e TESE ALTERADA</span> Tese atual na tabela do TJSC:</p>' + m.b.h + '<p><u>Tese anterior</u></p>'; }
+    else if (m.tipo === 'cancelado') {
+      novo = `<p><span class="sb sb-superado">⊘ ${m.b.canc ? 'CANCELADO' : 'NÃO ADMITIDO'}</span> Consta assim na tabela do TJSC (${escP(m.b.sit)}).</p>`;
+      if (/<summary>Decisão<\/summary>/.test(m.b.jur)) cu.jur = (cu.jur || '') + (m.b.jur.match(/<details class="rec"><summary>Decisão<\/summary>.*?<\/details>/) || [''])[0];
+    }
+    if (m.tipo === 'tese') {
+      l.h = m.b.h;
+      if (m.b.an && !/Questão submetida a julgamento/.test(cu.an || '')) cu.an = m.b.an + (cu.an || '');
+      if (cu.txt != null) delete cu.txt;
+    } else if (novo) { l.h = novo + l.h; if (cu.txt != null) cu.txt = novo + cu.txt; }
+    if (!sum) {
+      cu.jur = (cu.jur || '') + `<p>Situação no TJSC em ${dataBR(hoje())}: ${escP(m.b.sit)}.</p>`;
+      l.stj = Object.assign({}, l.stj || {}, { sit: m.b.sit, pend: m.b.pend });
+    }
+    l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
+  }
+  doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
+  const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
+  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
+  if (window.Vinc) Vinc.reconstroi();
+  return feito;
+};
+window.addEventListener('message', async e => {
+  if (e.origin !== TJSC_ORIG || !e.data || !/^tjsc-/.test(e.data.lt || '')) return;
+  const m = e.data;
+  if (!recSTJ || recSTJ.trib !== 'TJSC') return;
+  if (m.lt === 'tjsc-pronto') {
+    if (recSTJ.enviada) return; recSTJ.enviada = true;
+    const doc = await APP.docDe(recSTJ.docId);
+    const tem = []; doc.linhas.forEach(l => { if (l.t === 'a') tem.push(...Prec.temasDa(l.r)); });
+    e.source.postMessage({ lt: 'tjsc-ir', quer: recSTJ.tipo, tem, cfg: Prec.TJSC_PDF[recSTJ.tipo] || null }, TJSC_ORIG); stjSt('TJSC conectado. Lendo…'); return;
+  }
+  if (m.lt === 'tjsc-sumulas' && Array.isArray(m.itens)) { recSTJ.itens = m.itens; return; }
+  if (m.lt === 'tjsc-pdf' && m.pdf) { recSTJ.pdf = m.pdf; recSTJ.url = m.url; return; }
+  if (m.lt === 'tjsc-prog') { stjSt(`Lendo no TJSC o PDF das súmulas novas: ${m.n} de ${m.total}…`); return; }
+  if (m.lt === 'tjsc-erro') { stjSt('Não deu para ler o site do TJSC: ' + m.erro + '. Tente de novo.'); recSTJ.enviada = false; return; }
+  if (m.lt === 'tjsc-fim') {
+    const r = recSTJ; recSTJ = null;
+    const doc = await APP.docDe(r.docId);
+    try {
+      if (r.tipo === 'sumulas') {
+        const ja = new Set(); doc.linhas.forEach(l => { if (l.t === 'a') Prec.temasDa(l.r).forEach(n => ja.add(n)); });
+        const comPdf = r.itens.filter(o => o.pdf && !ja.has(+o.n));
+        if (comPdf.length) {
+          stjSt('Lendo os PDFs das súmulas novas…');
+          const pdfjs = await Prec.pdfjs();
+          for (const o of comPdf) { try { o.pars = await TJSCPdf.textoPdf(pdfjs, new Uint8Array(o.pdf)); } catch (er) { o.pars = []; } delete o.pdf; }
+        }
+        Prec.mostraTJSC(r.docId, Prec.compTJSCSum(doc, r.itens), doc, 'sumulas');
+      } else {
+        if (!r.pdf) throw new Error('o PDF da tabela não chegou');
+        stjSt('Lendo a tabela em PDF…');
+        const rows = await TJSCPdf.lePdf(await Prec.pdfjs(), new Uint8Array(r.pdf), r.tipo);
+        if (!rows.length) throw new Error('não encontrei temas no PDF (o modelo da tabela pode ter mudado)');
+        Prec.mostraTJSC(r.docId, Prec.compTJSCTemas(doc, rows, r.tipo), doc, r.tipo);
+      }
+    } catch (er) { stjSt('Não deu para ler o resultado do TJSC: ' + (er.message || er) + '.'); aviso('TJSC: ' + (er.message || er), 'aviso', 8000); }
   }
 });
