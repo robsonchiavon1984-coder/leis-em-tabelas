@@ -43,7 +43,7 @@
 <nav id="sum" aria-label="Sumário de artigos">
  <div class="sum-cab">
   <div class="sum-tt"><span id="sumTit">Sumário</span><button class="bt ico" id="bSumX" title="Fechar o sumário" style="width:28px;min-height:28px;background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.2)">×</button></div>
-  <div class="abas"><button data-aba="art" class="on">Artigos</button><button data-aba="est">Estrutura</button></div>
+  <div class="abas"><button data-aba="art" class="on">Artigos</button><button data-aba="est">Estrutura</button><button data-aba="etq" title="As etiquetas desta lei, em ordem alfabética, com busca">Etiquetas</button><button data-aba="prec" title="Súmulas, teses e enunciados ligados a artigos desta lei">Precedentes</button></div>
   <form class="ir" id="irForm"><input id="irArt" inputmode="text" placeholder="Ir para o art. (ex.: 5, 1.358-A)" autocomplete="off"><button type="submit">Ir</button></form>
   <div class="prog" id="sumProg"><span>0%</span><i><b style="width:0"></b></i></div>
  </div>
@@ -198,6 +198,7 @@
 <script src="js/precedentes.js"></script>
 <script src="js/etiquetas.js"></script>
 <script src="js/assuntos.js"></script>
+<script src="js/painel-lei.js"></script>
 <script>APP.inicia()</script>
 </body>
 </html>

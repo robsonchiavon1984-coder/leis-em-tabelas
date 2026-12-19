@@ -578,6 +578,7 @@ APP.desenhaLei = function () {
   liga('#bLeiWord', () => APP.exportaWord());
   const bv = $('#bAltVisto'); if (bv) bv.onclick = () => { ud.alt = {}; APP.salvaUD(); APP.redesenhaMantendo(); };
   if (lei.virtual && window.Assuntos) Assuntos.liga();
+  if (window.PainelLei) PainelLei.reaplica();   // "só os artigos com a etiqueta" continua
 };
 APP.redesenhaMantendo = function () {
   const y = window.scrollY; const at = APP.artAtual;
@@ -590,6 +591,10 @@ APP.redesenhaMantendo = function () {
 let abaSum = 'art';
 APP.sumario = function () {
   const lei = APP.lei, ud = APP.ud;
+  /* abas "Etiquetas" e "Precedentes": só onde fazem sentido (não na tabela por assunto; precedentes não numa tabela de precedentes) */
+  const ab = window.PainelLei ? PainelLei.abas(lei) : { etq: false, prec: false };
+  ['etq', 'prec'].forEach(a => { const b = $(`#sum .abas button[data-aba="${a}"]`); if (b) b.hidden = !ab[a]; });
+  if ((abaSum === 'etq' || abaSum === 'prec') && !ab[abaSum]) { abaSum = 'art'; $$('#sum .abas button').forEach(x => x.classList.toggle('on', x.dataset.aba === 'art')); }
   if (lei.virtual && window.Assuntos) { Assuntos.sumario(abaSum); return; }
   const bEst = $('#sum .abas button[data-aba="est"]'); if (bEst && bEst.textContent !== 'Estrutura') bEst.textContent = 'Estrutura';
   const arts = lei.linhas.filter(l => l.t !== 'h');
@@ -599,6 +604,7 @@ APP.sumario = function () {
   const bArt = $('#sum .abas button[data-aba="art"]'); if (bArt && bArt.textContent !== rot) bArt.textContent = rot;
   const ir = $('#irArt'), ex = !ord ? 0 : arts.some(l => Prec.temasDa(l.r).includes(701)) ? 701 : (Prec.temasDa((arts.find(l => Prec.temasDa(l.r).length) || {}).r)[0] || 1);
   if (ir) ir.placeholder = !lei.rotulo ? 'Ir para o art. (ex.: 5, 1.358-A)' : lei.rotulo === 'temas' ? `Ir para o tema (ex.: ${ex || 701})` : lei.rotulo === 'súmulas' ? `Ir para a súmula (ex.: ${arts.some(l => Prec.temasDa(l.r).includes(13)) ? 13 : ex || 1})` : lei.rotulo === 'enunciados' ? `Ir para o enunciado (ex.: ${arts.some(l => Prec.temasDa(l.r).includes(13)) ? 13 : ex || 1})` : `Ir para (número ou rótulo)`;
+  if (abaSum === 'etq' || abaSum === 'prec') { PainelLei.desenha(abaSum); return; }
   const lk = l => `<a href="#/lei/${lei.id}/${encodeURIComponent(l.id)}" data-id="${esc(l.id)}" class="${l.rv ? 'rv' : ''}">${esc(l.r || l.id)}${ud.c[l.id] && Object.values(ud.c[l.id]).some(v => v) ? '<span class="an" title="tem anotação"></span>' : ''}${ud.est[l.id] ? '<span class="ok">✓</span>' : ''}</a>`;
   let h = '';
   if (abaSum === 'art') h = (ord ? arts.slice().sort(Prec.cmpRot) : arts).map(lk).join('');
@@ -652,7 +658,7 @@ APP.vaiPara = function (id, inicial) {
     if (alvo) el = document.getElementById(domId(alvo));
   }
   if (!el) { aviso((APP.lei.rotulo === 'temas' ? 'Tema não encontrado nesta tabela: ' : APP.lei.rotulo === 'súmulas' ? 'Súmula não encontrada nesta tabela: ' : APP.lei.rotulo === 'enunciados' ? 'Enunciado não encontrado nesta tabela: ' : APP.lei.rotulo ? 'Não encontrado nesta tabela: ' : 'Artigo não encontrado nesta lei: ') + id, 'aviso'); return false; }
-  if (el.classList.contains('fora')) Busca.filtro(false, false); // escondida pelo filtro da busca
+  if (el.classList.contains('fora')) { if (window.PainelLei) PainelLei.solta(true); Busca.filtro(false, false); } // escondida pelo filtro da busca ou da etiqueta
   if (el.classList.contains('rv') && !CFG.revogados) { document.body.classList.remove('sem-revogados'); }
   const alvoY = () => el.getBoundingClientRect().top + window.scrollY - parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) - 46;
   window.scrollTo(0, alvoY());
@@ -704,7 +710,7 @@ document.addEventListener('click', e => {
   const cm = t.closest('#tab .ln.cab .cm');
   if (cm) { APP.menuColuna(+cm.dataset.ci, cm); return; }
   const lk = t.closest('#sumLista a');
-  if (lk && !lk.dataset.as) { e.preventDefault(); history.replaceState(null, '', lk.getAttribute('href')); APP.vaiPara(lk.dataset.id); return; }
+  if (lk && lk.dataset.id && !lk.dataset.as) { e.preventDefault(); history.replaceState(null, '', lk.getAttribute('href')); APP.vaiPara(lk.dataset.id); return; }
   const vinc = t.closest('#tab .c.ed a[href^="#/lei/"]');
   if (vinc && !t.closest('[contenteditable=true]')) { /* deixa a rota cuidar */ return; }
   if (!t.closest('#menu')) Menu.fecha();
@@ -1094,6 +1100,7 @@ Busca.sumarioFiltro = function () {
   $$('#sumLista a[data-id]').forEach(a => a.classList.toggle('fora', fora.has(a.dataset.id)));
 };
 Busca.faz = function (termo, semRolar) {
+  if (termo && window.PainelLei && PainelLei.filtro) PainelLei.solta();   // a busca por palavra substitui o filtro da etiqueta
   Busca.limpa(); Busca.termo = termo;
   if (!termo || termo.length < 2) return;
   const t = semAcento(termo);

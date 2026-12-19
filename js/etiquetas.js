@@ -71,6 +71,7 @@ Etq.poe = async function (k, ts) {
   const [li, ki] = chaveIdx(lei, k);
   await Etq.gravaIndice(li, ki, ts);
   Etq.pinta(k);
+  if (window.PainelLei) PainelLei.mudouEtq();
 };
 /* diálogo da linha: incluir e tirar etiquetas */
 Etq.edita = async function (k) {

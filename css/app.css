@@ -60,8 +60,9 @@ body.sum-fechado #sum{transform:translateX(calc(-100% - 24px))}
 #sum .sum-cab{padding:12px 12px 8px;border-bottom:1px solid rgba(255,255,255,.09)}
 #sum .sum-tt{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14.5px;margin-bottom:8px}
 #sum .sum-tt span{flex:1}
-#sum .abas{display:flex;padding:3px;border-radius:11px;background:rgba(0,0,0,.22);margin-bottom:8px}
-#sum .abas button{flex:1;border:0;background:transparent;color:#b9cbdc;border-radius:8px;padding:5px 4px;font-size:13px}
+#sum .abas{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:2px;padding:3px;border-radius:11px;background:rgba(0,0,0,.22);margin-bottom:8px}
+#sum .abas button{border:0;background:transparent;color:#b9cbdc;border-radius:8px;padding:5px 4px;font-size:13px}
+#sum .abas button[hidden]{display:none}
 #sum .abas button.on{background:rgba(255,255,255,.16);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
 #sum .ir{display:flex;gap:6px}
 #sum .ir input{flex:1;min-width:0;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.09);color:#fff;padding:7px 9px}
@@ -488,3 +489,29 @@ body.redim-sum #sum,body.redim-sum main{transition:none!important}
 .c.ed .pk[data-src="sb"]{border-left:0;padding:0;margin:0 0 .45em}
 .c.ed .pk[data-src="sb"] p{margin:0;line-height:1.9}
 @media print{.c.txt a.rem{text-decoration:none}}
+
+/* abas "Etiquetas" e "Precedentes" do sumário */
+#sum .pl-topo{position:sticky;top:-6px;z-index:2;padding:6px 6px 4px;margin:-6px -6px 4px;background:rgb(38,60,92)}
+:root[data-theme=dark] #sum .pl-topo{background:rgb(16,22,30)}
+#sum .pl-topo input{width:100%;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.09);color:#fff;padding:7px 9px;font-size:13.5px}
+#sum .pl-topo input::placeholder{color:#9fb0c2}
+#sum .pl-cab{margin:6px 4px 0;font-size:11.5px;color:#9fb6cc}
+#sum .pl-vazio{padding:10px;font-size:12.5px;color:#b9cbdc;line-height:1.45}
+#sum .pl-ban{margin:2px 2px 8px;padding:8px 10px;border-radius:10px;background:rgba(127,200,205,.16);font-size:12.5px;line-height:1.4;color:#e9f0f7}
+#sum .pl-ban button,#sum .pl-filtra{border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:2px 8px;font-size:12px;cursor:pointer}
+#sum .pl-ban button{margin-top:6px;display:block}
+#sum details.pl-tg>summary,#sum details.pl-gr>summary{display:flex;align-items:center;gap:6px}
+#sum .pl-tn{flex:1;min-width:0}
+#sum details.pl-tg.on>summary{background:rgba(127,200,205,.18)}
+#sum .pl-n{margin-left:auto;font-size:11.5px;color:#9fb6cc;background:rgba(255,255,255,.08);border-radius:999px;padding:0 7px;flex:0 0 auto}
+#sum .pl-arts{display:flex;flex-wrap:wrap;gap:3px;padding:3px 4px 7px 16px}
+#sum .pl-arts a{display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:12.5px}
+#sum .pl-arts .pl-filtra{flex-basis:100%;margin:2px 0 4px;text-align:left;width:max-content}
+#sum details.pl-gr>summary{font-weight:600;position:sticky;top:62px;z-index:1;background:rgb(46,70,104);border-radius:8px}
+:root[data-theme=dark] #sum details.pl-gr>summary{background:rgb(26,34,44)}
+#sum details.pl-gr>div,#sum .pl-pr{border:0}
+#sum .pl-pr{padding:5px 6px 2px 16px;border-bottom:1px solid rgba(255,255,255,.06)}
+#sum .pl-pr.rv{opacity:.6}
+#sum .lista a.pl-r{display:inline;padding:0;font-weight:600;color:#fff;font-size:13px}
+#sum .pl-tx{display:block;font-size:12px;line-height:1.4;color:#b9cbdc;margin:2px 0 3px}
+#sum .pl-pr .pl-arts{padding-left:0}
