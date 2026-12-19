@@ -44,6 +44,12 @@
       // "Art. 18</span> - A (VETADO)" com id "art18a" (LC 95): o rótulo é "Art. 18-A"
       .replace(/<p id="art(\d+)([a-z])">(\s*<span class="rotulo">[^<]*?Art\.?\s*\1)(\s*<\/span>)\s*-\s*([A-Za-z])(?=[\s(])/g, (m, n, l, a, b, L) => L.toLowerCase() === l ? a + '-' + L.toUpperCase() + b + ' ' : m);
   }
+  const RE_MP_EM_CURSO = /^\s*\d+\s*(?:Artigos?|Par[áa]grafos?|Incisos?|Al[íi]neas?|Itens?)\b.{0,80}?(?:alterad|acrescentad|revogad|inclu[íi]d).{0,40}?pel[ao]\s+Medida\s+Provis[óo]ria/i;
+  /* artigo que só tem rótulos e a nota de revogação ("Art. 122 (Revogado...) Parágrafo único. (Revogado...)") */
+  function ehToco(l) {
+    const t = l.h.replace(/<span class="nt">.*?<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/Par[áa]grafo\s+[úu]nico|§\s*\d+\s*[º°o]?|\b[IVXLC]+\s*[-–]|\b[a-z]\)/g, ' ');
+    return !t.replace(/[\s.;:,–\-()]+/g, '') && l.h.includes('Revogad');
+  }
   function arrumaTitulo(x) {
     x = x.normalize('NFC');   // "Sec\u0327a\u0303o IV-A" (Lei 11.101): letras compostas
     // letra separada do resto da palavra no Portal ("Do D ireito", "D o Direito à Cultura": Estatuto da Juventude; "Comp osição": Lei 13.675)
@@ -396,6 +402,8 @@
       let txt = ws(textoBloco(bl, kind === 'table'));
       if (!txt && (kind !== 'table' || !bl.querySelector('img,td'))) continue;
       if (modo === 'fim' && /\bpromulgo\b/i.test(txt) && /\bvet[oa]|\bvetad|\bmantev|\bmantid/i.test(txt)) { modo = 'veto'; cur = null; continue; }
+      // notas de rodapé depois da assinatura com o texto de medida provisória "em curso" (Lei 8.212): não são da lei
+      if (modo === 'fim' && RE_MP_EM_CURSO.test(txt)) { modo = 'veto'; cur = null; continue; }
       if ((temClasse(bl, FIM) || (bl.querySelector('.data-assinatura,.referenda') && txt.length < 400)) && !(kind === 'p' && rotuloArt(bl))) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
       if (kind === 'p' && txt.length < 200 && /^(Bras[íi]lia|Rio de Janeiro|Florian[óo]polis|Porto Alegre|Pal[áa]cio)\b.{0,80}\d{4}/.test(txt)) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
       let abre = !!txt && '“"‘«'.includes(txt[0]) && !termoEntreAspas(txt);
@@ -502,6 +510,15 @@
       }
       out.push(l);
     }
+    // artigo revogado e depois restabelecido com outro texto (Lei 8.213, art. 122): o Portal mostra os dois; fica o vigente, com o id do artigo
+    const pos = new Map(); out.forEach((l, i) => { if (l.t === 'a') pos.set(l.id, i); });
+    out.forEach(l => {
+      if (l && l.t === 'a' && l.id.endsWith('~2')) {
+        const j = pos.get(l.id.slice(0, -2));
+        if (j !== undefined && out[j] && ehToco(out[j]) && !ehToco(l)) { out[j] = null; l.id = l.id.slice(0, -2); }
+      }
+    });
+    for (let i = out.length - 1; i >= 0; i--) if (!out[i]) out.splice(i, 1);
     while (out.length && out[out.length - 1].t === 'h') out.pop();
     if (!out.some(l => l.t !== 'h')) out.splice(0, out.length, { t: 'x', id: 'texto', r: 'Texto', h: marcaNotas(limpa(raiz)) });
     return out;

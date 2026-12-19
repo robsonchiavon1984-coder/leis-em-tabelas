@@ -45,7 +45,9 @@
   'cf', 'l9868', 'l9882', 'l12016', 'l9507', 'l13300', 'l4717', 'l11417', 'l1079', 'l8038', 'l11107', 'l9096', 'l14701', 'l12527', 'lc95',
   'l12562', 'l1579', 'lc80', 'l8625', 'lc75', 'lc73', 'l8906', 'l9709', 'l13675', 'l8629', 'l12852',
   /* Direito Eleitoral */
-  'l4737', 'l9504', 'lc64', 'l6091', 'l6996', 'lc86', 'lc135', 'restse23610'];
+  'l4737', 'l9504', 'lc64', 'l6091', 'l6996', 'lc86', 'lc135', 'restse23610',
+  /* Direito Previdenciário */
+  'l8213', 'l8212', 'd3048', 'ec103', 'lc142', 'l9717', 'lc108', 'lc109', 'l12618', 'l9796', 'l8080'];
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![A-Za-zà-úÀ-Ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.(?=\s*\d)|[Aa]rtigos?(?=\s+\d))\s*` + NUM + String.raw`((?:(?:\s*,\s*§\s*\d+\s?[º°o]?(?=\s*,))?\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\d)(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
@@ -72,6 +74,8 @@
   }
   /* lei citada logo depois, sem preposição: "art. 245, § 3º, Código Eleitoral"; "art. 148, § 1º Lei nº 4.737" */
   const RE_OUTRA_DIRETO = /^\s*,?\s*((?:C[óo]digo\s+(?:Eleitoral|Civil|Penal|de\s+Processo|Tribut[áa]rio|de\s+Defesa|Florestal|Brasileiro|de\s+Tr[âa]nsito)|Lei\s+(?:Complementar\s+)?n[º°o.]|Decreto(?:-Lei)?\s+n[º°o.]|Constitui[çc][ãa]o\s+Federal)[\s\S]{0,140})/;
+  /* "art. 1º e às sanções dos arts. 4º e 7º do Decreto-lei nº 368": o primeiro, sem dizer de que lei, é da lei citada logo depois */
+  const RE_SEGUE_OUTRA = /^\s*,?\s*(?:e|ou)\s+(?:(?!d[eê]st[ae]\b)[^.;:\n]){0,45}?\b(?:[Aa]rts?\.|[Aa]rtigos?)\s*\d(?:(?!d[eê]st[ae]\b|\b[Aa]rt)[^.;:\n]){0,45}?\b(?:d[oa]s?|n[oa]s?)\s+((?:(?:Lei\s+Complementar|Decreto-[Ll]ei|Decreto|Lei)\s*(?:n\s*[º°o.]*\s*)?\d|C[óo]digo|Constitui|Consolida|CLT|Estatuto|Medida)[\s\S]{0,140})/;
   const RE_MESMA = /^\s*,?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:deste|desta)\s+(?:C[óo]digo|Lei|Decreto|Estatuto|Conven[çc][ãa]o|Regulamento|Consolida[çc][ãa]o|Resolu[çc][ãa]o|Provimento|Medida|Protocolo)\b/i;
   const RE_OUTRA = /^\s*(?:,|\.(?=\s*d[oa]s?\s))?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao|de\s+suas?)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Disposi[çc][õo]es\s+(?:Constitucionais\s+)?Transit|Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|ADCT|Marco\s+Civil|LGPD|Introdu[çc][ãa]o\s+(?:a[os]?|d[oa]|às)\s+(?:C[óo]digo|Normas)|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|Instru[çc][ãa]o|Portaria|Circular|Regimento|S[úu]mula|legisla[çc][ãa]o)[\s\S]{0,140})/i;
   const anoDe = nome => { const m = String(nome || '').match(/\/(\d{4})\b/) || String(nome || '').match(/\b(1[89]\d\d|20\d\d)\b/); return m ? +m[1] : 0; };
@@ -270,6 +274,7 @@
             if (pre) { const x = outraLei(pre[1], anoEm(ini), tem, T.slice(0, ini)); if (!x) continue; lei = x; }
             else if (pl !== undefined) { const x = pl ? outraLei(pl, anoEm(ini), tem, T.slice(0, ini)) : null; if (!x) continue; lei = x; }
             else if (RE_OUTRA_DIRETO.test(depois)) { const x = outraLei(depois.match(RE_OUTRA_DIRETO)[1], anoEm(ini), tem, T.slice(0, ini)); if (!x) continue; lei = x; }
+            else if (RE_SEGUE_OUTRA.test(depois)) { const x = outraLei(depois.match(RE_SEGUE_OUTRA)[1], anoEm(ini), tem, T.slice(0, ini)); if (!x) continue; lei = x; }
             else if (altera) continue;
           }
         }
