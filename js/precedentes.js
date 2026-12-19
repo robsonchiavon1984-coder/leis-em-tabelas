@@ -35,9 +35,11 @@ Prec.ehRQF = lei => !!(lei && lei.fonte === 'stj-rqf');
 Prec.ehSV = lei => !!(lei && lei.fonte === 'stf-sv');
 Prec.trib = lei => lei && /^stf-/.test(lei.fonte || '') ? 'STF' : 'STJ';
 /* números da linha: "Tema 701", "Temas 1 e 2", "Súmula 13" */
-Prec.temasDa = r => /^\s*(Temas?|S[úu]mulas?)\b/i.test(String(r || '')) ? (String(r).replace(/(\d)\.(\d{3})/g, '$1$2').match(/\d+/g) || []).map(Number) : [];
+Prec.temasDa = r => /^\s*(Temas?|S[úu]mulas?|Enunciados?)\b/i.test(String(r || '')) ? (String(r).replace(/(\d)\.(\d{3})/g, '$1$2').match(/\d+/g) || []).map(Number) : [];
 /* nomes da unidade da tabela (tema ou súmula), para os textos da tela */
-Prec.uni = lei => (lei && lei.rotulo === 'súmulas')
+Prec.uni = lei => (lei && lei.rotulo === 'enunciados')
+  ? { s: 'enunciado', p: 'enunciados', P: 'Enunciado', um: 'um enunciado', este: 'este enunciado', ele: 'ele', o: 'o' }
+  : (lei && lei.rotulo === 'súmulas')
   ? { s: 'súmula', p: 'súmulas', P: 'Súmula', um: 'uma súmula', este: 'esta súmula', ele: 'ela', o: 'a' }
   : { s: 'tema', p: 'temas', P: 'Tema', um: 'um tema', este: 'este tema', ele: 'ele', o: 'o' };
 /* ---------- ordem da tabela: assuntos em ordem alfabética e, dentro de cada um, temas em ordem numérica ---------- */
