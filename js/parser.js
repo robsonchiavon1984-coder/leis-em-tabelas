@@ -38,8 +38,34 @@
       // artigos revogados numa linha só, separados por quebra ("Art. 3º (Revogado...)<br> Art. 4º (Revogado...)", DL 37): um parágrafo para cada
       .replace(/<br\s*\/?>(\s*)(?=Arts?\.?\s*\d+(?:[^<]|<(?:em|i|b|strong|u)\b[^>]*>|<\/(?:em|i|b|strong|u)>){0,80}?(?:<a[^>]*>)?\s*\(\s*(?:Revogad|Vetad|VETAD|Suprimid))/g, '</p><p>$1')
       // "At. 248." (Código Eleitoral): erro de digitação no rótulo
-      .replace(/(<p[^>]*>\s*)At\.(\s*\d)/g, '$1Art.$2');
+      .replace(/(<p[^>]*>\s*)At\.(\s*\d)/g, '$1Art.$2')
+      // dois títulos no mesmo parágrafo centralizado ("TÍTULO II<br> Da Organização...<br> CAPÍTULO I<br> Da Criação...", Lei 9.096): um parágrafo para cada
+      .replace(/(<(p|h[1-6])\b[^>]*>)((?:(?!<\/\2>)[\s\S])*?)(<\/\2\s*>)/gi, (m, a, t, c, f) => t.toLowerCase() !== 'p' || /centralizado/.test(a) ? separaNiveis(a, c, f) : m)
+      // "Art. 18</span> - A (VETADO)" com id "art18a" (LC 95): o rótulo é "Art. 18-A"
+      .replace(/<p id="art(\d+)([a-z])">(\s*<span class="rotulo">[^<]*?Art\.?\s*\1)(\s*<\/span>)\s*-\s*([A-Za-z])(?=[\s(])/g, (m, n, l, a, b, L) => L.toLowerCase() === l ? a + '-' + L.toUpperCase() + b + ' ' : m);
   }
+  function arrumaTitulo(x) {
+    x = x.normalize('NFC');   // "Sec\u0327a\u0303o IV-A" (Lei 11.101): letras compostas
+    // letra separada do resto da palavra no Portal ("Do D ireito", "D o Direito à Cultura": Estatuto da Juventude; "Comp osição": Lei 13.675)
+    x = x.replace(/(?<=[\s—–])D (?=[a-zà-ú])/g, 'D').replace('Comp osição', 'Composição');
+    // link "Regulamento" no fim do título em maiúsculas (CF, Capítulo III do Título VII)
+    if (x.endsWith(' Regulamento') && !/[a-zà-ú]/.test(x.slice(0, -12))) x = x.slice(0, -12).replace(/\s+$/, '');
+    return x;
+  }
+  const RE_ABRE_IN = /<(b|strong|i|em|u|span|font)\b[^>]*>/gi, RE_FECHA_IN = /<\/(b|strong|i|em|u|span|font)\s*>/gi;
+  /* quebra o título antes de outro nível ("<br> CAPÍTULO I"), se nada de negrito/itálico ficar aberto antes da quebra */
+  function separaNiveis(abre, cont, fecha) {
+    const out = []; let ult = 0;
+    for (const m of cont.matchAll(RE_BR_NIVEL)) {
+      const pre = cont.slice(0, m.index);
+      if ((pre.match(RE_ABRE_IN) || []).length !== (pre.match(RE_FECHA_IN) || []).length) continue;
+      if (!cont.slice(ult, m.index).replace(/<[^>]+>|\s/g, '')) continue;
+      out.push(cont.slice(ult, m.index)); ult = m.index + m[0].length;
+    }
+    out.push(cont.slice(ult));
+    return abre + out.join(fecha + abre) + fecha;
+  }
+  const RE_BR_NIVEL = /<br\s*\/?>\s*(?=(?:<[^>]+>\s*)*(?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O|Parte|Livro|T[íi]tulo|Cap[íi]tulo|Se[çc][ãa]o|Subse[çc][ãa]o)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|[Úú]nic[oa]|GERAL|ESPECIAL|Geral|Especial)(?![A-Za-zÀ-ú]))/g;
   function temClasse(el, lista) { const c = (el.getAttribute && el.getAttribute('class')) || ''; return lista.some(x => (' ' + c + ' ').indexOf(' ' + x + ' ') >= 0); }
 
   function limpa(el) {
@@ -328,7 +354,11 @@
         x = bruto.trim().replace(/[ \t\r\n\u00a0]{2,}/g, '|').replace(/([A-ZÁÉÍÓÚÂÊÔÃÕÇ]) (?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/g, '$1').replace(/\|/g, ' ');
       }
       // "CAPÍTULO IIIDA PROTEÇÃO..." (Lei 11.428): número e nome colados
-      linhas.push({ t: 'h', n, x: ws(x.replace(RE_NOTA, '')).replace(/^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+[IVXLC]+)(?=(?:D[AOE]S?|DISPOSI)[A-ZÀ-Ú ])/, '$1 ').replace(RE_TRACO, '$1 — ') }); cur = null;
+      let xh = ws(x.normalize('NFC').replace(RE_NOTA, '')).replace(/^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+[IVXLC]+)(?=(?:D[AOE]S?|DISPOSI)[A-ZÀ-Ú ])/, '$1 ').replace(RE_TRACO, '$1 — ');
+      xh = arrumaTitulo(xh);
+      // parágrafo centralizado só com a nota ("(Redação dada pela Emenda Constitucional nº 18, de 1998)", CF): não é título
+      if (xh) linhas.push({ t: 'h', n, x: xh });
+      cur = null;
     };
     const unico = base => { let id = base, k = 2; while (ids[id]) id = base + '~' + (k++); ids[id] = 1; return id; };
     let rubCand = null;
@@ -349,6 +379,11 @@
       if (modo === 'veto') continue;   // partes vetadas promulgadas depois, coladas no fim da página: o texto já está nos artigos da lei
       // títulos que o Portal pôs no bloco de texto alterado: são da própria lei, salvo se o artigo corrente altera outra norma
       if (kind === 'alth') kind = cur && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ')) ? 'alt' : bl.tagName.toLowerCase();
+      if (kind === 'alt' && adctAuto && !adct && bl.nodeType === 1) {
+        const up = ws(bl.textContent || '').toUpperCase();
+        /* título do ADCT que o Portal pôs num bloco de texto alterado, depois das assinaturas: os artigos seguem com id "N~2" */
+        if (up.includes('ATO DAS DISPOSI') && up.includes('TRANSIT') && up.length < 120) { novoHead('ATO DAS DISPOSIÇÕES CONSTITUCIONAIS TRANSITÓRIAS', 1); modo = 'corpo'; continue; }
+      }
       if (kind === 'alt') {
         if (cur && modo !== 'fim') {
           if (bl.nodeType === 3) { const t = ws(bl.nodeValue); if (t) cur.h += '<p>' + t + '</p>'; }
@@ -398,7 +433,7 @@
         if (modo === 'fim' && !RE_HEAD.test(txt)) continue;
         if (modo === 'pre' && !RE_HEAD.test(txt) && !ehTag) continue;
         if (modo !== 'pre' || RE_HEAD.test(txt) || ehTag) modo = 'corpo';
-        if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && !RE_HEAD.test(txt)) { linhas[linhas.length - 1].x += ' — ' + ws(txt.replace(RE_NOTA, '')); pend = null; continue; }
+        if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && !RE_HEAD.test(txt)) { linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + ws(txt.replace(RE_NOTA, ''))); pend = null; continue; }
         if (!nivelOk(txt) && cur && cur.t === 'a' && cur.r.startsWith('Artigo') && !cur.h) { rubricaDeTratado(cur, bl, txt); continue; }
         if (nivelOk(txt) || ehTag) { novoHead(txt, nivelOk(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
         else { novoHead(txt, 4); pend = null; }
@@ -406,7 +441,7 @@
       }
       // (fontes fora do Portal) nome do capítulo em parágrafo comum, logo depois do rótulo
       if (opt.centroEstilo && pend && kind === 'p' && linhas.length && linhas[linhas.length - 1].t === 'h' && txt.length < 160 && !RE_ART.test(txt) && !RE_HEAD.test(txt) && (txt === txt.toUpperCase() || ehRubrica(bl, txt))) {
-        linhas[linhas.length - 1].x += ' — ' + ws(txt.replace(RE_NOTA, '')); pend = null; continue;
+        linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + ws(txt.replace(RE_NOTA, ''))); pend = null; continue;
       }
       pend = null;
       // vários artigos revogados de uma vez ("Arts. 65 e 66 (Revogados...)")

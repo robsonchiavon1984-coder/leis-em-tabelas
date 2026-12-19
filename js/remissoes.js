@@ -40,13 +40,16 @@
   'l9250', 'l15270', 'd9580', 'l9393', 'l8894', 'l7689', 'lc70', 'l10637', 'l10833', 'l10336', 'l9424', 'dl37',
   /* Direito Ambiental */
   'l6938', 'l12651', 'l9985', 'lc140', 'l9433', 'l12305', 'l11428', 'l11445', 'l12187', 'l14904', 'l15190', 'l15300', 'l12608', 'l9795',
-  'l9966', 'l11284', 'l13123', 'l14119', 'd6514', 'dl227', 'l13089', 'l12334', 'l14785', 'l7661', 'l15042', 'l6803', 'd4297'];
-  const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![a-zà-ú]))?`;
+  'l9966', 'l11284', 'l13123', 'l14119', 'd6514', 'dl227', 'l13089', 'l12334', 'l14785', 'l7661', 'l15042', 'l6803', 'd4297',
+  /* Direito Constitucional */
+  'cf', 'l9868', 'l9882', 'l12016', 'l9507', 'l13300', 'l4717', 'l11417', 'l1079', 'l8038', 'l11107', 'l9096', 'l14701', 'l12527', 'lc95',
+  'l12562', 'l1579', 'lc80', 'l8625', 'lc75', 'lc73', 'l8906', 'l9709', 'l13675', 'l8629', 'l12852'];
+  const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![A-Za-zà-úÀ-Ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.(?=\s*\d)|[Aa]rtigos?(?=\s+\d))\s*` + NUM + String.raw`((?:(?:\s*,\s*§\s*\d+\s?[º°o]?(?=\s*,))?\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\d)(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
   const RE_REL = /\b(artigo)\s+(antecedente|anterior|precedente|seguinte|subsequente|subseqüente)\b/gi;
   /* depois da referência: parágrafo, inciso, alínea... */
-  const RE_PARTES = /^(?:\s*(?:,|\be\b|\bou\b)?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-zA-Z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-zA-Z](?![a-zà-ú])["”]?)*|[Ii]te(?:m|ns)\s+\d+[º°o]?|[Ii]te(?:m|ns)\s+[IVXLCDM]+(?![A-Za-zÀ-ú])|[Ll]etras?\s+["“]?[a-z]["”]?(?![a-zà-ú])|a(?=\s*,)|n[º°o]s?\s*(?:\d+|[IVXLCDM]+\b)(?:\s*(?:,|e|a)\s*\d+)*|[º°](?![a-zà-ú])|["“]\s*[a-z]\s*["”](?=\s|$)|(?:e\s+)?(?:n[oa]\s+)?(?:seu|sua)\s+§+\s*\d+\s?[º°o]?|[IVXLCDM]+(?![A-Za-zÀ-ú])|(?:primeira|segunda|terceira|[úu]ltima)\s+parte|(?:e\s+)?(?:seus|suas|os|as|respectiv[oa]s)\s+(?:par[áa]grafos|incisos|al[íi]neas)|(?:e\s+)?(?:seu|sua|o|respectivo)\s+par[áa]grafo\s+[úu]nico|a\s+e\s+[b-z](?![a-zà-ú])|[b-df-np-z](?![a-zà-ú\d])|[Ii]ncisos|[Pp]ar[áa]grafos|e\s+seguintes|e\s+ss\.))*/;
+  const RE_PARTES = /^(?:\s*(?:,|\be\b|\bou\b)?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-zA-Z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-zA-Z](?![a-zà-ú])["”]?)*|[Ii]te(?:m|ns)\s+\d+[º°o]?|[Ii]te(?:m|ns)\s+[IVXLCDM]+(?![A-Za-zÀ-ú])|[Ll]etras?\s+["“]?[a-z]["”]?(?![a-zà-ú])|a(?=\s*,)|n[º°o]s?\s*(?:\d+|[IVXLCDM]+\b)(?:\s*(?:,|e|a)\s*\d+)*|[º°](?![a-zà-ú])|["“‘]\s*[a-z]\s*["”’](?=[\s,;.)]|$)|(?:e\s+)?(?:n[oa]\s+)?(?:seu|sua)\s+§+\s*\d+\s?[º°o]?|[IVXLCDM]+(?![A-Za-zÀ-ú])|(?:primeira|segunda|terceira|[úu]ltima)\s+parte|(?:e\s+)?(?:seus|suas|os|as|respectiv[oa]s)\s+(?:par[áa]grafos|incisos|al[íi]neas)|(?:e\s+)?(?:seu|sua|o|respectivo)\s+par[áa]grafo\s+[úu]nico|a\s+e\s+[b-z](?![a-zà-ú])|[b-df-np-z](?![a-zà-ú\d])|[Ii]ncisos|[Pp]ar[áa]grafos|e\s+seguintes|e\s+ss\.))*/;
   /* outra referência ligada à primeira ("art. 1º, do parágrafo único do art. 170 e do caput do art. 174 da Constituição"): a lei vem no fim */
   const RE_ENCADEIA = new RegExp(String.raw`^(?:[ \t,]|\be\b|\bou\b|\bos?\b|\bas?\b|\bn[oa]s?\b|\bd[oa]s?\b|\bao\b|\baos\b|\bpel[oa]s?\b|caput|§+\s*\d+\s?[º°o]?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?|\d+\s?[º°o](?![a-zà-ú]))*?(?:(?:[Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`(?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + ')*|' + NUM + String.raw`(?=\s*,?\s*(?:[Ii]ncisos?\s|§|caput|[Aa]l[íi]neas?\s|[Pp]ar[áa]grafo\s|d[oa]s?\s|n[oa]s?\s|(?:primeira|segunda|terceira|[úu]ltima)\s+parte|e\s+\d)))`);
   /* texto perdido: "o inciso II do art. 167 e o  da Lei" */
@@ -79,6 +82,8 @@
     else if ((m = nr(/^Decreto-Lei\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'dl' + m;
     else if ((m = nr(/^Decreto\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'd' + m;
     else if ((m = nr(/^Lei\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'l' + m;
+    /* "Constituição de 1967", "Constituição Federal de 1946": outra Constituição */
+    else if (/^Constitui[çc][ãa]o(?:\s+Federal)?(?:\s+da\s+Rep[úu]blica(?:\s+Federativa)?\s+d[oa]s?\s+(?:Estados\s+Unidos\s+do\s+)?Brasil)?\s*,?\s*de\s+(?:\d+\s+de\s+\w+\s+de\s+)?(?!1988)\d{4}\b/i.test(s)) id = null;
     else if (/^(Constitui[çc][ãa]o(\s+Federal|\s+da\s+Rep[úu]blica)?|Ato\s+das\s+Disposi[çc][õo]es\s+Constitucionais|ADCT)\b/i.test(s)) id = !ano || ano >= 1988 ? 'cf' : null;
     else if (/^C[óo]digo\s+Civil\b/i.test(s)) id = ano >= 2002 && !/^C[óo]digo\s+Civil\s*(anterior|de\s+1916|revogado)/i.test(s) ? 'l10406' : null;
     else if (/^(C[óo]digo\s+de\s+Processo\s+Civil|CPC)\b/i.test(s)) id = ano >= 2015 && !/^(C[óo]digo\s+de\s+Processo\s+Civil|CPC)\s*(anterior|de\s+1973|revogado)/i.test(s) ? 'l13105' : null;
@@ -191,6 +196,9 @@
       const sx = (m && m[2]) || (String(l.id).match(/-([A-Z]{1,2})$/) || [])[1];
       if (n) { const k = idArt(n, sx); (porNum.get(k) || porNum.set(k, []).get(k)).push([String(l.id), sg]); }
     });
+    /* na CF o ADCT recomeça a numeração (ids "N~2"): o texto permanente é o primeiro trecho, o ADCT o do "1~2" */
+    const segPerm = arts.length ? seg.get(String(arts[0].id)) : 0, segAdct = leiId === 'cf' ? seg.get('1~2') : undefined;
+    const temPar = (id, p) => { const x = arts[pos.get(id)]; return !!x && new RegExp('<span class="r">\\s*§\\s*' + p[0] + '\\s*[º°o]?' + (p[1] ? '\\s*-\\s*' + p[1] : '') + '\\s*\\.?\\s*</span>').test(String(x.h || '')); };
     const acha = (n, suf, s0) => {
       const k = idArt(n, suf), c = porNum.get(k) || [];
       const mesmo = c.find(x => x[1] === s0); if (mesmo) return mesmo[0];
@@ -206,7 +214,7 @@
         ms.forEach((x, k) => { const fim = x.index + x[0].length, c = T.indexOf(':', fim), n = T.indexOf('\n', fim), prox = ms[k + 1] ? ms[k + 1].index : Infinity;
           if (c >= 0 && c - fim < 160 && (n < 0 || c < n) && c < prox) abreLista.push([x.index, x[0]]); }); }
       /* artigo que altera ou revoga outra lei: só a referência que diz de que lei é ("desta Lei", "da Lei nº ...") */
-      const altera = RE_ALTERA.test(T);
+      const altera = leiId !== 'cf' && RE_ALTERA.test(T);   /* a CF não altera leis ("Ficam revogados...", ADCT, art. 25) */
       const links = [];   // [a, b, lei, art]
       const poe = (a, b, lei, art, rel) => {
         if (!art || (lei === leiId && art === String(l.id))) return;
@@ -228,7 +236,7 @@
           const mm = depois.match(RE_ENCADEIA) || depois.match(RE_VAZIO); if (!mm) break;
           depois = depois.slice(mm[0].length); depois = depois.slice((depois.match(RE_PARTES) || [''])[0].length);
         }
-        let lei = leiId, adct = false, sgAlvo = seg.get(String(l.id));
+        let lei = leiId, adct = false, sgAlvo = seg.get(String(l.id)), cfAuto = false;
         const pd = depois.match(RE_PARTE_DOC);
         if (pd) { const k = chavesParte(pd[1])[0]; if (!segParte.has(k)) continue; sgAlvo = segParte.get(k); }
         else if (!RE_MESMA.test(depois)) {
@@ -252,6 +260,36 @@
             else if (altera) continue;
           }
         }
+        /* na CF: "da Constituição" vai ao texto permanente; "deste Ato", "do ADCT", "- ADCT" ao ADCT; sem dizer, do ADCT vai ao texto
+           permanente, salvo se o artigo só existe no ADCT ou se o § citado não existe no do texto permanente ("§ 6º-B do art. 107") */
+        if (leiId === 'cf' && lei === 'cf' && !pd && segAdct !== undefined) {
+          /* o que vem logo depois, até a próxima menção de artigo (", II, "b", deste Ato"; " da Constituição Federal e o art. 78 deste Ato") */
+          const jan = depois.slice(0, 70).split(/\bart(?:igo)?s?\.?\s*\d/i)[0];
+          if (/Constitui[çc][ãa]o(?:\s+Federal)?\s*,?\s+de\s+(?!1988)\d{4}/i.test(jan)) continue;   // "art. 23, § 6º, da Constituição de 1967"
+          if (adct || /^[^.;\n]*?\b(?:deste|desse|do|no)\s+(?:Ato\s+das\s+Disposi|ADCT)|^\s*[-–]\s*ADCT\b/i.test(jan)) sgAlvo = segAdct;
+          else if (/^[^.;\n]*?\b(?:d[ae]s?|n[ao]s?|dest[ae])\s+Constitui[çc][ãa]o/i.test(jan)) sgAlvo = segPerm;
+          else if (sgAlvo === segAdct) {
+            /* "art. 6º, "caput" e § 1º, da Lei nº 5.107"; "amparadas pelo art. 43 e nas condições do art. 45 da Lei nº 2.004": de outra lei */
+            if (/\b(?:d[ao]s?|n[ao]s?)\s+(?:Lei|Decreto|C[óo]digo|Emenda|Medida)\b/.test(jan)
+              || /^[^.;]{0,40}?\bart(?:igo)?s?\.?\s*\d+[^.;]{0,25}?\b(?:d[ao]s?|n[ao]s?)\s+(?:Lei|Decreto|C[óo]digo|Emenda|Medida)\b/.test(depois.slice(0, 120))) continue;
+            cfAuto = true;
+          }
+          adct = false;
+        }
+        /* do ADCT, sem dizer de onde: o § citado decide ("§ 6º-B do art. 107": só o do ADCT tem); sem §, o artigo próximo do ADCT
+           ("a contribuição de que trata o art. 74", no art. 75 do ADCT) é do ADCT; o resto, do texto permanente */
+        const atual = parseInt(String(l.id), 10);
+        const achaCF = (n, suf, fimN, prim) => {
+          const c = porNum.get(idArt(n, suf)) || [], p = c.find(x => x[1] === segPerm), a = c.find(x => x[1] === segAdct);
+          if (!p || !a) return (p || a || [null])[0];
+          const pa = (prim && T.slice(Math.max(0, ini - 40), ini).match(/§\s*(\d+)\s*[º°o]?(?:\s*-\s*([A-Z]))?\s+(?:d[oa]|n[oa])\s+(?:caput\s+d[oa]\s+)?$/))
+            || T.slice(fimN, fimN + 30).match(/^\s*,\s*§\s*(\d+)\s*[º°o]?(?:\s*-\s*([A-Z])(?![A-Za-zà-ú]))?/);
+          if (pa) {
+            const tp = temPar(p[0], [pa[1], pa[2]]), ta = temPar(a[0], [pa[1], pa[2]]) || /Revogad/i.test(String(arts[pos.get(a[0])].h || ''));
+            if (tp !== ta) return ta ? a[0] : p[0];
+          }
+          return Math.abs(parseInt(n, 10) - atual) <= 10 ? a[0] : p[0];
+        };
         /* "(art. 121)" numa lista aberta por "...tipificados no Decreto-Lei nº 2.848 ... Código Penal, consumados ou tentados:",
            quando o artigo não existe nesta lei: é o artigo da lei que abriu a lista */
         RE_NUM.lastIndex = 0; const lista = m[0]; let mn, primeiro = true;
@@ -280,7 +318,7 @@
           if (mn.index < base) continue;
           if (/§\s*$/.test(lista.slice(0, mn.index))) continue;   /* "arts. 83, 84, § 1º, 86 e 96": o § do meio não é artigo */
           const a = primeiro ? ini : ini + mn.index, b = ini + mn.index + mn[0].length;
-          const art = lei === leiId ? (pd ? (porNum.get(idArt(mn[1], mn[2])) || []).filter(x => x[1] === sgAlvo).map(x => x[0])[0] : acha(mn[1], mn[2], sgAlvo)) : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
+          const art = lei === leiId ? (pd ? (porNum.get(idArt(mn[1], mn[2])) || []).filter(x => x[1] === sgAlvo).map(x => x[0])[0] : cfAuto ? achaCF(mn[1], mn[2], ini + mn.index + mn[0].length, primeiro) : acha(mn[1], mn[2], sgAlvo)) : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
           if (art) poe(a, b, lei, art);
           primeiro = false;
         }
