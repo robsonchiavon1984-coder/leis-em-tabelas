@@ -17,7 +17,9 @@
     'l9610', 'l13709', 'l12965', 'l6766', 'l13465', 'l6015', 'l8935', 'l9492', 'l11441', 'd9176', 'd3413', 'l15040', 'l14711', 'l8971', 'l4504', 'd59566', 'l4380',
     /* Processo Civil */
     'l13105', 'l9099', 'l10259', 'l12153', 'l7347', 'l6830', 'l8437', 'l9494', 'l11419', 'l14063', 'l13140', 'l9307', 'l1060', 'l5478', 'l11804', 'l8560',
-    'l6515', 'l9278', 'dl4597', 'l13655', 'l8397', 'l10522', 'l6383', 'lc76'];
+    'l6515', 'l9278', 'dl4597', 'l13655', 'l8397', 'l10522', 'l6383', 'lc76',
+    /* Consumidor e Econômico */
+    'l8078', 'd2181', 'd7962', 'l14181', 'l12414', 'd9936', 'l9656', 'l12529', 'd11034', 'resanatel765', 'resanatel632', 'resaneel1000'];
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![a-zà-ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`((?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
@@ -25,16 +27,18 @@
   /* depois da referência: parágrafo, inciso, alínea... */
   const RE_PARTES = /^(?:\s*,?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-z](?![a-zà-ú])["”]?)*|[Ii]tens?\s+\d+|e\s+seguintes|e\s+ss\.))*/;
   /* outra referência ligada à primeira ("art. 1º, do parágrafo único do art. 170 e do caput do art. 174 da Constituição"): a lei vem no fim */
-  const RE_ENCADEIA = new RegExp(String.raw`^(?:[ \t,]|\be\b|\bou\b|\bos?\b|\bas?\b|\bn[oa]s?\b|\bd[oa]s?\b|\bao\b|\baos\b|\bpel[oa]s?\b|caput|§+\s*\d+\s?[º°o]?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?|\d+\s?[º°o](?![a-zà-ú]))*?(?:[Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`(?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + ')*');
+  const RE_ENCADEIA = new RegExp(String.raw`^(?:[ \t,]|\be\b|\bou\b|\bos?\b|\bas?\b|\bn[oa]s?\b|\bd[oa]s?\b|\bao\b|\baos\b|\bpel[oa]s?\b|caput|§+\s*\d+\s?[º°o]?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?|\d+\s?[º°o](?![a-zà-ú]))*?(?:(?:[Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`(?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + ')*|' + NUM + String.raw`(?=\s*,?\s*(?:[Ii]ncisos?\s|§|caput|[Aa]l[íi]neas?\s|[Pp]ar[áa]grafo\s|d[oa]s?\s|n[oa]s?\s)))`);
   /* texto perdido: "o inciso II do art. 167 e o  da Lei" */
   const RE_VAZIO = /^\s*(?:,|\be\b)\s*(?:o|os)\s+(?=d[oa]s?\s)/;
   const RE_ALTERA = /\b(Ficam?\s+revogad|Revogam-se|passa(?:m)?\s+a\s+vigorar|Passa(?:m)?\s+a\s+ter\s+a\s+seguinte|fica(?:m)?\s+acrescid|com\s+a\s+seguinte\s+reda[çc][ãa]o|com\s+as\s+seguintes\s+altera)/i;
   const RE_MESMA = /^\s*,?\s*(?:deste|desta)\s+(?:C[óo]digo|Lei|Decreto|Estatuto|Conven[çc][ãa]o|Regulamento|Consolida[çc][ãa]o|Resolu[çc][ãa]o|Provimento|Medida|Protocolo)\b/i;
-  const RE_OUTRA = /^\s*,?\s*(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|ADCT|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|Instru[çc][ãa]o|Portaria|Circular|Regimento|S[úu]mula|legisla[çc][ãa]o)[\s\S]{0,140})/i;
+  const RE_OUTRA = /^\s*,?\s*(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao|de\s+suas?)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Disposi[çc][õo]es\s+(?:Constitucionais\s+)?Transit|Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|ADCT|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|Instru[çc][ãa]o|Portaria|Circular|Regimento|S[úu]mula|legisla[çc][ãa]o)[\s\S]{0,140})/i;
   const anoDe = nome => { const m = String(nome || '').match(/\/(\d{4})\b/) || String(nome || '').match(/\b(1[89]\d\d|20\d\d)\b/); return m ? +m[1] : 0; };
   /* a outra lei citada: o id no catálogo, ou nada (código revogado, lei que não está no catálogo, citação que não dá para saber) */
-  function outraLei(q, ano, tem) {
+  function outraLei(q, ano, tem, antes) {
     const s = q.replace(/\s+/g, ' ');
+    /* "de suas Disposições Transitórias", logo depois de citar a Constituição: o ADCT */
+    if (/^Disposi[çc][õo]es\s+(Constitucionais\s+)?Transit/i.test(s)) return /Constitui[çc][ãa]o/.test(String(antes || '').slice(-260)) && (!ano || ano >= 1988) && tem('cf') ? 'cf' : null;
     const nr = re => { const m = s.match(re); return m ? m[1].replace(/\./g, '').replace(/^0+/, '') : null; };
     let id = null, m;
     if ((m = nr(/^Lei\s+Complementar\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'lc' + m;
@@ -84,11 +88,25 @@
     }
     return null;
   }
-  /* trechos entre aspas (texto de outra lei que esta altera) */
+  /* trechos entre aspas: o texto de outra lei que esta altera ("Art. 1.583. ...", "§ 3º ...") vai até fechar as aspas,
+     mesmo em vários parágrafos; aspas comuns (um termo, uma expressão) não passam do fim do parágrafo */
+  const RE_CITA = /^\s*(Art\.|§|[IVXLC]+\s*[-–]|[a-z]\)|Par[áa]grafo|CAP[ÍI]TULO|T[ÍI]TULO|SE[ÇC][ÃA]O|Se[çc][ãa]o|Subse[çc][ãa]o|LIVRO)/;
   function aspas(T) {
-    const m = new Uint8Array(T.length); let d = 0;
-    let r = 0;   /* aspas retas (leis antigas): cada uma abre ou fecha */
-    for (let i = 0; i < T.length; i++) { const c = T[i]; if (c === '“') d++; if (c === '"') r ^= 1; m[i] = d > 0 || r ? 1 : 0; if (c === '”' && d > 0) d--; }
+    const m = new Uint8Array(T.length); let d = 0, multi = false, r = 0, rmulti = false;
+    for (let i = 0; i < T.length; i++) {
+      const c = T[i];
+      if (c === '\n') { if (!multi) d = 0; if (!rmulti) r = 0; }
+      if (c === '“') { if (!d) multi = RE_CITA.test(T.slice(i + 1, i + 24)); d++; }
+      if (c === '"') {
+        /* aspas retas que fecham logo, na mesma linha ("a", "caput", um termo): só o termo; a aspa de fora continua */
+        const j = T.indexOf('"', i + 1), nl = T.indexOf('\n', i + 1);
+        if (j > i && j - i <= 80 && (nl < 0 || j < nl) && !RE_CITA.test(T.slice(i + 1, i + 24))) { for (let k = i; k <= j; k++) m[k] = 1; i = j; continue; }
+        if (!r) rmulti = RE_CITA.test(T.slice(i + 1, i + 24)); r ^= 1;
+      }
+      m[i] = d > 0 || r ? 1 : 0;
+      if (c === '”' && d > 0) { d--; if (!d) multi = false; }
+      if (c === '"' && !r) rmulti = false;
+    }
     return m;
   }
   /* análise de uma lei inteira */
@@ -99,7 +117,23 @@
     const ids = new Set(arts.map(l => String(l.id)));
     const pos = new Map(arts.map((l, i) => [String(l.id), i]));
     const out = { html: {}, sai: {}, entra: {} };
-    const acha = (n, suf) => { const k = idArt(n, suf); return ids.has(k) ? k : null; };
+    /* a numeração pode recomeçar no mesmo documento (o decreto e a convenção que ele promulga; a resolução e o anexo):
+       cada trecho é uma sequência; a referência vai ao artigo do mesmo trecho, se houver */
+    const seg = new Map(), porNum = new Map(); let sg = 0, ant = 0;
+    arts.forEach(l => {
+      const m = String(l.r || '').match(/(\d{1,3}(?:\.\d{3})+|\d+)\s*[º°o]?\s*(?:-\s*([A-Z]{1,2})\b)?/);
+      const n = m ? parseInt(m[1].replace(/\./g, ''), 10) : 0;
+      if (n && ant && n < ant) sg++;
+      if (n) ant = n;
+      seg.set(String(l.id), sg);
+      const sx = (m && m[2]) || (String(l.id).match(/-([A-Z]{1,2})$/) || [])[1];
+      if (n) { const k = idArt(n, sx); (porNum.get(k) || porNum.set(k, []).get(k)).push([String(l.id), sg]); }
+    });
+    const acha = (n, suf, s0) => {
+      const k = idArt(n, suf), c = porNum.get(k) || [];
+      const mesmo = c.find(x => x[1] === s0); if (mesmo) return mesmo[0];
+      return ids.has(k) ? k : (c[0] ? c[0][0] : null);
+    };
     for (const l of arts) {
       const h = String(l.h || ''); if (!/\bart/i.test(h)) continue;
       const tx = textoDe(h), T = tx.T, q = aspas(T);
@@ -126,7 +160,7 @@
           const mm = depois.match(RE_ENCADEIA) || depois.match(RE_VAZIO); if (!mm) break;
           depois = depois.slice(mm[0].length); depois = depois.slice((depois.match(RE_PARTES) || [''])[0].length);
         }
-        let lei = leiId;
+        let lei = leiId, adct = false;
         if (!RE_MESMA.test(depois)) {
           const mo = depois.match(RE_OUTRA);
           if (mo) {
@@ -136,7 +170,8 @@
               const ant = [...T.slice(0, ini).matchAll(/\b(Lei\s+Complementar|Decreto-Lei|Decreto|Lei)\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/g)].pop();
               q2 = ant ? ant[0] : '';
             }
-            lei = q2 ? outraLei(q2, ano, tem) : null; if (!lei) continue;
+            lei = q2 ? outraLei(q2, ano, tem, T.slice(0, ini)) : null; if (!lei) continue;
+            if (lei === 'cf' && /^(Ato\s+das\s+Disposi|ADCT|Disposi[çc][õo]es\s+(Constitucionais\s+)?Transit)/i.test(q2)) adct = true;
           }
           else if (altera) continue;
         }
@@ -146,7 +181,7 @@
         while ((mn = RE_NUM.exec(lista))) {
           if (mn.index < base) continue;
           const a = primeiro ? ini : ini + mn.index, b = ini + mn.index + mn[0].length;
-          const art = lei === leiId ? acha(mn[1], mn[2]) : idArt(mn[1], mn[2]);
+          const art = lei === leiId ? acha(mn[1], mn[2], seg.get(String(l.id))) : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
           if (art) poe(a, b, lei, art);
           primeiro = false;
         }
