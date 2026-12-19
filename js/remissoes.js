@@ -19,13 +19,15 @@
     'l13105', 'l9099', 'l10259', 'l12153', 'l7347', 'l6830', 'l8437', 'l9494', 'l11419', 'l14063', 'l13140', 'l9307', 'l1060', 'l5478', 'l11804', 'l8560',
     'l6515', 'l9278', 'dl4597', 'l13655', 'l8397', 'l10522', 'l6383', 'lc76',
     /* Consumidor e Econômico */
-    'l8078', 'd2181', 'd7962', 'l14181', 'l12414', 'd9936', 'l9656', 'l12529', 'd11034', 'resanatel765', 'resanatel632', 'resaneel1000'];
+    'l8078', 'd2181', 'd7962', 'l14181', 'l12414', 'd9936', 'l9656', 'l12529', 'd11034', 'resanatel765', 'resanatel632', 'resaneel1000',
+    /* Criança e Adolescente */
+    'l8069', 'l12594', 'l13431', 'd9603', 'l14344', 'l15211', 'l15240', 'l13257', 'l8742', 'l10216', 'd3087', 'd12880', 'l12435'];
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![a-zà-ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`((?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
   const RE_REL = /\b(artigo)\s+(antecedente|anterior|precedente|seguinte|subsequente|subseqüente)\b/gi;
   /* depois da referência: parágrafo, inciso, alínea... */
-  const RE_PARTES = /^(?:\s*,?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-z](?![a-zà-ú])["”]?)*|[Ii]tens?\s+\d+|e\s+seguintes|e\s+ss\.))*/;
+  const RE_PARTES = /^(?:\s*(?:,|\be\b|\bou\b)?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-z](?![a-zà-ú])["”]?)*|[Ii]tens?\s+\d+|e\s+seguintes|e\s+ss\.))*/;
   /* outra referência ligada à primeira ("art. 1º, do parágrafo único do art. 170 e do caput do art. 174 da Constituição"): a lei vem no fim */
   const RE_ENCADEIA = new RegExp(String.raw`^(?:[ \t,]|\be\b|\bou\b|\bos?\b|\bas?\b|\bn[oa]s?\b|\bd[oa]s?\b|\bao\b|\baos\b|\bpel[oa]s?\b|caput|§+\s*\d+\s?[º°o]?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?|\d+\s?[º°o](?![a-zà-ú]))*?(?:(?:[Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`(?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + ')*|' + NUM + String.raw`(?=\s*,?\s*(?:[Ii]ncisos?\s|§|caput|[Aa]l[íi]neas?\s|[Pp]ar[áa]grafo\s|d[oa]s?\s|n[oa]s?\s)))`);
   /* texto perdido: "o inciso II do art. 167 e o  da Lei" */

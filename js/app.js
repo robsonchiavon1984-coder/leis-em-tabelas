@@ -1416,7 +1416,13 @@ APP.importaPacote = async function (arq, prog) {
     for (const [k, ts] of Object.entries(linhas)) {
       const ja = ofer[k] || [], jaN = new Set(ja.map(t => semAcento(t))), tem = ud.tg[k] || [];
       (ts || []).forEach(t => {
-        t = String(t || '').trim().slice(0, 80); if (!t || jaN.has(semAcento(t))) return;
+        t = String(t || '').trim().slice(0, 80); if (!t) return;
+        if (jaN.has(semAcento(t))) {
+          /* a mesma etiqueta com outra grafia na versão nova ("Cpc" → "CPC"): fica a do pacote, onde ainda estiver como ele a pôs */
+          const i = ja.findIndex(y => semAcento(y) === semAcento(t));
+          if (i >= 0 && ja[i] !== t) { const j = tem.indexOf(ja[i]); if (j >= 0) tem[j] = t; ja[i] = t; mexeu = true; }
+          return;
+        }
         ja.push(t); jaN.add(semAcento(t)); mexeu = true;
         if (!tem.some(y => semAcento(y) === semAcento(t))) { tem.push(t); nEtq++; }
       });
