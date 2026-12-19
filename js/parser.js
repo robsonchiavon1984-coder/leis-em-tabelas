@@ -147,6 +147,13 @@
     return hs.length > 0 && !hs.some(h => /^[“"‘«]/.test(ws(h.textContent)));
   }
   /* bloco de texto alterado (div.alteracao, às vezes um dentro do outro) que só tem recuos com títulos */
+  /* bloco de texto alterado que só tem, centralizados, o rótulo de um artigo de convenção ("Artigo 19") e o nome dele */
+  function soRotuloArtigo(c) {
+    const ps = [...c.querySelectorAll('p')];
+    if (!ps.length || ps.length > 3 || ps.some(p => !/\bcentralizado\b/.test(p.getAttribute('class') || ''))) return false;
+    if (c.textContent.replace(/\s+/g, '') !== ps.map(p => p.textContent).join('').replace(/\s+/g, '')) return false;
+    return /^Artigo\s+\d+$/.test(ws(ps[0].textContent));
+  }
   function soTitulosAlt(c) {
     const els = [...c.children];
     if (!els.length || [...c.childNodes].some(x => x.nodeType === 3 && ws(x.nodeValue))) return false;
@@ -167,6 +174,8 @@
       if (['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'blockquote', 'ul', 'ol', 'pre'].includes(n)) { yield [n, c]; continue; }
       if (n === 'div') {
         const cls = c.getAttribute('class') || '';
+        // o rótulo "Artigo 19" e o nome do artigo que o Portal pôs num bloco de texto alterado (Convenção de Mérida): são da própria norma
+        if (/\balteracao\b/.test(cls) && !(c.parentElement && c.parentElement.closest('div.alteracao')) && soRotuloArtigo(c)) { for (const p of c.querySelectorAll('p')) yield ['p', p]; continue; }
         if (/\balteracao\b/.test(cls) && !(c.parentElement && c.parentElement.closest('div.alteracao'))) {
           // texto que altera outra norma: fica dentro do artigo corrente (salvo artigo verdadeiro posto ali por engano)
           let real = false;

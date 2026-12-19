@@ -47,7 +47,9 @@
   /* Direito Eleitoral */
   'l4737', 'l9504', 'lc64', 'l6091', 'l6996', 'lc86', 'lc135', 'restse23610',
   /* Direito Previdenciário */
-  'l8213', 'l8212', 'd3048', 'ec103', 'lc142', 'l9717', 'lc108', 'lc109', 'l12618', 'l9796', 'l8080'];
+  'l8213', 'l8212', 'd3048', 'ec103', 'lc142', 'l9717', 'lc108', 'lc109', 'l12618', 'l9796', 'l8080',
+  /* Direito Internacional */
+  'l9474', 'd7030', 'd4388', 'd5015', 'd5687', 'd11491', 'd154', 'd56435', 'd61078', 'd19841', 'd8660', 'd4311', 'd50215', 'd4246'];
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![A-Za-zà-úÀ-Ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.(?=\s*\d)|[Aa]rtigos?(?=\s+\d))\s*` + NUM + String.raw`((?:(?:\s*,\s*§\s*\d+\s?[º°o]?(?=\s*,))?\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\d)(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
@@ -125,6 +127,7 @@
     else if (/^Lei\s+da\s+Ficha\s+Limpa\b/i.test(s)) id = 'lc135';
     else if (/^(Lei\s+Geral\s+de\s+Prote[çc][ãa]o\s+de\s+Dados(\s+Pessoais)?|LGPD)\b/i.test(s)) id = 'l13709';
     else if (/^Marco\s+Civil\s+da\s+Internet\b/i.test(s)) id = 'l12965';
+    else if (/^Carta\s+d[aeo]s?\s+Na[çc][õo]es\s+Unidas\b/i.test(s)) id = 'd19841';
     /* citada pela descrição, na lei que ela mesma alterou (2026) */
     else if (/^lei\s+que\s+institui\s+o\s+marco\s+legal\s+do\s+combate\s+ao\s+crime\s+organizado/i.test(s)) id = 'l15358';
     return id && tem(id) ? id : null;
@@ -241,7 +244,8 @@
       while ((m = RE_REF.exec(T))) {
         const ini = m.index, fim = ini + m[0].length;
         if (q[ini]) continue;                                   // dentro de aspas
-        if (/\b(seus?|suas?)\s*$/i.test(T.slice(Math.max(0, ini - 12), ini))) continue;   // "em seu art. 6º": a lei citada antes
+        /* "em seu art. 6º": a lei citada antes; mas "a presente Convenção, e as infrações enunciadas nos seus Artigos 5, 8 e 23": a própria */
+        if (/\b(seus?|suas?)\s*$/i.test(T.slice(Math.max(0, ini - 12), ini)) && !/(?:presente|dest[ae])\s+(?:Conven|Lei|Estatuto|Protocolo|C[óo]digo|Decreto|Tratado|Carta|Regulamento|Acordo|Resolu)[^.;]*$/i.test(T.slice(Math.max(0, ini - 160), ini))) continue;
         const resto = T.slice(fim, fim + 220).replace(/^[^\S\n]+/, ' ');
         if (/^Art/.test(m[1]) && /(^|\n)[\s"“']*$/.test(T.slice(Math.max(0, ini - 6), ini))) continue;   // "Art. 1.583." no começo da linha: texto de outra lei citado
         const partes = (resto.match(RE_PARTES) || [''])[0];
@@ -336,7 +340,9 @@
           if (mn.index < base) continue;
           if (/§\s*$/.test(lista.slice(0, mn.index))) continue;   /* "arts. 83, 84, § 1º, 86 e 96": o § do meio não é artigo */
           const a = primeiro ? ini : ini + mn.index, b = ini + mn.index + mn[0].length;
-          const art = lei === leiId ? (pd ? (porNum.get(idArt(mn[1], mn[2])) || []).filter(x => x[1] === sgAlvo).map(x => x[0])[0] : cfAuto ? achaCF(mn[1], mn[2], ini + mn.index + mn[0].length, primeiro) : acha(mn[1], mn[2], sgAlvo)) : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
+          const art = lei === leiId ? (pd ? (porNum.get(idArt(mn[1], mn[2])) || []).filter(x => x[1] === sgAlvo).map(x => x[0])[0] : cfAuto ? achaCF(mn[1], mn[2], ini + mn.index + mn[0].length, primeiro) : acha(mn[1], mn[2], sgAlvo))
+            /* Carta da ONU (Decreto 19.841): os arts. 1º e 2º do decreto vêm antes, e os da Carta ficam "1~2" e "2~2" */
+            : lei === 'd19841' && !mn[2] && +mn[1] <= 2 ? idArt(mn[1]) + '~2' : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
           if (art) poe(a, b, lei, art);
           primeiro = false;
         }
