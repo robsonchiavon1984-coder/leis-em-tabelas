@@ -1405,6 +1405,14 @@ APP.importaPacote = async function (arq, prog) {
     const ud = (APP.lei && APP.lei.id === id && APP.ud) ? APP.ud : await APP.udDe(id);
     ud.tg = ud.tg || {}; ud.tgPk = ud.tgPk || {}; const ofer = ud.tgPk[p.id] = ud.tgPk[p.id] || {};
     let mexeu = false;
+    /* versão nova do pacote: a etiqueta que ele trazia e não traz mais sai (as que você pôs ficam) */
+    for (const [k, ja] of Object.entries(ofer)) {
+      const novos = new Set(((linhas || {})[k] || []).map(t => semAcento(String(t || '').trim().slice(0, 80))));
+      const saem = new Set(ja.map(t => semAcento(t)).filter(t => !novos.has(t))); if (!saem.size) continue;
+      if (ud.tg[k]) { ud.tg[k] = ud.tg[k].filter(t => !saem.has(semAcento(t))); if (!ud.tg[k].length) delete ud.tg[k]; }
+      const fica = ja.filter(t => !saem.has(semAcento(t))); if (fica.length) ofer[k] = fica; else delete ofer[k];
+      mexeu = true;
+    }
     for (const [k, ts] of Object.entries(linhas)) {
       const ja = ofer[k] || [], jaN = new Set(ja.map(t => semAcento(t))), tem = ud.tg[k] || [];
       (ts || []).forEach(t => {
