@@ -11,7 +11,7 @@
   const RE_SO_ROTULO = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+([IVXLCDM]+|[ÚU]NIC[OA]|\d+|[A-Z])(-[A-Z])?\s*$/i;
   const RE_ARTS_GRUPO = /^\s*Arts\.?\s*(\d[\d.]*)[ºo°]?(-[A-Z])?\.?\s*(?:,\s*\d[\d.]*[ºo°]?(?:-[A-Z])?\.?\s*)*(?:e|a|até)\s+\d[\d.]*[ºo°]?(?:-[A-Z])?\.?/;
   const RE_TRACO = /^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|\d+)(?:-[A-Z])?)\s+(?![—–-])(?=\S)/i;
-  const RE_ART = /^\s*(?:Art|ART)(?:igo|IGO|\s*\.)?\s*(\d[\d.]*\d|\d)\s*([º°ªo](?![a-zà-ú]))?\.?((?:-[A-Z]{1,2}(?![a-zà-ú\w]))*)\s*[.\-–—]?\s*/;
+  const RE_ART = /^\s*(?:Art|ART)(?:igo|IGO|\s*\.)?\s*(\d[\d.]*\d|\d)\s*([º°ªo](?![a-zà-ú]))?\.?((?:-[A-Z]{1,2}(?![a-zà-ú\w]))+|[A-Z](?=\.\s)|)\s*[.\-–—]?\s*/;
   const RE_ARTIGO_SO = /^\s*(?:Artigo|ARTIGO)\s+(\d+|[IVXLC]+|[A-Za-zÀ-ú]+(?:\s+[A-Za-zÀ-ú]+)?)\s*[º°o]?\s*[.:\-–]?\s*$/;
   const RE_ANEXO = /^\s*ANEXO\b/i;
   const NOTA_KW = 'Reda[çc][ãa]o dada|Inclu[íi]d[oa]|Acrescid[oa]|Acrescentad[oa]|Revogad[oa]|Vide\\b|Vig[êe]ncia|Regulamento|Regulamenta[çc][ãa]o|Promulga[çc][ãa]o|Produ[çc][ãa]o de efeito|Renumerad[oa]|Vetad[oa]|VETAD[OA]|Suprimid[oa]|Express[ãa]o|Execu[çc][ãa]o suspensa|Declarad[oa]|Restabelecid[oa]|Convertid[oa]|Transformad[oa]|Inclus[ãa]o|Prorrogad[oa]|Revigorad[oa]|Mantid[oa]|Retificad[oa]|Republicad[oa]|Em vigor|Efic[áa]cia|Texto compilado|Alterad[oa]|Vide ADI|ADI|ADC|ADPF|Partes? mantida|Promulgad[oa]|Sem efeito|Ressalvad[oa]';
@@ -108,11 +108,25 @@
     if (!t2 || '“"\'‘«'.includes(t2[0])) return null;
     const m = RE_ART.exec(txt);
     if (!m) return null;
+    return Object.assign(rotuloDe(m), { fim: m[0].length });
+  }
+  /* "Penas restritivas de direitos   Art. 43. As penas..." (Código Penal): a rubrica e o artigo no mesmo parágrafo, sem a marca do rótulo */
+  const RE_RUB_ART = /^(\s*([A-ZÀ-Ú][^.;:“"”§\n]{2,80}?)\s+)(?=Art\.\s*\d)/;
+  function rubricaEArtigo(bl) {
+    if (!bl.querySelector || bl.querySelector('span.rotulo')) return null;
+    const txt = bl.textContent.replace(/\u00a0/g, ' ');
+    const m = RE_RUB_ART.exec(txt);
+    if (!m || /passa|vigorar|acrescid|seguinte/i.test(m[2])) return null;
+    const r = RE_ART.exec(txt.slice(m[1].length));
+    if (!r) return null;
+    return [ws(m[2]), Object.assign(rotuloDe(r), { fim: m[1].length + r[0].length })];
+  }
+  function rotuloDe(m) {
     const n = parseInt(m[1].replace(/\./g, ''), 10);
-    const suf = (m[3] || '').replace(/\s/g, '').toUpperCase();
+    let suf = (m[3] || '').replace(/\s/g, '').toUpperCase(); if (suf && suf[0] !== '-') suf = '-' + suf;   // "Art. 10A." (letra sem hífen)
     const ordn = n <= 9 ? 'º' : '';
     const fmt = n >= 1000 ? n.toLocaleString('pt-BR') : String(n);
-    return { id: n + suf, r: 'Art. ' + fmt + ordn + suf, fim: m[0].length };
+    return { id: n + suf, r: 'Art. ' + fmt + ordn + suf };
   }
   function cortaChars(bl, n) {
     const c = bl.cloneNode(true);
@@ -185,6 +199,15 @@
     } else if (corpo(txt) || txt.length > 160) cur.h += limpa(bl);
     else cur.rb = ws(txt.replace(RE_NOTA, ''));
   }
+  /* 'Aborto provocado por terceiro' (Código Penal): o nome do artigo seguinte, em parágrafo comum, logo antes dele */
+  function pareceRubrica(txt) {
+    const t = ws(txt.replace(RE_NOTA, ''));
+    if (t.length < 3 || t.length > 110 || /[.;:,]$/.test(t) || RE_ART.test(t) || RE_HEAD.test(t)) return false;
+    if (/^(§|Par[áa]grafo|[IVXLC]+\s*[-–—.)]|[a-z]\)|\d+\s*[.)\-–]|Pena\b|[(“"'‘«]|Vig[êe]ncia$|Produ[çc][ãa]o de efeitos|Mensagem de veto|Regulamento$|Convers[ãa]o d)/.test(t)) return false;
+    if (/Vig[êe]ncia encerrada|Sem efic[áa]cia|Produ[çc][ãa]o de efeitos|\b(Lei|Decreto|Medida Provis[óo]ria)\s+n[º°o.]/i.test(t)) return false;
+    if (t === t.toUpperCase() && /^(D[AOE]S?\s|DISPOSI)/.test(t)) return false;   // nome de título ("DISPOSIÇÕES GERAIS", "DA CONTRIBUIÇÃO...")
+    return /^[A-ZÀ-Ú]/.test(t);
+  }
   function fechaAspas(txt) {
     const t = txt.replace(/\s+$/, '');
     return /[”"»]\s*(\((NR|AC)\))?\s*[;.,]?\s*(\([^()]*\))?\s*$/.test(t) || /\((NR|AC)\)\s*[;.,]?\s*(\([^()]*\))?\s*$/.test(t);
@@ -229,7 +252,10 @@
       linhas.push({ t: 'h', n, x: ws(x.replace(RE_NOTA, '')).replace(RE_TRACO, '$1 — ') }); cur = null;
     };
     const unico = base => { let id = base, k = 2; while (ids[id]) id = base + '~' + (k++); ids[id] = 1; return id; };
+    let rubCand = null;
     for (const [kind, bl] of blocos(raiz)) {
+      const candAnt = rubCand; rubCand = null;
+      if (modo === 'veto') continue;   // partes vetadas promulgadas depois, coladas no fim da página: o texto já está nos artigos da lei
       if (kind === 'alt') {
         if (cur && modo !== 'fim') {
           if (bl.nodeType === 3) { const t = ws(bl.nodeValue); if (t) cur.h += '<p>' + t + '</p>'; }
@@ -241,6 +267,7 @@
       if (kind === 'txt') { const t = ws(bl.nodeValue); if (cur && t) cur.h += '<p>' + t + '</p>'; continue; }
       let txt = ws(textoBloco(bl, kind === 'table'));
       if (!txt && (kind !== 'table' || !bl.querySelector('img,td'))) continue;
+      if (modo === 'fim' && /\bpromulgo\b/i.test(txt) && /\bvet[oa]|\bvetad|\bmantev|\bmantid/i.test(txt)) { modo = 'veto'; cur = null; continue; }
       if ((temClasse(bl, FIM) || (bl.querySelector('.data-assinatura,.referenda') && txt.length < 400)) && !(kind === 'p' && rotuloArt(bl))) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
       if (kind === 'p' && txt.length < 200 && /^(Bras[íi]lia|Rio de Janeiro|Florian[óo]polis|Porto Alegre|Pal[áa]cio)\b.{0,80}\d{4}/.test(txt)) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
       let abre = !!txt && '“"‘«'.includes(txt[0]) && !termoEntreAspas(txt);
@@ -294,7 +321,10 @@
         cur = { t: 'a', id, r: (adct ? 'ADCT ' : '') + rot, h: resto ? '<p>' + resto + '</p>' : '' }; linhas.push(cur);
         modo = 'corpo'; continue;
       }
-      const ra = kind === 'p' ? rotuloArt(bl) : null;
+      let ra = kind === 'p' ? rotuloArt(bl) : null;
+      if (!ra && kind === 'p' && modo === 'corpo') { const rr = rubricaEArtigo(bl); if (rr) { pendRub = rr[0]; ra = rr[1]; } }
+      /* o último parágrafo do artigo anterior era o nome deste */
+      if (ra && !pendRub && candAnt && candAnt[0].h.endsWith(candAnt[1]) && modo === 'corpo') { candAnt[0].h = candAnt[0].h.slice(0, -candAnt[1].length); pendRub = ws(candAnt[2].replace(RE_NOTA, '')); }
       if (ra) {
         let id = ra.id, r = ra.r;
         if (modo === 'anexo') id = 'x' + anexos + '-' + id;
@@ -306,8 +336,13 @@
       }
       if (pendRub && cur) cur.h += '<p><b>' + pendRub + '</b></p>';
       pendRub = null;
-      if (modo === 'fim' || !cur) continue;
-      cur.h += limpa(bl);
+      if (modo === 'fim') continue;
+      if (!cur) {   // preâmbulo de promulgação e afins; o nome do primeiro artigo logo depois do título ("Furto") fica para ele
+        if (kind === 'p' && modo === 'corpo' && linhas.length && linhas[linhas.length - 1].t === 'h' && pareceRubrica(txt)) pendRub = ws(txt.replace(RE_NOTA, ''));
+        continue;
+      }
+      const frag = limpa(bl); cur.h += frag;
+      if (kind === 'p' && modo === 'corpo' && cur.t === 'a' && frag && pareceRubrica(txt)) rubCand = [cur, frag, txt];
     }
     const out = [];
     for (const l of linhas) {
