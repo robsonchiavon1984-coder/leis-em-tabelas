@@ -482,3 +482,9 @@ body.redim-sum #sum,body.redim-sum main{transition:none!important}
 #sum .lista .sum-sep{margin:10px 10px 2px;font:700 11px var(--sans);text-transform:uppercase;letter-spacing:.4px;color:#9fb3c8}
 #sum .lista a .sig{font-size:10.5px;opacity:.7}
 @media print{.ass-busca,.ass-ind,.ass-nav,.ass-cont,.c.art .orig{display:none!important}}
+/* ---------- remissões no texto da lei e símbolos dos artigos ---------- */
+.c.txt a.rem{color:inherit;text-decoration:underline dotted color-mix(in srgb,var(--dc,#2e6f73) 70%,transparent);text-decoration-thickness:1.5px;text-underline-offset:3px}
+.c.txt a.rem:hover{color:color-mix(in srgb,var(--dc,#2e6f73) 85%,var(--tinta));text-decoration-style:solid}
+.c.ed .pk[data-src="sb"]{border-left:0;padding:0;margin:0 0 .45em}
+.c.ed .pk[data-src="sb"] p{margin:0;line-height:1.9}
+@media print{.c.txt a.rem{text-decoration:none}}

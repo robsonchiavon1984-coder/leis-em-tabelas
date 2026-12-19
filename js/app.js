@@ -263,7 +263,7 @@ APP.filtraDiscs = function (raiz, valor) {
 APP.limpaTopo = function () {
   document.body.classList.remove('em-lei', 'sum-aberto');
   document.documentElement.style.setProperty('--dcs', '#1f3a5f');
-  APP.lei = null; APP.ud = null; APP.linhas = [];
+  APP.lei = null; APP.ud = null; APP.linhas = []; APP.remAtual = null;
 };
 APP.inicio = function () {
   APP.limpaTopo();
@@ -448,7 +448,7 @@ APP.linhaHTML = function (l, i) {
         <div class="estr" title="Relevância">${[1, 2, 3].map(n => `<button data-st="${n}" class="${st >= n ? '' : 'v'}" title="${n} estrela${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
         <div class="ops">${l.t === 'a' ? `<label title="Marcar como estudado"><input type="checkbox" class="cEst"${ud.est[l.id] ? ' checked' : ''}></label>` : ''}<button class="bLer" title="Ler em voz alta a partir daqui">▶</button><button class="bMn" title="Mais opções">⋮</button></div></div>`;
     } else if (col.k === 'txt') {
-      cel += `<div class="c txt${cl}" data-k="txt">${c.txt != null ? c.txt : (l.h || '')}</div>`;
+      cel += `<div class="c txt${cl}" data-k="txt">${c.txt != null ? c.txt : ((APP.remAtual && APP.remAtual.html[l.id]) || l.h || '')}</div>`;
     } else {
       cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(APP.nomeCol(col))}…">${c[col.k] || ''}</div>`;
     }
@@ -477,8 +477,18 @@ APP.insHTML = function (ins) {
   });
   return `<div class="ln u" data-k="u:${ins.id}" data-ins="${ins.id}">${cel}</div>`;
 };
+/* remissões do texto oficial (js/remissoes.js): os links para os artigos citados e, na mesma lei, os artigos citados */
+const remCache = new WeakMap();
+APP.remDe = function (id, doc) {
+  const meta = APP.leis[id];
+  if (!window.Remissoes || !doc || !doc.linhas || !meta || meta.custom || meta.pk || !Remissoes.LEIS.has(id)) return null;
+  let r = remCache.get(doc.linhas);
+  if (!r) { r = Remissoes.analisa(id, doc.linhas, { tem: x => !!(APP.leis[x] && !APP.leis[x].virtual), ano: Remissoes.anoDe(meta.nome) }); remCache.set(doc.linhas, r); }
+  return r;
+};
 APP.desenhaLei = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], ud = APP.ud;
+  APP.remAtual = lei.virtual ? null : APP.remDe(lei.id, lei);
   const cor = APP.corLei(lei.id);
   document.documentElement.style.setProperty('--dcs', cor);
   document.body.classList.add('em-lei');
@@ -1309,7 +1319,7 @@ APP.importaPacote = async function (arq, prog) {
           }
           continue;
         }
-        c[col] = (c[col] || '') + bloco;
+        c[col] = a.topo ? bloco + (c[col] || '') : (c[col] || '') + bloco;   // "topo": símbolos, no alto da célula
         if (a.imp && art !== '_geral') {
           const est = Math.min(3, Math.ceil(a.imp * 3 / 5));
           if (!ud.st[art] || (ud.stPk && ud.stPk[art] === p.id)) { if (est > (ud.st[art] || 0)) { ud.st[art] = est; ud.stPk = ud.stPk || {}; ud.stPk[art] = p.id; } }

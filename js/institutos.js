@@ -259,7 +259,7 @@
     /* o título larga (ex.: Responsabilidade civil) sai se o texto trouxe a específica */
     return out.filter((t, i) => i > 0 || !(FAMILIA[t] || []).some(f => out.includes(f)) || out.length === 1);
   }
-  const api = { VOCAB: V, etiquetas, doTitulo, sa };
+  const api = { VOCAB: V, LARGAS, FAMILIA, etiquetas, doTitulo, sa };
   raiz.Institutos = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

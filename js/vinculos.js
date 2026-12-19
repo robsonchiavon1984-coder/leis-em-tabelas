@@ -39,7 +39,22 @@ function indexa() {
 /* grava na hora: se a página for recarregada logo depois de salvar, o índice não fica para trás */
 const grava = () => DB.put('kv', 'vinculos', { v: 1, de: Vinc.de }).catch(() => { });
 
+/* remissões no texto oficial: as da lei aberta (APP.remAtual) e as que vêm de outras leis (dados/remissoes.json) */
+Vinc.rem = { idx: {} };
+Vinc.carregaRem = async function () {
+  try { const r = await fetch('dados/remissoes.json'); if (r.ok) { const j = await r.json(); Vinc.rem.idx = j.idx || {}; DB.put('kv', 'remissoes', j).catch(() => { }); return; } } catch (e) { }
+  try { const j = await DB.get('kv', 'remissoes'); if (j) Vinc.rem.idx = j.idx || {}; } catch (e) { }
+};
+function remPara(lei, alvo) {
+  const out = [];
+  const r = APP.lei && APP.lei.id === lei && !APP.lei.virtual ? APP.remAtual : null;
+  if (r) (r.entra[alvo] || []).forEach(k => out.push({ lei, k, col: 'txt', rem: 1 }));
+  const chaves = (Vinc._remAlvos && Vinc._remAlvos[alvo]) || [alvo];
+  chaves.forEach(c => ((Vinc.rem.idx[lei] || {})[c] || []).forEach(([l, k]) => out.push({ lei: l, k, col: 'txt', rem: 1 })));
+  return out;
+}
 Vinc.carrega = async function () {
+  Vinc.carregaRem().then(() => { if (APP.lei) Vinc.pinta(); });
   let v = null; try { v = await DB.get('kv', 'vinculos'); } catch (e) { }
   if (v && v.v === 1 && v.de) {
     Vinc.de = v.de; indexa(); Vinc.pronto = true;
@@ -92,7 +107,7 @@ function alvosDaLei() {
   const lei = APP.lei && APP.lei.id; const out = {};
   if (!lei) return out;
   /* tabela "Julgados por assunto": os vínculos são os da linha na tabela de origem */
-  if (APP.lei.virtual) { APP.lei.linhas.forEach(l => { if (l.og && Vinc.idx[chave(l.og, l.oid)]) out[l.id] = [l.oid]; }); return out; }
+  if (APP.lei.virtual) { APP.lei.linhas.forEach(l => { if (l.og && Vinc.idx[chave(l.og, l.oid)]) out[l.id] = [l.oid]; }); Vinc._remAlvos = {}; return out; }
   const ids = APP._idsLei && APP._idsLei.lei === APP.lei ? APP._idsLei.set : (APP._idsLei = { lei: APP.lei, set: new Set(APP.lei.linhas.filter(l => l.t !== 'h').map(l => String(l.id))) }).set;
   Object.keys(Vinc.idx).forEach(ch => {
     const i = ch.indexOf('\u0001'); if (ch.slice(0, i) !== lei) return;
@@ -102,6 +117,14 @@ function alvosDaLei() {
     if (alvo === null) return;
     (out[alvo] = out[alvo] || []).push(art);
   });
+  /* remissões: os artigos citados no texto de outros artigos desta lei e de outras leis */
+  const ra = Vinc._remAlvos = {};
+  if (APP.remAtual) Object.keys(APP.remAtual.entra).forEach(a => { if (!out[a]) out[a] = []; ra[a] = [a]; });
+  Object.keys(Vinc.rem.idx[lei] || {}).forEach(art => {
+    const alvo = ids.has(art) ? art : (APP.achaArt ? APP.achaArt(APP.lei.linhas, art) : null); if (!alvo) return;
+    if (!out[alvo]) out[alvo] = [];
+    (ra[alvo] = ra[alvo] || []).includes(art) || ra[alvo].push(art);
+  });
   return out;
 }
 Vinc.alvos = alvosDaLei;
@@ -109,7 +132,7 @@ const origemDe = (lei, alvo) => { if (APP.lei && APP.lei.virtual && APP.lei.id =
 function listaPara(lei, alvo) {
   const arts = (Vinc._alvos && Vinc._alvos[alvo]) || [alvo];
   const lo = origemDe(lei, alvo);
-  return arts.flatMap(a => Vinc.para(lo, a));
+  return arts.flatMap(a => Vinc.para(lo, a)).concat(remPara(lo, alvo));
 }
 /* marcas "↩ N" nos artigos de destino da lei aberta */
 Vinc.pinta = function () {
@@ -168,6 +191,13 @@ async function conteudo(lista, alvoLei, alvoArts) {
     const ch = s.lei + '|' + s.k + '|' + s.col; if (vistos.has(ch)) continue; vistos.add(ch);
     const ud = (APP.lei && APP.lei.id === s.lei && APP.ud && !APP.lei.virtual) ? APP.ud : await APP.udDe(s.lei);
     let h = ((ud.c || {})[s.k] || {})[s.col] || '';
+    if (s.rem && !h) {   // remissão no texto oficial: o artigo que cita, com os links
+      let doc = APP.lei && APP.lei.id === s.lei ? APP.lei : null;
+      if (!doc) { try { doc = await APP.docDe(s.lei); } catch (e) { doc = null; } }
+      const l = doc && doc.linhas.find(x => String(x.id) === String(s.k));
+      const r = doc && APP.remDe(s.lei, doc);
+      h = l ? ((r && r.html[l.id]) || l.h || '') : '';
+    }
     if (!h) continue;
     const box = document.createElement('div'); box.innerHTML = h;
     box.querySelectorAll('a[href^="#/lei/"]').forEach(a => {
@@ -188,7 +218,8 @@ async function abre(b, fixar) {
   if (!lista.length) return;
   clearTimeout(tFecha); popDe = b; fixo = !!fixar;
   pop.innerHTML = '<p class="mini">Carregando…</p>'; pop.classList.add('on'); posiciona(b);
-  const h = await conteudo(lista, origemDe(APP.lei.id, b.dataset.alvo), (Vinc._alvos && Vinc._alvos[b.dataset.alvo]) || [b.dataset.alvo]);
+  const al = b.dataset.alvo, arts = ((Vinc._alvos && Vinc._alvos[al]) || []).concat((Vinc._remAlvos && Vinc._remAlvos[al]) || [], [al]);
+  const h = await conteudo(lista, origemDe(APP.lei.id, al), arts);
   if (popDe !== b) return;
   pop.innerHTML = `<div class="vp-cab">${lista.length > 1 ? lista.length + ' vínculos' : 'Vínculo'} para ${b.dataset.alvo ? esc(rotuloArt(APP.lei.id, b.dataset.alvo)) : 'esta lei'}<button class="vp-x" title="Fechar">×</button></div>${h}`;
   posiciona(b);

@@ -1,0 +1,171 @@
+/* =====================================================================
+   Leis em Tabelas — remissões entre artigos
+   Acha, no texto oficial de um artigo, as referências a outros artigos
+   ("nos prazos a que aludem os arts. 205 e 206", "o disposto no artigo
+   antecedente", "art. 1.046 do Código de Processo Civil") e devolve:
+   o texto com cada referência em link, as remissões que saem de cada
+   artigo e, na mesma lei, os artigos que são citados por outros.
+   Não muda o texto guardado: os links são postos só na hora de mostrar.
+   Fica de fora o texto entre aspas (alterações que uma lei faz em
+   outra) e as notas do Portal ("Redação dada pela Lei...").
+   Funciona no navegador e no Node (para gerar o índice entre leis).
+   ===================================================================== */
+'use strict';
+(function (raiz) {
+  /* leis em que as remissões já foram conferidas (vão por partes) */
+  const LEIS = ['l10406', 'dl4657', 'l13874', 'l14905', 'd22626', 'l8245', 'l4591', 'l10931', 'l9514', 'dl911', 'l14382', 'l14010', 'l13058', 'l12318', 'l8009',
+    'l9610', 'l13709', 'l12965', 'l6766', 'l13465', 'l6015', 'l8935', 'l9492', 'l11441', 'd9176', 'd3413', 'l15040', 'l14711', 'l8971', 'l4504', 'd59566', 'l4380'];
+  const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![a-zà-ú]))?`;
+  const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`((?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
+  const RE_NUM = new RegExp(NUM, 'g');
+  const RE_REL = /\b(artigo)\s+(antecedente|anterior|precedente|seguinte|subsequente|subseqüente)\b/gi;
+  /* depois da referência: parágrafo, inciso, alínea... */
+  const RE_PARTES = /^(?:\s*,?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-z](?![a-zà-ú])["”]?)*|[Ii]tens?\s+\d+))*/;
+  /* outra referência ligada à primeira ("art. 1º, do parágrafo único do art. 170 e do caput do art. 174 da Constituição"): a lei vem no fim */
+  const RE_ENCADEIA = new RegExp(String.raw`^(?:[ \t,]|\be\b|\bou\b|\bos?\b|\bas?\b|\bn[oa]s?\b|\bd[oa]s?\b|\bao\b|\baos\b|\bpel[oa]s?\b|caput|§+\s*\d+\s?[º°o]?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?|\d+\s?[º°o](?![a-zà-ú]))*?(?:[Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`(?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + ')*');
+  /* texto perdido: "o inciso II do art. 167 e o  da Lei" */
+  const RE_VAZIO = /^\s*(?:,|\be\b)\s*(?:o|os)\s+(?=d[oa]s?\s)/;
+  const RE_ALTERA = /\b(Ficam?\s+revogad|Revogam-se|passa(?:m)?\s+a\s+vigorar|Passa(?:m)?\s+a\s+ter\s+a\s+seguinte|fica(?:m)?\s+acrescid|com\s+a\s+seguinte\s+reda[çc][ãa]o|com\s+as\s+seguintes\s+altera)/i;
+  const RE_MESMA = /^\s*,?\s*(?:deste|desta)\s+(?:C[óo]digo|Lei|Decreto|Estatuto|Conven[çc][ãa]o|Regulamento|Consolida[çc][ãa]o|Resolu[çc][ãa]o|Provimento|Medida|Protocolo)\b/i;
+  const RE_OUTRA = /^\s*,?\s*(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|ADCT|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|legisla[çc][ãa]o)[\s\S]{0,140})/i;
+  const anoDe = nome => { const m = String(nome || '').match(/\/(\d{4})\b/) || String(nome || '').match(/\b(1[89]\d\d|20\d\d)\b/); return m ? +m[1] : 0; };
+  /* a outra lei citada: o id no catálogo, ou nada (código revogado, lei que não está no catálogo, citação que não dá para saber) */
+  function outraLei(q, ano, tem) {
+    const s = q.replace(/\s+/g, ' ');
+    const nr = re => { const m = s.match(re); return m ? m[1].replace(/\./g, '').replace(/^0+/, '') : null; };
+    let id = null, m;
+    if ((m = nr(/^Lei\s+Complementar\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'lc' + m;
+    else if ((m = nr(/^Decreto-Lei\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'dl' + m;
+    else if ((m = nr(/^Decreto\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'd' + m;
+    else if ((m = nr(/^Lei\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'l' + m;
+    else if (/^(Constitui[çc][ãa]o(\s+Federal|\s+da\s+Rep[úu]blica)?|Ato\s+das\s+Disposi[çc][õo]es\s+Constitucionais|ADCT)\b/i.test(s)) id = !ano || ano >= 1988 ? 'cf' : null;
+    else if (/^C[óo]digo\s+Civil\b/i.test(s)) id = ano >= 2002 && !/^C[óo]digo\s+Civil\s*(anterior|de\s+1916|revogado)/i.test(s) ? 'l10406' : null;
+    else if (/^(C[óo]digo\s+de\s+Processo\s+Civil|CPC)\b/i.test(s)) id = ano >= 2015 && !/^(C[óo]digo\s+de\s+Processo\s+Civil|CPC)\s*(anterior|de\s+1973|revogado)/i.test(s) ? 'l13105' : null;
+    else if (/^(C[óo]digo\s+de\s+Processo\s+Penal|CPP)\b/i.test(s)) id = 'dl3689';
+    else if (/^C[óo]digo\s+Penal\b/i.test(s)) id = 'dl2848';
+    else if (/^(C[óo]digo\s+de\s+Defesa\s+do\s+Consumidor|CDC)\b/i.test(s)) id = 'l8078';
+    else if (/^(C[óo]digo\s+Tribut[áa]rio\s+Nacional|CTN)\b/i.test(s)) id = 'l5172';
+    else if (/^(Estatuto\s+da\s+Crian[çc]a|ECA)\b/i.test(s)) id = 'l8069';
+    else if (/^(Consolida[çc][ãa]o\s+das\s+Leis\s+do\s+Trabalho|CLT)\b/i.test(s)) id = 'dl5452';
+    else if (/^LINDB\b/i.test(s)) id = 'dl4657';
+    return id && tem(id) ? id : null;
+  }
+  const idArt = (n, suf) => String(parseInt(String(n).replace(/\./g, ''), 10)) + (suf ? '-' + suf.toUpperCase() : '');
+  /* o texto do artigo sem as tags, com o lugar de cada pedaço no HTML; notas do Portal ficam de fora */
+  function textoDe(html) {
+    const seg = []; let T = '', i = 0, pula = 0; const re = /<[^>]*>/g; let m;
+    const poe = (a, b) => { if (b > a && !pula) { seg.push([T.length, a]); T += html.slice(a, b); } };
+    while ((m = re.exec(html))) {
+      poe(i, m.index);
+      const tag = m[0];
+      if (/^<span\b[^>]*class="[^"]*\bnt\b/i.test(tag)) pula++;
+      else if (pula && /^<span\b/i.test(tag)) pula++;
+      else if (pula && /^<\/span>/i.test(tag)) pula--;
+      else if (/^<\/p>|^<br/i.test(tag)) { if (!pula) T += '\n'; }
+      i = m.index + tag.length;
+    }
+    poe(i, html.length);
+    return { T, seg };
+  }
+  /* posição no HTML de um trecho [a, b) do texto, se estiver num pedaço só */
+  function noHTML(tx, a, b, rel) {
+    for (let j = tx.seg.length - 1; j >= 0; j--) {
+      const [t0, h0] = tx.seg[j];
+      if (t0 <= a) {
+        /* o fim do pedaço (o "º" pode vir noutra tag: "art. 2<u>º</u>"): o link fica no que está neste pedaço, se tiver o número */
+        let fim = j + 1 < tx.seg.length ? tx.seg[j + 1][0] : tx.T.length; const nl = tx.T.indexOf('\n', a); if (nl >= 0 && nl < fim) fim = nl;
+        const b2 = Math.min(b, fim);
+        if (rel) return b <= fim ? [h0 + a - t0, h0 + b - t0] : null;   // "artigo antecedente": inteiro, num pedaço só
+        return b2 > a && /\d/.test(tx.T.slice(a, b2)) ? [h0 + a - t0, h0 + b2 - t0] : null;
+      }
+    }
+    return null;
+  }
+  /* trechos entre aspas (texto de outra lei que esta altera) */
+  function aspas(T) {
+    const m = new Uint8Array(T.length); let d = 0;
+    let r = 0;   /* aspas retas (leis antigas): cada uma abre ou fecha */
+    for (let i = 0; i < T.length; i++) { const c = T[i]; if (c === '“') d++; if (c === '"') r ^= 1; m[i] = d > 0 || r ? 1 : 0; if (c === '”' && d > 0) d--; }
+    return m;
+  }
+  /* análise de uma lei inteira */
+  function analisa(leiId, linhas, opts) {
+    opts = opts || {};
+    const tem = opts.tem || (() => true), ano = opts.ano || 0;
+    const arts = (linhas || []).filter(l => l.t === 'a');
+    const ids = new Set(arts.map(l => String(l.id)));
+    const pos = new Map(arts.map((l, i) => [String(l.id), i]));
+    const out = { html: {}, sai: {}, entra: {} };
+    const acha = (n, suf) => { const k = idArt(n, suf); return ids.has(k) ? k : null; };
+    for (const l of arts) {
+      const h = String(l.h || ''); if (!/\bart/i.test(h)) continue;
+      const tx = textoDe(h), T = tx.T, q = aspas(T);
+      /* artigo que altera ou revoga outra lei: só a referência que diz de que lei é ("desta Lei", "da Lei nº ...") */
+      const altera = RE_ALTERA.test(T);
+      const links = [];   // [a, b, lei, art]
+      const poe = (a, b, lei, art, rel) => {
+        if (!art || (lei === leiId && art === String(l.id))) return;
+        links.push([a, b, lei, art, rel]);
+        const sai = out.sai[l.id] = out.sai[l.id] || [];
+        if (!sai.some(x => x[0] === lei && x[1] === art)) sai.push([lei, art]);
+        if (lei === leiId) { const e = out.entra[art] = out.entra[art] || []; if (!e.includes(String(l.id))) e.push(String(l.id)); }
+      };
+      RE_REF.lastIndex = 0; let m;
+      while ((m = RE_REF.exec(T))) {
+        const ini = m.index, fim = ini + m[0].length;
+        if (q[ini]) continue;                                   // dentro de aspas
+        if (/\b(seus?|suas?)\s*$/i.test(T.slice(Math.max(0, ini - 12), ini))) continue;   // "em seu art. 6º": a lei citada antes
+        const resto = T.slice(fim, fim + 220).replace(/^[^\S\n]+/, ' ');
+        if (/^Art/.test(m[1]) && /(^|\n)[\s"“']*$/.test(T.slice(Math.max(0, ini - 6), ini))) continue;   // "Art. 1.583." no começo da linha: texto de outra lei citado
+        const partes = (resto.match(RE_PARTES) || [''])[0];
+        let depois = resto.slice(partes.length);
+        if (!RE_MESMA.test(depois)) for (let k = 0; k < 8; k++) {
+          const mm = depois.match(RE_ENCADEIA) || depois.match(RE_VAZIO); if (!mm) break;
+          depois = depois.slice(mm[0].length); depois = depois.slice((depois.match(RE_PARTES) || [''])[0].length);
+        }
+        let lei = leiId;
+        if (!RE_MESMA.test(depois)) {
+          const mo = depois.match(RE_OUTRA);
+          if (mo) {
+            let q2 = mo[1];
+            /* "da referida Lei": a última lei citada antes, no mesmo artigo */
+            if (/^(?:referid|mencionad|citad)/i.test(depois.replace(/^\s*,?\s*(?:d[oa]s?|n[oa]s?|pel[oa]s?)\s+/, ''))) {
+              const ant = [...T.slice(0, ini).matchAll(/\b(Lei\s+Complementar|Decreto-Lei|Decreto|Lei)\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/g)].pop();
+              q2 = ant ? ant[0] : '';
+            }
+            lei = q2 ? outraLei(q2, ano, tem) : null; if (!lei) continue;
+          }
+          else if (altera) continue;
+        }
+        /* cada número da lista vira um link; o primeiro leva junto o "art." */
+        RE_NUM.lastIndex = 0; const lista = m[0]; let mn, primeiro = true;
+        const base = m[1].length;
+        while ((mn = RE_NUM.exec(lista))) {
+          if (mn.index < base) continue;
+          const a = primeiro ? ini : ini + mn.index, b = ini + mn.index + mn[0].length;
+          const art = lei === leiId ? acha(mn[1], mn[2]) : idArt(mn[1], mn[2]);
+          if (art) poe(a, b, lei, art);
+          primeiro = false;
+        }
+      }
+      RE_REL.lastIndex = 0;
+      while ((m = RE_REL.exec(T))) {
+        if (q[m.index]) continue;
+        const i = pos.get(String(l.id)), d = /^(antecedente|anterior|precedente)$/i.test(m[2]) ? -1 : 1;
+        const alvo = arts[i + d]; if (alvo) poe(m.index, m.index + m[0].length, leiId, String(alvo.id), 1);
+      }
+      if (!links.length) continue;
+      /* links no HTML, do fim para o começo */
+      let nh = h;
+      links.sort((x, y) => y[0] - x[0]).forEach(([a, b, lei, art, rel]) => {
+        const p = noHTML(tx, a, b, rel); if (!p) return;
+        nh = nh.slice(0, p[0]) + `<a class="rem" href="#/lei/${lei}/${encodeURIComponent(art)}">` + nh.slice(p[0], p[1]) + '</a>' + nh.slice(p[1]);
+      });
+      if (nh !== h) out.html[l.id] = nh;
+    }
+    return out;
+  }
+  const api = { LEIS: new Set(LEIS), analisa, anoDe, textoDe, outraLei };
+  raiz.Remissoes = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
