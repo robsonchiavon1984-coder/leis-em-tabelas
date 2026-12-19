@@ -838,6 +838,7 @@ APP.novoTema = function (k) {
       const rb = $('#ntB').value.trim().replace(/^0?(\d{1,2})\/0?(\d{1,2})\/(\d{4})$/, '$1/$2/$3'); if (rb) linha.rb = rb;
       if (en) linha.stj = { sit: 'vigente' };
       Prec.poeNoGrupo(doc, linha, g); Prec.ordena(doc); doc.col = hoje();
+      Prec.selo(doc, linha, '');
       await DB.put('leis', lei.id, Object.assign({}, c, { doc, local: true }));
       const reg = (CFG.custom || []).find(x => x.id === lei.id); if (reg) { reg.n = doc.linhas.filter(l => l.t === 'a').length; salvaCfg(); }
       APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
@@ -1215,7 +1216,7 @@ APP.importaPacote = async function (arq, prog) {
   if (/\.gz$/i.test(arq.name)) txt = await new Response(arq.stream().pipeThrough(new DecompressionStream('gzip'))).text();
   else txt = await arq.text();
   let p; try { p = JSON.parse(txt); } catch (e) { throw new Error('o arquivo não é um pacote válido'); }
-  if (p.app !== 'leis-em-tabelas-pacote' || !p.id || (!p.leis && !p.docs && !p.mapas)) throw new Error('o arquivo não é um pacote de anotações do Leis em Tabelas');
+  if (p.app !== 'leis-em-tabelas-pacote' || !p.id || (!p.leis && !p.docs && !p.mapas && !p.etq)) throw new Error('o arquivo não é um pacote de anotações do Leis em Tabelas');
   const jaTinha = !!(CFG.pacotes && CFG.pacotes[p.id]);
   let nLeis = 0, nAn = 0, novas = 0;
   // disciplinas e tabelas próprias do pacote (material sem artigo de lei)
@@ -1365,13 +1366,46 @@ APP.importaPacote = async function (arq, prog) {
     }
     if (mexeu) { ud.pk[p.id] = p.versao; ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
   }
-  const imp = CFG.pacotes || {}; imp[p.id] = { nome: p.nome, versao: p.versao, em: hoje(), n: novas }; CFG.pacotes = imp; marcaMudanca();
+  // etiquetas que o pacote traz para as linhas (a que você tirou não volta ao reimportar)
+  let nEtq = 0;
+  for (const [id, linhas] of Object.entries(p.etq || {})) {
+    if (!APP.leis[id]) continue;
+    const ud = (APP.lei && APP.lei.id === id && APP.ud) ? APP.ud : await APP.udDe(id);
+    ud.tg = ud.tg || {}; ud.tgPk = ud.tgPk || {}; const ofer = ud.tgPk[p.id] = ud.tgPk[p.id] || {};
+    let mexeu = false;
+    for (const [k, ts] of Object.entries(linhas)) {
+      const ja = ofer[k] || [], jaN = new Set(ja.map(t => semAcento(t))), tem = ud.tg[k] || [];
+      (ts || []).forEach(t => {
+        t = String(t || '').trim().slice(0, 80); if (!t || jaN.has(semAcento(t))) return;
+        ja.push(t); jaN.add(semAcento(t)); mexeu = true;
+        if (!tem.some(y => semAcento(y) === semAcento(t))) { tem.push(t); nEtq++; }
+      });
+      if (tem.length) ud.tg[k] = tem;
+      if (ja.length) ofer[k] = ja;
+    }
+    if (mexeu) { ud.t = Date.now(); await DB.put('ud', id, ud); nLeis++; }
+  }
+  if (p.etq && window.Etq) await Etq.reconstroi();
+  if (p.docs && typeof Prec !== 'undefined') await Prec.aplicaSelos(Object.keys(p.docs));
+  const imp = CFG.pacotes || {}; imp[p.id] = { nome: p.nome, versao: p.versao, em: hoje(), n: novas + nEtq }; CFG.pacotes = imp; marcaMudanca();
   if (window.Vinc) Vinc.reconstroi();
   if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } else APP.paginaAtual();
-  return { nLeis, nAn, novas, nDocs: Object.keys(p.docs || {}).length, nMapas };
+  return { nLeis, nAn, novas, nDocs: Object.keys(p.docs || {}).length, nMapas, nEtq };
 };
 APP.removePacote = async function (pid) {
   const todas = await DB.tudo('ud'); let n = 0; APP.mantidos = 0;
+  for (const [k, ud] of Object.entries(todas)) {
+    const ofer = ud.tgPk && ud.tgPk[pid]; if (!ofer) continue;
+    Object.entries(ofer).forEach(([row, ts]) => {
+      const tira = new Set(ts.map(t => semAcento(t)));
+      const fica = ((ud.tg || {})[row] || []).filter(t => !tira.has(semAcento(t)));
+      n += ((ud.tg || {})[row] || []).length - fica.length;
+      if (fica.length) ud.tg[row] = fica; else if (ud.tg) delete ud.tg[row];
+    });
+    delete ud.tgPk[pid]; ud.t = Date.now(); await DB.put('ud', k, ud);
+    if (APP.lei && APP.lei.id === k && APP.ud) { APP.ud.tg = ud.tg; APP.ud.tgPk = ud.tgPk; }
+  }
+  if (window.Etq) await Etq.reconstroi();
   const docs = (CFG.custom || []).filter(x => x.pk === pid).map(x => x.id);
   for (const [k, ud] of Object.entries(todas)) {
     if (docs.includes(k)) continue;
@@ -1472,6 +1506,7 @@ APP.inicia = async function () {
   await APP.conferirRegistro();
   await APP.carregaResumo();
   if (window.Vinc) await Vinc.carrega();
+  if (typeof Prec !== 'undefined') { try { await Prec.migraSelos(); } catch (e) { } }
   APP.pontoBackup();
   window.addEventListener('hashchange', () => APP.rota());
   await APP.rota();

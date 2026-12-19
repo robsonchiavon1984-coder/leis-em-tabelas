@@ -22,7 +22,7 @@ Editor.limpaHTML = function (el, textoLei) {
       } else if (n === 'href' && t.tagName === 'A') {
         if (/^\s*javascript:/i.test(a.value)) t.removeAttribute('href');
       } else if (['class', 'colspan', 'rowspan', 'color', 'data-pk', 'data-src', 'data-pkg', 'data-h'].includes(n)) {
-        if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc|rec|sb|sb sb-[a-z]+)$/.test(a.value)) t.removeAttribute('class');
+        if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc|rec|sb|sb sb-[a-z]+|sb sb-[a-z]+ selo)$/.test(a.value)) t.removeAttribute('class');
       } else t.removeAttribute(a.name);
     });
     if (t.tagName === 'A' && t.getAttribute('href') && !/^#\/lei\//.test(t.getAttribute('href'))) { t.setAttribute('target', '_blank'); t.setAttribute('rel', 'noopener'); }

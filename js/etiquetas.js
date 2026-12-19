@@ -43,7 +43,7 @@ Etq.todas = function (x) {
     e.n++; e.formas[t] = (e.formas[t] || 0) + 1; cont.set(c, e);
   })));
   return [...cont.entries()].map(([c, e]) => ({ c, t: Object.entries(e.formas).sort((a, b) => b[1] - a[1])[0][0], n: e.n }))
-    .sort((a, b) => a.c.localeCompare(b.c, 'pt'));
+    .sort((a, b) => a.c.localeCompare(b.c, 'pt', { numeric: true }));
 };
 
 /* ---------- na tabela ---------- */
@@ -78,7 +78,7 @@ Etq.edita = async function (k) {
   const desenha = () => {
     $('#etqAtuais').innerHTML = ts.length ? ts.map((t, i) => `<span class="tg on">${esc(t)}<button data-i="${i}" title="Tirar esta etiqueta">×</button></span>`).join('') : '<span class="mini">Nenhuma etiqueta nesta linha.</span>';
     const ja = new Set(ts.map(ch));
-    $('#etqSug').innerHTML = Etq.todas(x).filter(e => !ja.has(e.c)).slice(0, 60).map(e => `<button class="tg" data-t="${esc(e.t)}" title="${e.n} linha(s)">${esc(e.t)}</button>`).join('');
+    $('#etqSug').innerHTML = Etq.todas(x).filter(e => !ja.has(e.c)).sort((a, b) => b.n - a.n || a.c.localeCompare(b.c, 'pt', { numeric: true })).slice(0, 60).map(e => `<button class="tg" data-t="${esc(e.t)}" title="${e.n} linha(s)">${esc(e.t)}</button>`).join('');
     $('#etqSugT').style.display = $('#etqSug').innerHTML ? '' : 'none';
   };
   const inclui = async v => {
@@ -122,7 +122,15 @@ Etq.abre = async function (sel) {
   let atual = sel ? ch(sel) : '';
   const lista = () => {
     const f = ch($('#etqF').value);
-    const todas = Etq.todas(x).filter(e => !f || e.c.includes(f));
+    let todas = Etq.todas(x).filter(e => !f || e.c.includes(f));
+    /* sem filtro, só as mais usadas (e a escolhida): com as etiquetas automáticas a lista inteira passa de mil */
+    const total = todas.length, LIM = 80;
+    if (!f && total > LIM) {
+      const top = todas.slice().sort((a, b) => b.n - a.n).slice(0, LIM);
+      if (atual && !top.some(e => e.c === atual)) { const e = todas.find(y => y.c === atual); if (e) top.push(e); }
+      todas = top.sort((a, b) => a.c.localeCompare(b.c, 'pt', { numeric: true }));
+    }
+    $('#etqTodasN').textContent = !f && total > LIM ? `As ${LIM} etiquetas mais usadas, de ${total}. Escreva acima para procurar entre todas.` : '';
     $('#etqTodas').innerHTML = todas.length ? todas.map(e => `<button class="tg${e.c === atual ? ' on' : ''}" data-c="${esc(e.c)}">${esc(e.t)} <small>${e.n}</small></button>`).join('')
       : `<span class="mini">${Etq.todas(x).length ? 'Nenhuma etiqueta com esse nome.' : 'Você ainda não pôs etiquetas. Use “🏷 Etiquetas” no menu ⋮ de uma linha.'}</span>`;
   };
@@ -142,7 +150,7 @@ Etq.abre = async function (sel) {
   };
   Dlg.abre('Etiquetas', `
     <div class="etq-lin"><input type="search" id="etqF" placeholder="Procurar etiqueta" autocomplete="off" style="flex:1"></div>
-    <div class="tgs grandes etq-todas" id="etqTodas"></div>
+    <p class="mini" id="etqTodasN"></p><div class="tgs grandes etq-todas" id="etqTodas"></div>
     <div id="etqRes" class="etq-res"></div>`, [{ t: 'Fechar' }]);
   lista();
   $('#etqF').oninput = () => lista();

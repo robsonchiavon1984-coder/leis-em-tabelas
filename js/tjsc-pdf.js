@@ -188,7 +188,7 @@
     let h;
     if (fora) h = `<p><span class="sb sb-superado">⊘ ${canc ? 'CANCELADO' : 'NÃO ADMITIDO'}</span></p><p>Questão submetida a julgamento:</p>` + ps(questao);
     else if (pend) h = `<p><span class="sb sb-prazo">⏱\ufe0e ${ESC(sit.toUpperCase() || 'PENDENTE')}, SEM TESE</span></p><p>Questão submetida a julgamento:</p>` + ps(questao);
-    else h = ps(tese);
+    else h = (/revisad/i.test(s) || tese.some(t => /^Revis[ãa]o\b|\(tese atual/i.test(t)) ? '<p><span class="sb sb-atencao">⚠\ufe0e TESE REVISADA</span></p>' : '') + ps(tese);
     const proc = limpa((o.proc || []).join(' ')), org = limpa((o.orgao || []).join(' ')), rel = limpa((o.relator || []).join(' '));
     let jur = `<p>${ESC([sig + ' n. ' + proc, org, rel ? 'rel. ' + rel : ''].filter(Boolean).join(', '))}.</p><p>Situação no TJSC: ${ESC(sit || 'não informada')}.</p>`;
     if (fora && tese.length) jur += `<details class="rec"><summary>Decisão</summary>${ps(tese)}</details>`;

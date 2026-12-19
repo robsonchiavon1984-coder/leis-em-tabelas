@@ -415,9 +415,10 @@ Prec.incorpora = async function (docId, res, escolha) {
     l.upd = hoje(); ud.alt[l.id] = hoje();
   }
   doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  Prec.fecha(doc, ud, feito.novos);
   await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
   const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
-  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  ud.t = Date.now(); await DB.put('ud', docId, ud); await Prec.indexaEtq(docId, ud, feito.novos); marcaMudanca(); APP.montaLeis();
   if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
   if (window.Vinc) Vinc.reconstroi();
   return feito;
@@ -815,9 +816,10 @@ Prec.incorporaSV = async function (docId, res, escolha, lugares) {
     l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
   }
   doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  Prec.fecha(doc, ud, feito.novos);
   await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
   const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
-  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  ud.t = Date.now(); await DB.put('ud', docId, ud); await Prec.indexaEtq(docId, ud, feito.novos); marcaMudanca(); APP.montaLeis();
   if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
   if (window.Vinc) Vinc.reconstroi();
   return feito;
@@ -1015,9 +1017,10 @@ Prec.incorporaSSTF = async function (docId, res, escolha, lugares) {
     l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
   }
   doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  Prec.fecha(doc, ud, feito.novos);
   await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
   const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
-  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  ud.t = Date.now(); await DB.put('ud', docId, ud); await Prec.indexaEtq(docId, ud, feito.novos); marcaMudanca(); APP.montaLeis();
   if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
   if (window.Vinc) Vinc.reconstroi();
   return feito;
@@ -1271,9 +1274,10 @@ Prec.incorporaSSTJ = async function (docId, res, escolha, lugares) {
     l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
   }
   doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  Prec.fecha(doc, ud, feito.novos);
   await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
   const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
-  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  ud.t = Date.now(); await DB.put('ud', docId, ud); await Prec.indexaEtq(docId, ud, feito.novos); marcaMudanca(); APP.montaLeis();
   if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
   if (window.Vinc) Vinc.reconstroi();
   return feito;
@@ -1538,9 +1542,10 @@ Prec.incorporaTJSC = async function (docId, res, escolha, lugares, tipo) {
     l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
   }
   doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  Prec.fecha(doc, ud, feito.novos);
   await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
   const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
-  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  ud.t = Date.now(); await DB.put('ud', docId, ud); await Prec.indexaEtq(docId, ud, feito.novos); marcaMudanca(); APP.montaLeis();
   if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
   if (window.Vinc) Vinc.reconstroi();
   return feito;
@@ -1582,3 +1587,77 @@ window.addEventListener('message', async e => {
     } catch (er) { stjSt('Não deu para ler o resultado do TJSC: ' + (er.message || er) + '.'); aviso('TJSC: ' + (er.message || er), 'aviso', 8000); }
   }
 });
+
+/* =====================================================================
+   Símbolo de espécie e situação no início de cada linha das tabelas de
+   precedentes, súmulas e enunciados (⚖︎ TESE VINCULANTE, § SÚMULA VIGENTE,
+   ✎ ENUNCIADO…). As linhas que já abrem com a situação (⏱︎ sem tese,
+   ⊘ cancelada, ↻ reafirmação) ficam com ela. O símbolo é refeito sempre
+   que a linha muda (classe "selo"), sem tocar no resto do texto.
+   ===================================================================== */
+Prec.SELO = {
+  'stj-repetitivos': ['vinculante', '⚖\ufe0e TESE VINCULANTE'], 'stf-rg': ['vinculante', '⚖\ufe0e TESE VINCULANTE'],
+  'tjsc-irdr': ['vinculante', '⚖\ufe0e TESE VINCULANTE'], 'tjsc-iac': ['vinculante', '⚖\ufe0e TESE VINCULANTE'],
+  'stj-rqf': ['vinculante', '⚖\ufe0e TESE FIRMADA'], 'stf-rg-sem': ['superado', '⊘ SEM REPERCUSSÃO GERAL'],
+  'stf-sv': ['sv', '⚖\ufe0e SÚMULA VINCULANTE'],
+  'stf-sumulas': ['sumula', '§ SÚMULA VIGENTE'], 'stj-sumulas': ['sumula', '§ SÚMULA VIGENTE'], 'tjsc-sumulas': ['sumula', '§ SÚMULA VIGENTE'],
+  'cjf-enunciados': ['doutrina', '✎\ufe0e ENUNCIADO']
+};
+Prec.ehPrecTab = lei => !!(lei && Prec.SELO[lei.fonte]);
+const RE_SELO = /<span class="sb sb-[a-z]+ selo">[^<]*<\/span>\s?/g;
+const RE_SIT = /^\s*(?:<p>)?\s*<span class="sb[^"]*">\s*(?:⏱|⏸|⊘|↻|SEM PROCESSO)/;
+Prec.seloDe = function (doc, h, an) {
+  const base = Prec.SELO[(doc && doc.fonte) || '']; if (!base) return null;
+  if (RE_SIT.test(h)) return null;
+  if (/-sumulas$/.test(doc.fonte) && /<span class="sb sb-superado">⊘\s*(SUPERADA|CANCELADA)<\/span>/.test(an || '')) return ['superado', '⊘ SÚMULA SUPERADA'];
+  return base;
+};
+Prec.selo = function (doc, l, an) {
+  if (!l || l.t !== 'a') return false;
+  const sem = String(l.h || '').replace(RE_SELO, '');
+  const s = Prec.seloDe(doc, sem, an);
+  const span = s ? `<span class="sb sb-${s[0]} selo">${escP(s[1])}</span> ` : '';
+  const novo = !span ? sem : /^\s*<p>/.test(sem) ? sem.replace(/^\s*<p>/, '<p>' + span) : span + sem;
+  if (novo === l.h) return false;
+  l.h = novo; return true;
+};
+/* etiquetas de instituto para as linhas novas (as mesmas regras do pacote de etiquetas) */
+Prec.etqNova = function (doc, l, ud) {
+  if (!window.Institutos || !l || l.t !== 'a' || !Prec.ehPrecTab(doc)) return null;
+  if (ud.tg && ud.tg[l.id] && ud.tg[l.id].length) return null;
+  const g = (l.grp && l.grp.length ? l.grp : APP.grupoDe(doc.linhas, l.id)) || [];
+  const n4 = g.find(x => x[0] === 4), n3 = g.find(x => x[0] === 3);
+  const tit = n4 ? n4[1] : (n3 && !/^direito\b/i.test(n3[1]) && !/,| e |:/.test(n3[1]) ? n3[1] : '');
+  const an = ((ud.c || {})[l.id] || {}).an || '';
+  const q = (an.match(/<summary>Questão submetida a julgamento<\/summary>([\s\S]*?)<\/details>/) || [])[1] || '';
+  const ts = Institutos.etiquetas(String(l.h || '').replace(RE_SELO, '') + ' ' + q, tit);
+  if (!ts.length) return null;
+  ud.tg = ud.tg || {}; ud.tg[l.id] = ts; return ts;
+};
+Prec.fecha = function (doc, ud, novos) {
+  if (!Prec.ehPrecTab(doc)) return;
+  doc.linhas.forEach(l => Prec.selo(doc, l, ((ud.c || {})[l.id] || {}).an));
+  (novos || []).forEach(l => { const x = doc.linhas.find(y => y.id === l.id); if (x) Prec.etqNova(doc, x, ud); });
+};
+Prec.indexaEtq = async function (docId, ud, novos) {
+  if (!window.Etq) return;
+  for (const l of novos || []) { const ts = (ud.tg || {})[l.id]; if (ts && ts.length) await Etq.gravaIndice(docId, l.id, ts); }
+};
+/* põe (ou refaz) o símbolo em todas as linhas das tabelas indicadas, já guardadas neste aparelho */
+Prec.aplicaSelos = async function (ids) {
+  let n = 0;
+  for (const id of ids) {
+    const c = await DB.get('leis', id); if (!c || !c.doc || !Prec.ehPrecTab(c.doc)) continue;
+    const ud = await APP.udDe(id); let m = 0;
+    c.doc.linhas.forEach(l => { if (Prec.selo(c.doc, l, ((ud.c || {})[l.id] || {}).an)) m++; });
+    if (m) { await DB.put('leis', id, c); n += m; }
+  }
+  return n;
+};
+Prec.SELOS_V = 1;
+Prec.migraSelos = async function () {
+  if (CFG.selos === Prec.SELOS_V) return 0;
+  const n = await Prec.aplicaSelos((CFG.custom || []).map(x => x.id));
+  CFG.selos = Prec.SELOS_V; salvaCfg();
+  return n;
+};
