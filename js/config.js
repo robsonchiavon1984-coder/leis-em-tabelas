@@ -378,7 +378,7 @@ Config.ligaResto = function () {
   const rest = modo => async e => {
     const f = e.target.files[0]; if (!f) return; const st = $('#cfBkSt');
     if (modo === 'substituir' && !confirm('Substituir TODOS os dados deste navegador pelos do arquivo?')) { e.target.value = ''; return; }
-    try { await APP.restaura(f, modo); st.className = 'st ok'; st.textContent = 'Cópia carregada.'; if (APP.lei) { APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } }
+    try { await APP.restaura(f, modo); st.className = 'st ok'; st.textContent = 'Cópia carregada.'; if (APP.lei) await APP.recarregaUD(); }
     catch (x) { st.className = 'st erro'; st.textContent = 'Não foi possível carregar: ' + x.message; }
     e.target.value = '';
   };

@@ -27,6 +27,7 @@ Etq.reconstroi = async function () {
   });
   const x = { v: 1, m };
   await DB.put('kv', 'etiquetas', x);
+  if (window.Assuntos) Assuntos.mudouEtq();
   return x;
 };
 Etq.gravaIndice = async function (lei, k, ts) {
@@ -34,7 +35,10 @@ Etq.gravaIndice = async function (lei, k, ts) {
   if (ts && ts.length) (x.m[lei] = x.m[lei] || {})[k] = ts.slice();
   else if (x.m[lei]) { delete x.m[lei][k]; if (!Object.keys(x.m[lei]).length) delete x.m[lei]; }
   await DB.put('kv', 'etiquetas', x); Etq.idx = x;
+  if (window.Assuntos) Assuntos.mudouEtq();
 };
+/* na tabela "Julgados por assunto", a etiqueta é da linha da tabela de origem */
+const chaveIdx = (lei, k) => window.Assuntos && lei === Assuntos.ID ? Assuntos.chaveIdx(k) : [lei, k];
 /* todas as etiquetas, com a forma escrita mais usada e o número de linhas */
 Etq.todas = function (x) {
   const cont = new Map();
@@ -64,7 +68,8 @@ Etq.poe = async function (k, ts) {
   ud.tg = ud.tg || {};
   if (ts.length) ud.tg[k] = ts; else delete ud.tg[k];
   await APP.salvaUDJa();
-  await Etq.gravaIndice(lei, k, ts);
+  const [li, ki] = chaveIdx(lei, k);
+  await Etq.gravaIndice(li, ki, ts);
   Etq.pinta(k);
 };
 /* diálogo da linha: incluir e tirar etiquetas */
@@ -106,7 +111,8 @@ Etq.edita = async function (k) {
 const trechoDe = async (lei, k) => {
   try {
     const meta = APP.leis[lei]; if (!meta) return null;
-    const ud = (APP.lei && APP.lei.id === lei && APP.ud) ? APP.ud : await APP.udDe(lei);
+    const ud = (APP.lei && APP.lei.id === lei && APP.ud && !APP.lei.virtual) ? APP.ud : await APP.udDe(lei);
+    if (k.startsWith('_g:')) return { nome: meta.nome + ' · ' + k.slice(3), r: 'Anotação geral', tx: Object.values(ud.c[k] || {}).map(v => Parser.textoDe(v)).join(' · ') };
     if (k.startsWith('u:')) {
       if (!(ud.ins || []).some(x => 'u:' + x.id === k)) return null;
       const c = ud.c[k] || {};
@@ -145,7 +151,9 @@ Etq.abre = async function (sel) {
     const leis = Object.keys(grupos).sort((a, b) => semAcento(APP.leis[a].nome).localeCompare(semAcento(APP.leis[b].nome), 'pt'));
     const n = leis.reduce((s, l) => s + grupos[l].length, 0);
     const nome = (Etq.todas(x).find(e => e.c === c) || { t: c }).t;
-    box.innerHTML = `<h4>${n} linha${n === 1 ? '' : 's'} com “${esc(nome)}”</h4>` + leis.map(lei => `<div class="etq-g"><b>${esc(APP.leis[lei].nome)}</b>${grupos[lei].map(it =>
+    const assunto = window.Assuntos && APP.leis[Assuntos.ID] && !/, arts?\. /i.test(nome) && achados.some(([lei]) => Assuntos.ehFonte(lei))
+      ? `<p><a class="bt etq-ass" href="#/lei/${Assuntos.ID}/${encodeURIComponent('@' + nome)}">Ver “${esc(nome)}” em Julgados por assunto →</a></p>` : '';
+    box.innerHTML = `<h4>${n} linha${n === 1 ? '' : 's'} com “${esc(nome)}”</h4>` + assunto + leis.map(lei => `<div class="etq-g"><b>${esc(APP.leis[lei].nome)}</b>${grupos[lei].map(it =>
       `<a class="it" href="#/lei/${esc(lei)}/${encodeURIComponent(it.k)}"><span class="r">${esc(it.r)}</span> ${esc(it.tx.slice(0, 220))}${it.tx.length > 220 ? '…' : ''}</a>`).join('')}</div>`).join('');
   };
   Dlg.abre('Etiquetas', `
@@ -156,14 +164,15 @@ Etq.abre = async function (sel) {
   $('#etqF').oninput = () => lista();
   $('#etqF').onkeydown = e => { if (e.key === 'Enter') { const b = $('#etqTodas button'); if (b) mostra(b.dataset.c); } };
   $('#etqTodas').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) mostra(b.dataset.c); };
-  $('#etqRes').onclick = e => { const a = e.target.closest('a.it'); if (a) Dlg.fecha(); };
+  $('#etqRes').onclick = e => { const a = e.target.closest('a.it, a.etq-ass'); if (a) Dlg.fecha(); };
   if (atual) await mostra(atual); else setTimeout(() => $('#etqF').focus(), 50);
 };
 /* linha excluída: as etiquetas dela saem do índice */
 Etq.esquece = async function (lei, k) {
   const ud = (APP.lei && APP.lei.id === lei && APP.ud) ? APP.ud : null;
   if (ud && ud.tg) delete ud.tg[k];
-  await Etq.gravaIndice(lei, k, []);
+  const [li, ki] = chaveIdx(lei, k);
+  await Etq.gravaIndice(li, ki, []);
 };
 /* clique numa etiqueta da tabela */
 document.addEventListener('click', e => {

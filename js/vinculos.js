@@ -64,7 +64,7 @@ Vinc.reconstroi = function () {
         q.onsuccess = () => { const c = q.result; if (!c) { res(); return; } const l = Vinc.extrai(c.key, c.value); if (l.length) de[c.key] = l; c.continue(); };
         q.onerror = () => rej(q.error);
       });
-      if (APP.lei && APP.ud) { const l = Vinc.extrai(APP.lei.id, APP.ud); if (l.length) de[APP.lei.id] = l; else delete de[APP.lei.id]; }
+      if (APP.lei && APP.ud && !APP.lei.virtual) { const l = Vinc.extrai(APP.lei.id, APP.ud); if (l.length) de[APP.lei.id] = l; else delete de[APP.lei.id]; }
       const mudou = JSON.stringify(de) !== JSON.stringify(Vinc.de);
       Vinc.de = de; indexa(); Vinc.pronto = true;
       if (mudou || !estado.gravou) { await DB.put('kv', 'vinculos', { v: 1, de }).catch(() => { }); estado.gravou = true; }
@@ -91,6 +91,8 @@ Vinc.para = (lei, art) => Vinc.idx[chave(lei, art)] || [];
 function alvosDaLei() {
   const lei = APP.lei && APP.lei.id; const out = {};
   if (!lei) return out;
+  /* tabela "Julgados por assunto": os vínculos são os da linha na tabela de origem */
+  if (APP.lei.virtual) { APP.lei.linhas.forEach(l => { if (l.og && Vinc.idx[chave(l.og, l.oid)]) out[l.id] = [l.oid]; }); return out; }
   const ids = APP._idsLei && APP._idsLei.lei === APP.lei ? APP._idsLei.set : (APP._idsLei = { lei: APP.lei, set: new Set(APP.lei.linhas.filter(l => l.t !== 'h').map(l => String(l.id))) }).set;
   Object.keys(Vinc.idx).forEach(ch => {
     const i = ch.indexOf('\u0001'); if (ch.slice(0, i) !== lei) return;
@@ -103,9 +105,11 @@ function alvosDaLei() {
   return out;
 }
 Vinc.alvos = alvosDaLei;
+const origemDe = (lei, alvo) => { if (APP.lei && APP.lei.virtual && APP.lei.id === lei) { const l = APP.lei.linhas.find(x => x.id === alvo); if (l && l.og) return l.og; } return lei; };
 function listaPara(lei, alvo) {
   const arts = (Vinc._alvos && Vinc._alvos[alvo]) || [alvo];
-  return arts.flatMap(a => Vinc.para(lei, a));
+  const lo = origemDe(lei, alvo);
+  return arts.flatMap(a => Vinc.para(lo, a));
 }
 /* marcas "↩ N" nos artigos de destino da lei aberta */
 Vinc.pinta = function () {
@@ -162,7 +166,7 @@ async function conteudo(lista, alvoLei, alvoArts) {
   const partes = []; const vistos = new Set();
   for (const s of lista) {
     const ch = s.lei + '|' + s.k + '|' + s.col; if (vistos.has(ch)) continue; vistos.add(ch);
-    const ud = (APP.lei && APP.lei.id === s.lei && APP.ud) ? APP.ud : await APP.udDe(s.lei);
+    const ud = (APP.lei && APP.lei.id === s.lei && APP.ud && !APP.lei.virtual) ? APP.ud : await APP.udDe(s.lei);
     let h = ((ud.c || {})[s.k] || {})[s.col] || '';
     if (!h) continue;
     const box = document.createElement('div'); box.innerHTML = h;
@@ -184,7 +188,7 @@ async function abre(b, fixar) {
   if (!lista.length) return;
   clearTimeout(tFecha); popDe = b; fixo = !!fixar;
   pop.innerHTML = '<p class="mini">Carregando…</p>'; pop.classList.add('on'); posiciona(b);
-  const h = await conteudo(lista, APP.lei.id, (Vinc._alvos && Vinc._alvos[b.dataset.alvo]) || [b.dataset.alvo]);
+  const h = await conteudo(lista, origemDe(APP.lei.id, b.dataset.alvo), (Vinc._alvos && Vinc._alvos[b.dataset.alvo]) || [b.dataset.alvo]);
   if (popDe !== b) return;
   pop.innerHTML = `<div class="vp-cab">${lista.length > 1 ? lista.length + ' vínculos' : 'Vínculo'} para ${b.dataset.alvo ? esc(rotuloArt(APP.lei.id, b.dataset.alvo)) : 'esta lei'}<button class="vp-x" title="Fechar">×</button></div>${h}`;
   posiciona(b);
