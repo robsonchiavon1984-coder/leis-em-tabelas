@@ -25,6 +25,13 @@
 
   const ws = s => String(s || '').replace(/[ \t\r\n\u00a0]+/g, ' ').trim();
   function romano(x) { let t = 0; for (let i = 0; i < x.length; i++) { const v = ROM[x[i]]; t += (i + 1 < x.length && ROM[x[i + 1]] > v) ? -v : v; } return t; }
+  /* 'LIVRO I', 'Seção única', 'TÍTULO PRELIMINAR' são níveis da lei; 'Livro de Presença', 'Seção Judiciária' não */
+  function nivelOk(txt) {
+    const m = RE_HEAD.exec(txt); if (!m) return false;
+    const resto = txt.slice(m[0].length);
+    return /^\s*($|[—–.:]|-\s)/.test(resto) || txt === txt.toUpperCase() ||
+      /^\s+([IVXLCDM]+\b|\d|[ÚU]NIC[OA]\b|GERAL\b|ESPECIAL\b|COMPLEMENTAR\b|PRELIMINAR\b|PRIMEIR|SEGUND|TERCEIR|QUART|QUINT|SEXT|S[ÉE]TIM|OITAV|NON[OA]\b|D[ÉE]CIM)/i.test(resto);
+  }
   function nivel(t) { for (const [rx, n] of NIVEIS) if (rx.test(t)) return n; return 3; }
   function preHtml(h) {
     return String(h).replace(/<sup>\s*(?:<u>)?\s*o\s*(?:<\/u>)?\s*<\/sup>/gi, 'º').replace(/<sup>\s*(?:<u>)?\s*a\s*(?:<\/u>)?\s*<\/sup>/gi, 'ª').replace(/&nbsp;/g, ' ');
@@ -122,6 +129,7 @@
     return c;
   }
   function artigoSo(txt) {
+    txt = txt.replace(/^(\s*(?:Artigo|ARTIGO))(?=\d)/, '$1 ');   // "Artigo5"
     const m = RE_ARTIGO_SO.exec(txt);
     if (!m) return null;
     const g = m[1]; let n;
@@ -138,6 +146,44 @@
     if (/^ARTIGO/.test(rot)) rot = 'Artigo ' + rot.split(/\s+/).slice(1).join(' ');
     rot = rot.replace(/\s+([º°ª])/g, '$1');
     return [n, rot];
+  }
+  /* o artigo corrente altera outra norma (o texto entre aspas que vem depois é da outra norma) */
+  const RE_ALTERA = /passa(m)? a vigorar|acrescid[oa]s?\b|acrescentad[oa]s?\b|com a seguinte reda|nova reda[çc]|seguintes altera|fica(m)? inserid|fica(m)? substitu[íi]d/i;
+  /* '"Quorum" de Instalação', '" e art. 96 ... letra " e "': começa com um termo entre aspas, não com texto citado de outra norma */
+  function termoEntreAspas(txt) {
+    const m = /^[“"‘«]([^”"’»“‘«]{1,40})[”"’»]\s*\S/.exec(txt);
+    return !!m && !/^\s*(Art|§|[IVXLC]+\s*[-–]|[a-z]\)|Se[çc][ãa]o|Subse|Cap[íi]tulo|T[íi]tulo|Livro|Parte|Par[áa]grafo)/i.test(m[1]);
+  }
+  /* '“Art. 90.' com aspas por engano no Portal: é o artigo seguinte da própria norma (o anterior não altera outra norma) */
+  function artComAspas(bl, cur) {
+    if (!cur || cur.t !== 'a' || !bl.tagName || bl.tagName !== 'P') return false;
+    if (!/^art\d/.test(bl.getAttribute('id') || '') || !bl.querySelector('span.rotulo')) return false;
+    const t = bl.textContent.replace(/\u00a0/g, ' ').replace(/^\s+/, '');
+    if (!t || !'“"'.includes(t[0])) return false;
+    const m = RE_ART.exec(t.slice(1)), mc = /^(\d+)/.exec(cur.id);
+    if (!m || !mc || parseInt(m[1].replace(/\./g, ''), 10) !== parseInt(mc[1], 10) + 1) return false;
+    return !RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' '));
+  }
+  function tiraAspaInicial(bl) {
+    const w = bl.ownerDocument.createTreeWalker(bl, 4); let x;
+    while ((x = w.nextNode())) {
+      const v = x.nodeValue; if (!v.trim()) continue;
+      const i = v.length - v.replace(/^\s+/, '').length; x.nodeValue = v.slice(0, i) + v.slice(i + 1); return;
+    }
+  }
+  /* linha centralizada logo depois de "Artigo 9" (tratados): o nome do artigo vira a rubrica (às vezes em duas linhas,
+     ou com o texto depois de uma quebra); frase de texto ("Para os efeitos desta Convenção:", "Todo Estado tem...") é texto */
+  function rubricaDeTratado(cur, bl, txt) {
+    const corpo = t => /[.;:]$/.test(t);
+    const d = bl.ownerDocument.createElement('div');
+    const partes = bl.innerHTML.split(/<br\s*\/?>/i).map(x => { d.innerHTML = x; return ws(d.textContent); }).filter(Boolean);
+    const esc = x => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (cur.rb) {
+      if (corpo(txt) || txt.length > 110) cur.h += limpa(bl); else cur.rb = cur.rb + ' ' + ws(txt.replace(RE_NOTA, ''));
+    } else if (partes.length > 1 && corpo(partes[partes.length - 1]) && !corpo(partes[0])) {
+      cur.rb = ws(partes[0].replace(RE_NOTA, '')); cur.h += partes.slice(1).map(x => '<p>' + esc(x) + '</p>').join('');
+    } else if (corpo(txt) || txt.length > 160) cur.h += limpa(bl);
+    else cur.rb = ws(txt.replace(RE_NOTA, ''));
   }
   function fechaAspas(txt) {
     const t = txt.replace(/\s+$/, '');
@@ -193,11 +239,12 @@
         aspas = false; continue;
       }
       if (kind === 'txt') { const t = ws(bl.nodeValue); if (cur && t) cur.h += '<p>' + t + '</p>'; continue; }
-      const txt = ws(textoBloco(bl, kind === 'table'));
+      let txt = ws(textoBloco(bl, kind === 'table'));
       if (!txt && (kind !== 'table' || !bl.querySelector('img,td'))) continue;
       if ((temClasse(bl, FIM) || (bl.querySelector('.data-assinatura,.referenda') && txt.length < 400)) && !(kind === 'p' && rotuloArt(bl))) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
       if (kind === 'p' && txt.length < 200 && /^(Bras[íi]lia|Rio de Janeiro|Florian[óo]polis|Porto Alegre|Pal[áa]cio)\b.{0,80}\d{4}/.test(txt)) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
-      const abre = !!txt && '“"‘«'.includes(txt[0]);
+      let abre = !!txt && '“"‘«'.includes(txt[0]) && !termoEntreAspas(txt);
+      if (abre && !aspas && artComAspas(bl, cur)) { tiraAspaInicial(bl); txt = ws(textoBloco(bl, kind === 'table')); abre = false; }
       if (aspas) {
         nAspas++;
         if ((/^h[1-4]$/.test(kind) && !abre) || nAspas > 400) aspas = false;
@@ -226,7 +273,8 @@
         if (modo === 'pre' && !RE_HEAD.test(txt) && !ehTag) continue;
         if (modo !== 'pre' || RE_HEAD.test(txt) || ehTag) modo = 'corpo';
         if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && !RE_HEAD.test(txt)) { linhas[linhas.length - 1].x += ' — ' + ws(txt.replace(RE_NOTA, '')); pend = null; continue; }
-        if (RE_HEAD.test(txt) || ehTag) { novoHead(txt, RE_HEAD.test(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
+        if (!nivelOk(txt) && cur && cur.t === 'a' && cur.r.startsWith('Artigo') && !cur.h) { rubricaDeTratado(cur, bl, txt); continue; }
+        if (nivelOk(txt) || ehTag) { novoHead(txt, nivelOk(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
         else { novoHead(txt, 4); pend = null; }
         continue;
       }

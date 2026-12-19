@@ -21,20 +21,26 @@
     /* Consumidor e Econômico */
     'l8078', 'd2181', 'd7962', 'l14181', 'l12414', 'd9936', 'l9656', 'l12529', 'd11034', 'resanatel765', 'resanatel632', 'resaneel1000',
     /* Criança e Adolescente */
-    'l8069', 'l12594', 'l13431', 'd9603', 'l14344', 'l15211', 'l15240', 'l13257', 'l8742', 'l10216', 'd3087', 'd12880', 'l12435'];
+    'l8069', 'l12594', 'l13431', 'd9603', 'l14344', 'l15211', 'l15240', 'l13257', 'l8742', 'l10216', 'd3087', 'd12880', 'l12435',
+  /* Empresarial */
+  'l11101', 'l6404', 'lc123', 'l9279', 'l8934', 'd57663', 'l7357', 'l5474', 'l11076', 'l4886', 'l14193', 'lc182', 'l5764', 'd2044',
+  'l13775', 'dl167', 'dl413', 'l6840', 'l8929', 'l6099', 'l6729', 'l13966', 'l4595', 'l6024', 'l9456', 'mp2200', 'l14430', 'l12865'];
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![a-zà-ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`((?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
   const RE_REL = /\b(artigo)\s+(antecedente|anterior|precedente|seguinte|subsequente|subseqüente)\b/gi;
   /* depois da referência: parágrafo, inciso, alínea... */
-  const RE_PARTES = /^(?:\s*(?:,|\be\b|\bou\b)?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-z](?![a-zà-ú])["”]?)*|[Ii]tens?\s+\d+|e\s+seguintes|e\s+ss\.))*/;
+  const RE_PARTES = /^(?:\s*(?:,|\be\b|\bou\b)?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-z](?![a-zà-ú])["”]?)*|[Ii]tens?\s+\d+|n[º°o]s?\s*\d+(?:\s*(?:,|e|a)\s*\d+)*|e\s+seguintes|e\s+ss\.))*/;
   /* outra referência ligada à primeira ("art. 1º, do parágrafo único do art. 170 e do caput do art. 174 da Constituição"): a lei vem no fim */
   const RE_ENCADEIA = new RegExp(String.raw`^(?:[ \t,]|\be\b|\bou\b|\bos?\b|\bas?\b|\bn[oa]s?\b|\bd[oa]s?\b|\bao\b|\baos\b|\bpel[oa]s?\b|caput|§+\s*\d+\s?[º°o]?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?|\d+\s?[º°o](?![a-zà-ú]))*?(?:(?:[Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`(?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + ')*|' + NUM + String.raw`(?=\s*,?\s*(?:[Ii]ncisos?\s|§|caput|[Aa]l[íi]neas?\s|[Pp]ar[áa]grafo\s|d[oa]s?\s|n[oa]s?\s)))`);
   /* texto perdido: "o inciso II do art. 167 e o  da Lei" */
   const RE_VAZIO = /^\s*(?:,|\be\b)\s*(?:o|os)\s+(?=d[oa]s?\s)/;
   const RE_ALTERA = /\b(Ficam?\s+revogad|Revogam-se|passa(?:m)?\s+a\s+vigorar|Passa(?:m)?\s+a\s+ter\s+a\s+seguinte|fica(?:m)?\s+acrescid|com\s+a\s+seguinte\s+reda[çc][ãa]o|com\s+as\s+seguintes\s+altera)/i;
-  const RE_MESMA = /^\s*,?\s*(?:deste|desta)\s+(?:C[óo]digo|Lei|Decreto|Estatuto|Conven[çc][ãa]o|Regulamento|Consolida[çc][ãa]o|Resolu[çc][ãa]o|Provimento|Medida|Protocolo)\b/i;
-  const RE_OUTRA = /^\s*,?\s*(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao|de\s+suas?)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Disposi[çc][õo]es\s+(?:Constitucionais\s+)?Transit|Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|ADCT|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|Instru[çc][ãa]o|Portaria|Circular|Regimento|S[úu]mula|legisla[çc][ãa]o)[\s\S]{0,140})/i;
+  /* parte nomeada do mesmo documento: "do Anexo II", "do citado Anexo II", "da Lei Uniforme" (o decreto que promulga a convenção e seus anexos) */
+  const RE_PARTE_DOC = /^\s*,?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:d[oa]s?|n[oa]s?)\s+(?:(?:presente|citad[oa]|referid[oa]|mencionad[oa]|mesm[oa])\s+)?(Anexo\s+(?:[IVXL]+\b|\d+|[ÚU]nico)|Lei\s+Uniforme)/i;
+  const chavesParte = t => { const s = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); const m = s.match(/\bANEXO\s+([IVXL]+\b|\d+|UNICO)/); return (m ? ['ANEXO ' + m[1]] : []).concat(/\bLEI\s+UNIFORME\b/.test(s) ? ['LEI UNIFORME'] : []); };
+  const RE_MESMA = /^\s*,?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:deste|desta)\s+(?:C[óo]digo|Lei|Decreto|Estatuto|Conven[çc][ãa]o|Regulamento|Consolida[çc][ãa]o|Resolu[çc][ãa]o|Provimento|Medida|Protocolo)\b/i;
+  const RE_OUTRA = /^\s*,?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao|de\s+suas?)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Disposi[çc][õo]es\s+(?:Constitucionais\s+)?Transit|Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|ADCT|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|Instru[çc][ãa]o|Portaria|Circular|Regimento|S[úu]mula|legisla[çc][ãa]o)[\s\S]{0,140})/i;
   const anoDe = nome => { const m = String(nome || '').match(/\/(\d{4})\b/) || String(nome || '').match(/\b(1[89]\d\d|20\d\d)\b/); return m ? +m[1] : 0; };
   /* a outra lei citada: o id no catálogo, ou nada (código revogado, lei que não está no catálogo, citação que não dá para saber) */
   function outraLei(q, ano, tem, antes) {
@@ -121,13 +127,17 @@
     const out = { html: {}, sai: {}, entra: {} };
     /* a numeração pode recomeçar no mesmo documento (o decreto e a convenção que ele promulga; a resolução e o anexo):
        cada trecho é uma sequência; a referência vai ao artigo do mesmo trecho, se houver */
-    const seg = new Map(), porNum = new Map(); let sg = 0, ant = 0;
+    const seg = new Map(), porNum = new Map(), segParte = new Map(); let sg = 0, ant = 0, titulo = [];
+    /* o título que vem antes do trecho ("ANEXO II — RESERVAS", "ANEXO I — LEI UNIFORME...") dá nome ao trecho */
+    const tituloAntes = new Map(); (linhas || []).forEach(l => { if (l.t === 'h') { const k = chavesParte(l.x); if (k.length) titulo = k; } else if (l.t === 'a') { tituloAntes.set(String(l.id), titulo); titulo = ''; } });
     arts.forEach(l => {
-      const m = String(l.r || '').match(/(\d{1,3}(?:\.\d{3})+|\d+)\s*[º°o]?\s*(?:-\s*([A-Z]{1,2})\b)?/);
+      /* rótulo sem número ("Artigo Primeiro"): o número vem do id (c1, r3) */
+      const m = String(l.r || '').match(/(\d{1,3}(?:\.\d{3})+|\d+)\s*[º°o]?\s*(?:-\s*([A-Z]{1,2})\b)?/) || (/^Art/i.test(l.r || '') ? String(l.id).match(/(\d+)(?:-([A-Z]{1,2}))?(?:~\d+)?$/) : null);
       const n = m ? parseInt(m[1].replace(/\./g, ''), 10) : 0;
       if (n && ant && n < ant) sg++;
       if (n) ant = n;
       seg.set(String(l.id), sg);
+      (tituloAntes.get(String(l.id)) || []).forEach(k => { if (!segParte.has(k)) segParte.set(k, sg); });
       const sx = (m && m[2]) || (String(l.id).match(/-([A-Z]{1,2})$/) || [])[1];
       if (n) { const k = idArt(n, sx); (porNum.get(k) || porNum.set(k, []).get(k)).push([String(l.id), sg]); }
     });
@@ -162,8 +172,10 @@
           const mm = depois.match(RE_ENCADEIA) || depois.match(RE_VAZIO); if (!mm) break;
           depois = depois.slice(mm[0].length); depois = depois.slice((depois.match(RE_PARTES) || [''])[0].length);
         }
-        let lei = leiId, adct = false;
-        if (!RE_MESMA.test(depois)) {
+        let lei = leiId, adct = false, sgAlvo = seg.get(String(l.id));
+        const pd = depois.match(RE_PARTE_DOC);
+        if (pd) { const k = chavesParte(pd[1])[0]; if (!segParte.has(k)) continue; sgAlvo = segParte.get(k); }
+        else if (!RE_MESMA.test(depois)) {
           const mo = depois.match(RE_OUTRA);
           if (mo) {
             let q2 = mo[1];
@@ -183,7 +195,7 @@
         while ((mn = RE_NUM.exec(lista))) {
           if (mn.index < base) continue;
           const a = primeiro ? ini : ini + mn.index, b = ini + mn.index + mn[0].length;
-          const art = lei === leiId ? acha(mn[1], mn[2], seg.get(String(l.id))) : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
+          const art = lei === leiId ? (pd ? (porNum.get(idArt(mn[1], mn[2])) || []).filter(x => x[1] === sgAlvo).map(x => x[0])[0] : acha(mn[1], mn[2], sgAlvo)) : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
           if (art) poe(a, b, lei, art);
           primeiro = false;
         }

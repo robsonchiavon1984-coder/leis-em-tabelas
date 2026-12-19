@@ -21,14 +21,16 @@ Atualiza.comparaEMarca = async function (id, antigo, novo, fonte) {
   const A = {}; antigo.linhas.forEach(l => { if (l.t !== 'h') A[l.id] = l; });
   const N = {}; novo.linhas.forEach(l => { if (l.t !== 'h') N[l.id] = l; });
   const alt = [], rem = [], nov = [];
-  Object.keys(N).forEach(k => { if (!A[k]) nov.push(k); else if (semNotas(A[k].h) !== semNotas(N[k].h)) { alt.push(k); ud.alt[k] = hoje(); } });
+  /* versão que só corrige a conversão do texto (o texto oficial é o mesmo): não marca "texto alterado" */
+  const corr = !!novo.corrige && novo.corrige !== antigo.corrige;
+  Object.keys(N).forEach(k => { if (!A[k]) nov.push(k); else if (semNotas(A[k].h) !== semNotas(N[k].h)) { alt.push(k); if (!corr) ud.alt[k] = hoje(); } });
   Object.keys(A).forEach(k => {
     if (N[k]) return; rem.push(k);
     const tem = ud.c[k] && Object.values(ud.c[k]).some(v => v);
     if (tem) ud.orf[k] = { r: A[k].r, h: A[k].h, em: hoje() };
   });
   if (alt.length || rem.length) { ud.t = Date.now(); await DB.put('ud', id, ud); }
-  return { alt, rem, nov, fonte };
+  return { alt, rem, nov, fonte, corr };
 };
 Atualiza.verifica = async function (manual) {
   const vAntes = APP.cat && APP.cat.versao;
@@ -50,7 +52,7 @@ Atualiza.verifica = async function (manual) {
   if (APP.lei && mudaram.includes(APP.lei.id)) { const doc = (await DB.get('leis', APP.lei.id)).doc; APP.lei = Object.assign({}, doc, { id: APP.lei.id }); APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); }
   else if (!APP.lei && manual) APP.paginaAtual();
   if (manual) {
-    const linhas = rel.map(([id, r]) => `<li><a href="#/lei/${id}">${esc(APP.leis[id].nome)}</a>: ${r.alt.length} artigo(s) com texto alterado, ${r.nov.length} novo(s), ${r.rem.length} removido(s)</li>`).join('');
+    const linhas = rel.map(([id, r]) => `<li><a href="#/lei/${id}">${esc(APP.leis[id].nome)}</a>: ${r.corr ? `conversão do texto corrigida (${r.alt.length} artigo(s) completado(s), ${r.nov.length} separado(s) de outro, ${r.rem.length} renomeado(s) ou removido(s))` : `${r.alt.length} artigo(s) com texto alterado, ${r.nov.length} novo(s), ${r.rem.length} removido(s)`}</li>`).join('');
     Dlg.abre('Atualização das leis', `<p>Texto oficial publicado no site: <b>${dataBR(cat.versao)}</b>${vAntes && vAntes !== cat.versao ? ` (antes: ${dataBR(vAntes)})` : ''}.</p>
       ${rel.length ? `<p>Leis que você já tinha aberto e mudaram:</p><ul>${linhas}</ul><p class="mini">Os artigos alterados ficam marcados com “texto alterado” e as anotações de artigos que deixaram de existir aparecem no fim da tabela.</p>` : '<p>Nenhuma das leis que você já abriu mudou desde a última vez.</p>'}
       <section><h4>Buscar agora no Portal da Legislação</h4><p>O site é atualizado quando eu recolho o texto de novo. Para trazer na hora o texto do Portal para este aparelho, use “Atualizar pelo Portal” (precisa do favorito “Atualizar Leis em Tabelas”).</p></section>`,
