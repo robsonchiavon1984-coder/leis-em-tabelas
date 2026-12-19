@@ -30,7 +30,7 @@ Prec.RAMO_STF = {
   'DIREITO PROCESSUAL PENAL MILITAR': 'Direito penal e processual penal militar', 'DIREITO PENAL MILITAR': 'Direito penal e processual penal militar', 'REGISTROS PÚBLICOS': 'Direito notarial e registral'
 };
 /* tabelas de precedentes com busca de temas novos: recursos repetitivos (STJ) e repercussão geral (STF, com e sem RG) */
-Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stj-rqf', 'stf-rg', 'stf-rg-sem', 'stf-sv'].includes(lei.fonte));
+Prec.ehTabela = lei => !!(lei && ['stj-repetitivos', 'stj-rqf', 'stf-rg', 'stf-rg-sem', 'stf-sv', 'stf-sumulas'].includes(lei.fonte));
 Prec.ehRQF = lei => !!(lei && lei.fonte === 'stj-rqf');
 Prec.ehSV = lei => !!(lei && lei.fonte === 'stf-sv');
 Prec.trib = lei => lei && /^stf-/.test(lei.fonte || '') ? 'STF' : 'STJ';
@@ -437,6 +437,7 @@ Prec.abre = async function (docId) {
   docId = docId || (APP.lei && APP.lei.id);
   const doc = await APP.docDe(docId);
   if (Prec.ehSV(doc)) return Prec.abreSV(docId, doc);
+  if (Prec.ehSumSTF(doc)) return Prec.abreSSTF(docId, doc);
   if (Prec.trib(doc) === 'STF') return Prec.abreSTF(docId, doc);
   const modoSalvo = CFG.stjModo || 'rapido';
   const rqf = Prec.ehRQF(doc);
@@ -472,6 +473,11 @@ Prec.abreSTF = function (docId, doc) {
     [{ t: 'Fechar' }, { t: '↗ Abrir o STF', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(STF_URL, 'lt-stf'); } }]);
 };
 Prec.receber = function (trib) {
+  if (trib === 'SSTF') {
+    const r = (CFG.custom || []).find(x => APP.leis[x.id] && x.id === 'ts-sumulas-stf');
+    if (!r) { aviso('Importe antes o pacote de súmulas do STF.', 'aviso'); return; }
+    return Prec.abre(r.id);
+  }
   if (trib === 'SV') {
     const r = (CFG.custom || []).find(x => APP.leis[x.id] && x.id === 'ts-sumulas-vinculantes-stf');
     if (!r) { aviso('Importe antes o pacote de súmulas vinculantes.', 'aviso'); return; }
@@ -711,8 +717,8 @@ Prec.lugarSV = function (doc, en) {
   let melhor = null, pts = 0;
   doc.linhas.forEach(l => {
     if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) cam.pop(); cam.push([l.n, l.x]); return; }
-    const ws = palavrasSV(l.h + ' ' + cam.map(c => c[1]).join(' '));
-    let p = 0; alvo.forEach(w => { if (ws.has(w)) p++; });
+    const ws = palavrasSV(l.h), wt = palavrasSV(cam.map(c => c[1]).join(' '));
+    let p = 0; alvo.forEach(w => { if (ws.has(w)) p++; if (wt.has(w)) p += 3; });  // palavra do título do assunto vale mais
     if (p > pts) { pts = p; melhor = cam.slice(); }
   });
   return melhor || Prec.gruposDe(doc).pop() || [[3, 'Outras súmulas']];
@@ -805,3 +811,217 @@ Prec.incorporaSV = async function (docId, res, escolha, lugares) {
   if (window.Vinc) Vinc.reconstroi();
   return feito;
 };
+
+/* =====================================================================
+   Súmulas do STF (não vinculantes): o favorito lê, na pesquisa de
+   jurisprudência do STF, todas as súmulas (enunciado, situação,
+   observações, legislação, precedentes e publicação); a tabela recebe as
+   que faltarem e marca as canceladas, revogadas, superadas, alteradas e
+   as de redação revista.
+   ===================================================================== */
+const STF_JUR_ORIG = 'https://jurisprudencia.stf.jus.br';
+const STF_SUM_URL = STF_JUR_ORIG + '/pages/search?base=sumulas&sinonimo=true&plural=true&page=1&pageSize=10&sort=date&sortBy=desc';
+Prec.ehSumSTF = lei => !!(lei && lei.fonte === 'stf-sumulas');
+Prec.MARCA_SSTF = {
+  superada: ['sb-superado', '⊘ SÚMULA SUPERADA', 'Consta como superada na pesquisa de jurisprudência do STF.'],
+  cancelada: ['sb-superado', '⊘ SÚMULA CANCELADA', 'Consta como cancelada na pesquisa de jurisprudência do STF.'],
+  revogada: ['sb-superado', '⊘ SÚMULA REVOGADA', 'Consta como revogada na pesquisa de jurisprudência do STF.'],
+  alterada: ['sb-atencao', '⚠\ufe0e SÚMULA ALTERADA', 'Consta como alterada na pesquisa de jurisprudência do STF.']
+};
+const CHIP_REV_SSTF = '<p><span class="sb sb-atencao">⚠\ufe0e REDAÇÃO REVISTA</span> Redação atual na pesquisa de jurisprudência do STF:</p>';
+Prec.codigoMarcadorSSTF = function () {
+  const f = function () {
+    var APPURL = '__APP__', ORIG = '__ORIG__';
+    var alvo = window.opener && !window.opener.closed ? window.opener : null;
+    if (!alvo) alvo = window.open(APPURL + '#/receber-sstf', 'leis-em-tabelas');
+    var st = document.getElementById('lt-st');
+    if (!st) { st = document.createElement('div'); st.id = 'lt-st'; st.style.cssText = 'position:fixed;z-index:2147483647;top:12px;right:12px;max-width:380px;background:#1f3a5f;color:#fff;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)'; document.body.appendChild(st); }
+    var fala = function (t) { st.textContent = 'Leis em Tabelas: ' + t; };
+    if (location.origin !== 'https://jurisprudencia.stf.jus.br') { fala('abra a pesquisa de jurisprudência do STF (jurisprudencia.stf.jus.br) e clique de novo.'); return; }
+    fala('aguardando o Leis em Tabelas…');
+    var envia = function (m) { try { alvo.postMessage(m, ORIG); } catch (e) { } };
+    var comecou = false, iv = setInterval(function () { envia({ lt: 'sstf-pronto' }); }, 600);
+    setTimeout(function () { clearInterval(iv); if (!comecou) fala('o Leis em Tabelas não respondeu. Abra a tabela de súmulas do STF e use “Conferir no STF”.'); }, 30000);
+    var espera = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var corpo = { query: { bool: { filter: [{ query_string: { fields: ['titulo.plural'], default_operator: 'and', query: 'NOT vinculante', type: 'cross_fields', analyzer: 'legal_search_analyzer', quote_analyzer: 'legal_index_analyzer' } }] } },
+      _source: ['sumula_numero', 'situacao_sumula', 'sumula_texto', 'julgamento_data', 'publicacao_data', 'orgao_julgador', 'documental_legislacao_citada_texto', 'documental_observacao_texto', 'documental_publicacao_lista_texto', 'processo_precedente_texto', 'ramo_direito'],
+      size: 100, from: 0, post_filter: { bool: { must: [{ term: { base: 'sumulas' } }] } }, sort: [{ julgamento_data: 'desc' }, { tiebreaker_sort: { order: 'desc', missing: '_last' } }], track_total_hits: true };
+    window.addEventListener('message', async function (e) {
+      if (e.origin !== ORIG || !e.data || e.data.lt !== 'sstf-ir' || comecou) return;
+      comecou = true; clearInterval(iv); alvo = e.source;
+      try {
+        var n = 0, total = null;
+        for (var de = 0; total === null || de < total; de += 100) {
+          corpo.from = de; var ok = false, R = null;
+          for (var k = 0; k < 3 && !ok; k++) {
+            try {
+              var r = await fetch('/api/search/search', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/plain, */*' }, body: JSON.stringify(corpo) });
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              R = await r.json(); ok = true;
+            } catch (er) { if (k === 2) throw er; await espera(2000); }
+          }
+          var hs = (R.result && R.result.hits && R.result.hits.hits) || [];
+          total = (R.result.hits.total && R.result.hits.total.value) || 0;
+          var itens = hs.map(function (h) { var s = h._source || {}; return { n: s.sumula_numero, situacao: s.situacao_sumula, texto: s.sumula_texto, aprovacao: s.julgamento_data, publicacao: s.publicacao_data, orgao: s.orgao_julgador, legislacao: s.documental_legislacao_citada_texto, observacao: s.documental_observacao_texto, publicacoes: s.documental_publicacao_lista_texto, precedentes: s.processo_precedente_texto, ramo: s.ramo_direito }; }).filter(function (o) { return o.n; });
+          n += itens.length; envia({ lt: 'sstf-itens', itens: itens });
+          envia({ lt: 'sstf-prog', n: n, total: total }); fala('lendo as súmulas: ' + n + ' de ' + total + '…');
+          if (!hs.length) break;
+          await espera(400);
+        }
+        if (!n) throw new Error('a lista de súmulas veio vazia');
+        envia({ lt: 'sstf-fim', n: n }); fala('pronto: ' + n + ' súmulas lidas. Volte para a aba do Leis em Tabelas.');
+      } catch (er) { envia({ lt: 'sstf-erro', erro: String(er) }); fala('não consegui ler a pesquisa do STF (' + er + '). Tente de novo.'); }
+    });
+  };
+  const orig = location.origin === 'null' ? SITE.replace(/\/[^/]*\/$/, '') : location.origin;
+  const appUrl = location.origin + location.pathname;
+  return 'javascript:(' + f.toString().replace('__APP__', appUrl).replace('__ORIG__', orig) + ')()';
+};
+Prec.abreSSTF = function (docId, doc) {
+  recSTJ = { docId, itens: [], enviada: false, trib: 'SSTF' };
+  const n = doc.linhas.filter(l => l.t === 'a').length;
+  Dlg.abre('Súmulas do STF: conferir', `
+    <p>Vou ler, na pesquisa de jurisprudência do STF, todas as súmulas (não vinculantes) e comparar com esta tabela (${n} súmulas): súmulas que ainda não estão nela, súmulas que passaram a constar como canceladas, revogadas, superadas ou alteradas e enunciados com a redação revista. Nada muda antes de você escolher. Leva menos de 1 minuto.</p>
+    <p class="mini">O navegador não deixa um site ler outro sozinho; por isso a leitura sai da própria pesquisa do STF, pelo favorito abaixo.</p>
+    <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${escP(Prec.codigoMarcadorSSTF())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">Súmulas do STF → Leis em Tabelas</a></li>
+    <li>Clique em <b>Abrir o STF</b> e espere a pesquisa carregar. Na aba do STF, clique no favorito.</li>
+    <li>Volte para esta aba e acompanhe aqui.</li></ol>
+    <p class="st" id="stjSt">${doc.stjEm ? 'Última conferência: ' + dataBR(doc.stjEm) + '. ' : ''}Aguardando o STF…</p>`,
+    [{ t: 'Fechar' }, { t: '↗ Abrir o STF', pri: true, fica: true, fn: () => { recSTJ.janela = window.open(STF_SUM_URL, 'lt-stf'); } }]);
+};
+/* textos oficiais: enunciado sem a marca final, situação, observações, legislação, precedentes */
+const linhaSSTF = s => String(s || '').replace(/\s+/g, ' ').trim();
+const dataIsoBR = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${+m[3]}/${+m[2]}/${m[1]}` : ''; };
+const datasBR2 = s => String(s || '').replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (x, d, m, a) => `${+d}/${+m}/${a}`);
+Prec.parasObsSSTF = function (s) {
+  const ps = [];
+  String(s || '').split(/\r?\n/).forEach(ln => {
+    if (!ln.trim()) return;
+    if (/^\s*[-•]\s+/.test(ln) || !ps.length) ps.push(ln.replace(/^\s*[-•]\s+/, '')); else ps[ps.length - 1] += ' ' + ln;
+  });
+  return ps.map(p => datasBR2(linhaSSTF(p))).filter(Boolean);
+};
+Prec.situacaoSSTF = function (o) {
+  let t = linhaSSTF(o && o.texto), marca = null;
+  const m = t.match(/\s*\((Superada|Cancelada|Revogada|Alterada)\)\s*$/i);
+  if (m) { marca = m[1].toLowerCase(); t = t.slice(0, m.index).trim(); }
+  const s = String((o && o.situacao) || 'Aprovada');
+  if (s !== 'Aprovada' && !marca) marca = s.toLowerCase();
+  if (marca === 'cancelada' && /\brevogad/i.test((o && o.observacao) || '')) marca = 'revogada';
+  if (marca && !Prec.MARCA_SSTF[marca]) marca = 'cancelada';
+  return { en: t, sit: marca || 'vigente' };
+};
+Prec.chipSSTF = function (sit, o) {
+  const M = Prec.MARCA_SSTF[sit]; if (!M) return '';
+  const obs = Prec.parasObsSSTF(o && o.observacao).find(p => /cancelad|revogad|superad|alterad/i.test(p));
+  return `<p><span class="sb ${M[0]}">${M[1]}</span> ${escP(M[2])}${obs ? ' ' + escP(obs) : ''}</p>`;
+};
+Prec.blocosSSTF = function (o) {
+  let html = '';
+  const ap = dataIsoBR(o.aprovacao), org = linhaSSTF(o.orgao);
+  let topo = ap ? 'Aprovada em ' + ap + (org ? ` (${org})` : '') : '';
+  if (o.publicacao) topo += (topo ? '; enunciado publicado' : 'Enunciado publicado') + ' no DJ de ' + dataIsoBR(o.publicacao);
+  if (topo) html += `<p>${escP(topo)}.</p>`;
+  const obs = Prec.parasObsSSTF(o.observacao);
+  if (obs.length) html += '<details class="rec"><summary>Observações do STF</summary>' + obs.map(p => `<p>${escP(p)}</p>`).join('') + '</details>';
+  const leg = [];
+  String(o.legislacao || '').split(/\r?\n/).forEach(x => { x = linhaSSTF(x); if (!x) return; if (leg.length && !/\.["”]?$/.test(leg[leg.length - 1])) leg[leg.length - 1] += ' ' + x; else leg.push(x); });
+  if (leg.length) html += '<details class="rec"><summary>Legislação citada</summary>' + leg.map(p => `<p>${escP(datasBR2(p))}</p>`).join('') + '</details>';
+  const pr = [];
+  String(o.precedentes || '').split(/\r?\n/).forEach(ln => {
+    if (!ln.trim()) return;
+    const m = ln.match(/^\s*(Publica[çc](?:[ãa]o|[õo]es)|Republica[çc][ãa]o)\s*:\s*(.*)$/i);
+    if (m && pr.length) { const p = linhaSSTF(m[2]); if (p) pr[pr.length - 1][1].push((/^republica/i.test(m[1]) ? 'republicação: ' : '') + p); }
+    else if (/^\s/.test(ln) && pr.length) pr[pr.length - 1][1].push(linhaSSTF(ln));
+    else pr.push([linhaSSTF(ln), []]);
+  });
+  if (pr.length) html += `<details class="rec"><summary>Precedentes (${pr.length} ${pr.length === 1 ? 'julgado' : 'julgados'})</summary>` + pr.map(([p, pubs]) => `<p>${escP(p)}${pubs.length ? ' — ' + escP(datasBR2(pubs.join('; '))) : ''}</p>`).join('') + '</details>';
+  if (o.publicacoes) html += `<details class="rec"><summary>Publicação do enunciado</summary><p>${escP(datasBR2(linhaSSTF(o.publicacoes)))}</p></details>`;
+  return { html, ap };
+};
+Prec.compSSTF = function (doc, r) {
+  const porN = new Map();
+  doc.linhas.forEach(l => { if (l.t === 'a') Prec.temasDa(l.r).forEach(n => { if (!porN.has(n)) porN.set(n, []); porN.get(n).push(l); }); });
+  const vistos = new Map(); (r.itens || []).forEach(o => { if (o && o.n) vistos.set(+o.n, o); });
+  const novos = [], mudou = [];
+  [...vistos.values()].sort((a, b) => a.n - b.n).forEach(o => {
+    const { en, sit } = Prec.situacaoSSTF(o);
+    const ls = porN.get(+o.n);
+    if (!ls) { if (sit === 'vigente' && en) novos.push(Object.assign({}, o, { en })); return; }
+    ls.forEach(l => {
+      const st = (l.stj && l.stj.sit) || 'vigente';
+      if (sit !== 'vigente') { if (st !== sit && !l.h.includes(Prec.MARCA_SSTF[sit][1])) mudou.push({ l, o, en, sit, tipo: 'situacao' }); return; }
+      if (st === 'vigente' && en && !normT(l.h).includes(normT(en))) mudou.push({ l, o, en, sit, tipo: 'revista' });
+    });
+  });
+  return { novos, mudou, n: vistos.size };
+};
+Prec.mostraSSTF = function (docId, res, r, doc) {
+  const grupos = Prec.gruposDe(doc);
+  const lug = {}; res.novos.forEach(o => { lug[o.n] = JSON.stringify(Prec.lugarSV(doc, o.en)); });
+  const opG = sel => grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === sel ? ' selected' : ''}>${escP(g.map(x => x[1]).join(' › '))}</option>`).join('');
+  const itemN = o => `<div class="stj-it"><label class="lin"><input type="checkbox" data-k="n${o.n}" checked> <b>Súmula ${o.n}</b> — ${escP(o.en.slice(0, 200))}${o.en.length > 200 ? '…' : ''}</label>
+    <label class="lin mini">Assunto <select data-g="${o.n}" style="flex:1;max-width:100%">${opG(lug[o.n])}</select></label></div>`;
+  const desc = m => m.tipo === 'revista' ? 'teve a redação revista' : 'passou a constar como ' + m.sit;
+  const itemM = m => `<label class="lin stj-it"><input type="checkbox" data-k="m${m.o.n}${escP(m.l.id)}" checked> <b>${escP(m.l.r)}</b> <span class="mini">${desc(m)}</span>${m.tipo === 'revista' ? ' — ' + escP(m.en.slice(0, 160)) + (m.en.length > 160 ? '…' : '') : ''}</label>`;
+  const nada = !res.novos.length && !res.mudou.length;
+  Dlg.abre('Súmulas do STF: resultado', `
+    <p>${res.n} súmula(s) lidas na pesquisa do STF em ${dataBR(hoje())}.</p>
+    ${nada ? '<p>A tabela já está em dia: nenhuma súmula nova e nenhuma mudança.</p>' : ''}
+    ${res.novos.length ? `<section><h4>Súmulas que não estão na tabela (${res.novos.length})</h4><div class="stj-lista">${res.novos.map(itemN).join('')}</div></section>` : ''}
+    ${res.mudou.length ? `<section><h4>Súmulas da tabela que mudaram (${res.mudou.length})</h4><div class="stj-lista">${res.mudou.map(itemM).join('')}</div></section>` : ''}
+    ${nada ? '' : '<p class="mini">As novas entram no assunto escolhido, na ordem numérica, com a data de aprovação, as observações, a legislação citada, os precedentes e a publicação na coluna de julgados. Ficam marcadas como “texto alterado”, como nas leis, até você marcar como visto.</p>'}`,
+    nada ? [{ t: 'Fechar' }] : [{ t: 'Agora não' }, { t: 'Incorporar as marcadas', pri: true, fn: async () => {
+      const escolha = new Set([...document.querySelectorAll('#dlg .stj-it input:checked')].map(x => x.dataset.k));
+      const lugares = {}; document.querySelectorAll('#dlg select[data-g]').forEach(sl => { lugares[sl.dataset.g] = grupos[+sl.value]; });
+      const feito = await Prec.incorporaSSTF(docId, res, escolha, lugares);
+      aviso(`Tabela atualizada: ${feito.novos.length} súmula(s) nova(s), ${feito.outros.length} com mudança.`, 'ok', 8000);
+    } }]);
+};
+Prec.incorporaSSTF = async function (docId, res, escolha, lugares) {
+  const c = await DB.get('leis', docId); const doc = c.doc;
+  const ud = (APP.lei && APP.lei.id === docId && APP.ud) ? APP.ud : await APP.udDe(docId);
+  const feito = { novos: [], outros: [] };
+  for (const o of res.novos) {
+    if (escolha && !escolha.has('n' + o.n)) continue;
+    const id = 's' + o.n; if (doc.linhas.some(l => l.id === id)) continue;
+    const b = Prec.blocosSSTF(o);
+    const linha = { t: 'a', id, r: 'Súmula ' + o.n, h: '<p>' + escP(o.en) + '</p>', add: hoje(), stj: { sit: 'vigente' } };
+    if (b.ap) linha.rb = b.ap;
+    linha.grp = (lugares && lugares[o.n]) || Prec.lugarSV(doc, o.en);
+    Prec.poeNoGrupo(doc, linha, linha.grp); Prec.ordena(doc);
+    const cel = ud.c[id] = ud.c[id] || {};
+    if (b.html) cel.jur = (cel.jur || '') + b.html;
+    ud.alt[id] = hoje(); feito.novos.push(linha);
+  }
+  for (const m of res.mudou) {
+    if (escolha && !escolha.has('m' + m.o.n + m.l.id)) continue;
+    const l = doc.linhas.find(x => x.id === m.l.id); if (!l) continue;
+    const celU = ud.c[l.id];
+    const novo = m.tipo === 'revista' ? CHIP_REV_SSTF + '<p>' + escP(m.en) + '</p><p><u>Redação anterior</u></p>' : Prec.chipSSTF(m.sit, m.o);
+    l.h = novo + l.h; if (celU && celU.txt != null) celU.txt = novo + celU.txt;
+    if (m.tipo === 'situacao') l.stj = Object.assign({}, l.stj || {}, { sit: m.sit });
+    l.upd = hoje(); ud.alt[l.id] = hoje(); feito.outros.push(l);
+  }
+  doc.col = hoje(); doc.stjEm = hoje(); Prec.ordena(doc);
+  await DB.put('leis', docId, Object.assign({}, c, { doc, local: true }));
+  const reg = (CFG.custom || []).find(x => x.id === docId); if (reg) reg.n = doc.linhas.filter(l => l.t === 'a').length;
+  ud.t = Date.now(); await DB.put('ud', docId, ud); marcaMudanca(); APP.montaLeis();
+  if (APP.lei && APP.lei.id === docId) { APP.lei = Object.assign({}, doc, { id: docId }); APP.ud = ud; APP.redesenhaMantendo(); }
+  if (window.Vinc) Vinc.reconstroi();
+  return feito;
+};
+window.addEventListener('message', async e => {
+  if (e.origin !== STF_JUR_ORIG || !e.data || !/^sstf-/.test(e.data.lt || '')) return;
+  const m = e.data;
+  if (!recSTJ || recSTJ.trib !== 'SSTF') return;
+  if (m.lt === 'sstf-pronto') { if (recSTJ.enviada) return; recSTJ.enviada = true; e.source.postMessage({ lt: 'sstf-ir' }, STF_JUR_ORIG); stjSt('STF conectado. Lendo as súmulas…'); return; }
+  if (m.lt === 'sstf-itens' && Array.isArray(m.itens)) { recSTJ.itens.push(...m.itens); return; }
+  if (m.lt === 'sstf-prog') { stjSt(`Lendo no STF: ${m.n} de ${m.total} súmulas…`); return; }
+  if (m.lt === 'sstf-erro') { stjSt('Não deu para ler a pesquisa do STF: ' + m.erro + '. Tente de novo.'); recSTJ.enviada = false; return; }
+  if (m.lt === 'sstf-fim') {
+    const r = recSTJ; recSTJ = null;
+    const doc = await APP.docDe(r.docId);
+    Prec.mostraSSTF(r.docId, Prec.compSSTF(doc, r), r, doc);
+  }
+});
