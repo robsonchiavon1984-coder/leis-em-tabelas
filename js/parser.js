@@ -34,7 +34,11 @@
   }
   function nivel(t) { for (const [rx, n] of NIVEIS) if (rx.test(t)) return n; return 3; }
   function preHtml(h) {
-    return String(h).replace(/<sup>\s*(?:<u>)?\s*o\s*(?:<\/u>)?\s*<\/sup>/gi, 'º').replace(/<sup>\s*(?:<u>)?\s*a\s*(?:<\/u>)?\s*<\/sup>/gi, 'ª').replace(/&nbsp;/g, ' ');
+    return String(h).replace(/<sup>\s*(?:<u>)?\s*o\s*(?:<\/u>)?\s*<\/sup>/gi, 'º').replace(/<sup>\s*(?:<u>)?\s*a\s*(?:<\/u>)?\s*<\/sup>/gi, 'ª').replace(/&nbsp;/g, ' ')
+      // artigos revogados numa linha só, separados por quebra ("Art. 3º (Revogado...)<br> Art. 4º (Revogado...)", DL 37): um parágrafo para cada
+      .replace(/<br\s*\/?>(\s*)(?=Arts?\.?\s*\d+(?:[^<]|<(?:em|i|b|strong|u)\b[^>]*>|<\/(?:em|i|b|strong|u)>){0,80}?(?:<a[^>]*>)?\s*\(\s*(?:Revogad|Vetad|VETAD|Suprimid))/g, '</p><p>$1')
+      // "At. 248." (Código Eleitoral): erro de digitação no rótulo
+      .replace(/(<p[^>]*>\s*)At\.(\s*\d)/g, '$1Art.$2');
   }
   function temClasse(el, lista) { const c = (el.getAttribute && el.getAttribute('class')) || ''; return lista.some(x => (' ' + c + ' ').indexOf(' ' + x + ' ') >= 0); }
 
@@ -157,6 +161,7 @@
     if (!t2 || '“"\'‘«'.includes(t2[0])) return null;
     const m = RE_ART.exec(txt);
     if (!m) return null;
+    if (/^\s*,\s*art/i.test(txt.slice(m[0].length))) return null;   // "Art. 1º, art. 2º e art. 4º ao art. 71 da Lei nº 12.973" (nome de capítulo no RIR): citação, não artigo
     return Object.assign(rotuloDe(m), { fim: m[0].length });
   }
   /* "Penas restritivas de direitos   Art. 43. As penas..." (Código Penal): a rubrica e o artigo no mesmo parágrafo, sem a marca do rótulo */
@@ -252,7 +257,7 @@
   function pareceRubrica(txt) {
     const t = ws(txt.replace(RE_NOTA, ''));
     if (t.length < 3 || t.length > 110 || /[.;:,]$/.test(t) || RE_ART.test(t) || RE_HEAD.test(t)) return false;
-    if (/^(§|Par[áa]grafo|[IVXLC]+\s*[-–—.)]|[a-z]\)|\d+\s*[.)\-–]|Pena\b|[(“"'‘«]|Vig[êe]ncia$|Produ[çc][ãa]o de efeitos|Mensagem de veto|Regulamento$|Convers[ãa]o d)/.test(t)) return false;
+    if (/^(§|Par[áa]grafo|Arts?\.\s*\d|[IVXLC]+\s*[-–—.)]|[a-z]\)|\d+\s*[.)\-–]|Pena\b|[(“"'‘«]|Vig[êe]ncia$|Produ[çc][ãa]o de efeitos|Mensagem de veto|Regulamento$|Convers[ãa]o d)/.test(t)) return false;
     if (/Vig[êe]ncia encerrada|Sem efic[áa]cia|Produ[çc][ãa]o de efeitos|\b(Lei|Decreto|Medida Provis[óo]ria)\s+n[º°o.]/i.test(t)) return false;
     if (t === t.toUpperCase() && /^(D[AOE]S?\s|DISPOSI)/.test(t)) return false;   // nome de título ("DISPOSIÇÕES GERAIS", "DA CONTRIBUIÇÃO...")
     return /^[A-ZÀ-Ú]/.test(t);
@@ -269,7 +274,7 @@
   }
   function ehRubrica(bl, txt) {
     if (txt.length > 110 || txt.length < 3 || RE_ART.test(txt) || bl.querySelector('span.rotulo')) return false;
-    if (RE_HEAD.test(txt) || /:$/.test(txt) || /^(§|[IVXLC]+\s*[-–]|[a-z]\))/.test(txt)) return false;
+    if (RE_HEAD.test(txt) || /:$/.test(txt) || /^(§|[IVXLC]+\s*[-–]|[a-z]\)|Arts?\.\s*\d)/.test(txt)) return false;   // "Arts. 71 a 73 (Revogados...)" em negrito não é rubrica
     const bs = [...bl.querySelectorAll('b,strong')].map(b => textoBloco(b)).join('');
     return ws(bs).length >= txt.length - 2;
   }
@@ -287,7 +292,7 @@
       const w = doc.createTreeWalker(p, 4); let x;
       while ((x = w.nextNode())) if (!x.parentElement.closest('del,s,strike')) fora += x.nodeValue;
       const sp = dels[0].querySelector('span.rotulo');
-      if (sp && /Revogad|VETAD|Vetad|Suprimid/.test(fora)) dels[0].replaceWith(sp);
+      if (sp && /Revogad|VETAD|Vetad|Suprimid|Execu[çc][ãa]o suspensa/.test(fora)) dels[0].replaceWith(sp);
       else if (!sp && !p.querySelector('span.rotulo') && /^art\d/.test(p.getAttribute('id') || '') && /Revogad|VETAD|Vetad|Suprimid/.test(fora)) {
         // rótulo partido entre texto riscado e não riscado ("A<del>rt. 232. ...</del> (Revogado...)"): refaz o rótulo
         const m = ws(p.textContent).match(/^(Art\.\s*\d+(?:[º°o]|\.\d+)?(?:-[A-Z]+)?)\s*[.º°]?/);
@@ -326,7 +331,19 @@
     };
     const unico = base => { let id = base, k = 2; while (ids[id]) id = base + '~' + (k++); ids[id] = 1; return id; };
     let rubCand = null;
-    for (let [kind, bl] of blocos(raiz)) {
+    const bls = [...blocos(raiz)];
+    /* título no meio de texto citado de outra norma: o fecho das aspas vem antes do próximo artigo da própria norma */
+    const citadoAdiante = ib => {
+      for (let j = ib + 1; j < Math.min(bls.length, ib + 400); j++) {
+        const [k2, b2] = bls[j];
+        const t2 = b2.nodeType === 3 ? ws(b2.nodeValue) : ws(textoBloco(b2, k2 === 'table'));
+        if (k2 === 'p' && t2 && !'“"‘«'.includes(t2[0]) && (artReal(b2) || RE_ART.test(t2))) return false;
+        if (t2 && fechaAspas(t2)) return true;
+      }
+      return false;
+    };
+    for (let ib = 0; ib < bls.length; ib++) {
+      let [kind, bl] = bls[ib];
       const candAnt = rubCand; rubCand = null;
       if (modo === 'veto') continue;   // partes vetadas promulgadas depois, coladas no fim da página: o texto já está nos artigos da lei
       // títulos que o Portal pôs no bloco de texto alterado: são da própria lei, salvo se o artigo corrente altera outra norma
@@ -364,6 +381,12 @@
       const ehTag = /^h[1-6]$/.test(kind);
       const cls = bl.getAttribute('class') || '';
       const ehCentro = kind === 'p' && (/\bcentralizado\b/.test(cls) || /center/i.test(bl.getAttribute('align') || '') || (opt.centroEstilo && /text-align\s*:\s*center/i.test(bl.getAttribute('style') || ''))) && txt.length < 220 && !RE_ART.test(txt);
+      // título no meio do texto citado (LC 227, art. 174: "“LIVRO III ... TÍTULO I ..." da LC 214): fica no artigo que altera
+      if ((ehTag || ehCentro || (kind === 'p' && RE_HEAD.test(txt))) && cur && cur.t === 'a' && modo === 'corpo' && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ')) && citadoAdiante(ib)) {
+        const t = limpa(bl);
+        cur.h += ehTag ? (t ? '<p><b>' + t + '</b></p>' : '') : t;
+        aspas = true; nAspas = 0; continue;
+      }
       const up = txt.toUpperCase();
       if (adctAuto && up.includes('ATO DAS DISPOSI') && up.includes('TRANSIT') && txt.length < 120) { adct = true; modo = 'corpo'; novoHead('ATO DAS DISPOSIÇÕES CONSTITUCIONAIS TRANSITÓRIAS', 1); continue; }
       if (/^PRE[ÂA]MBULO$/.test(up.replace(/[ .:]+$/, ''))) { cur = { t: 'p', id: 'preambulo', r: 'Preâmbulo', h: '' }; linhas.push(cur); continue; }
@@ -425,7 +448,11 @@
       let h = l.h;
       if (h && !h.startsWith('<')) h = '<p>' + h + '</p>';
       if (l.t === 'a') h = costura(h);
-      h = marcaNotas(h); l.h = h;
+      h = marcaNotas(h);
+      // "Art. 1º a Art. 8º (Revogado...)", "Art. 561 e Art. 562": o rótulo é dos dois (ou de todos)
+      const mr = l.t === 'a' && String(l.r || '').startsWith('Art. ') ? h.match(/^<p>\s*(a|e)\s+Art(?:igo|\.)?\s*(\d{1,3}(?:\.\d{3})+|\d+)\s*([º°o])?(-[A-Z]{1,2})?\s*\.?\s*(?=<span class="nt">|<\/p>)/) : null;
+      if (mr) { l.r = 'Arts. ' + l.r.slice(5) + ' ' + mr[1] + ' ' + mr[2] + (mr[3] || '') + (mr[4] || ''); h = '<p>' + h.slice(mr[0].length); }
+      l.h = h;
       if (l.t === 'a') {
         const semNota = h.replace(/<span class="nt">.*?<\/span>/g, '');
         const semRot = semNota.replace(/<span class="r">.*?<\/span>/g, '');
