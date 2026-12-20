@@ -339,8 +339,10 @@
       let fora = '';
       const w = doc.createTreeWalker(p, 4); let x;
       while ((x = w.nextNode())) if (!x.parentElement.closest('del,s,strike')) fora += x.nodeValue;
-      const sp = dels[0].querySelector('span.rotulo');
-      if (sp && /Revogad|VETAD|Vetad|Suprimid|Execu[çc][ãa]o suspensa|Declarad[oa]s?\s+inconstitucion/.test(fora)) dels[0].replaceWith(sp);
+      // o primeiro riscado pode ser só espaço ("<del>&nbsp;</del><del>Art. 130 - ...</del> (Revogado...)", LOMAN): vale o primeiro com texto
+      const d0 = [...dels].find(d => d.textContent.trim()) || dels[0];
+      const sp = d0.querySelector('span.rotulo');
+      if (sp && /Revogad|VETAD|Vetad|Suprimid|Execu[çc][ãa]o suspensa|Declarad[oa]s?\s+inconstitucion/.test(fora)) d0.replaceWith(sp);
       else if (!sp && !p.querySelector('span.rotulo') && /^art\d/.test(p.getAttribute('id') || '') && /Revogad|VETAD|Vetad|Suprimid/.test(fora)) {
         // rótulo partido entre texto riscado e não riscado ("A<del>rt. 232. ...</del> (Revogado...)"): refaz o rótulo
         const m = ws(p.textContent).match(/^(Art\.\s*\d+(?:[º°o]|\.\d+)?(?:-[A-Z]+)?)\s*[.º°]?/);
