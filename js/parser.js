@@ -18,8 +18,10 @@
   const RE_NOTA = new RegExp('\\((?:\\s|&nbsp;)*(?:' + NOTA_KW + ')(?:[^()]|\\([^()]*\\))*\\)', 'g');
   const RE_NOTA_I = new RegExp(RE_NOTA.source, 'gi');
   /* nota em minúsculas nas normas de fora do Portal ("(redação dada pelo Provimento n. 180, de 16.8.2024)", CNJ) */
-  const RE_NOTA_FORA = /\((?:\s|&nbsp;)*(?:reda[çc][ãa]o\s+dada|inclu[íi]d[oa]s?|acrescid[oa]s?|acrescentad[oa]s?|revogad[oa]s?|renumerad[oa]s?|alterad[oa]s?)\s+(?:pel[oa]s?|por)\s(?:[^()]|\([^()]*\))*\)/gi;
+  const RE_NOTA_FORA = /\((?:\s|&nbsp;)*(?:reda[çc][ãa]o(?:(?:\s|&nbsp;)+[^()]{0,60}?)?(?:\s|&nbsp;)+(?:dada|revogad[oa]s?|inclu[íi]d[oa]s?)(?:\s|&nbsp;)*,?|inclu[íi]d[oa]s?|acrescid[oa]s?|acrescentad[oa]s?|revogad[oa]s?(?:(?:\s|&nbsp;)+tacitamente(?:\s|&nbsp;)*,?)?|renumerad[oa]s?|alterad[oa]s?)(?:\s|&nbsp;)+(?:pel[oa]s?|por)(?:\s|&nbsp;)(?:[^()]|\([^()]*\))*\)/gi;
   let notaFora = false;
+  /* artigo que altera outra norma e abre o texto citado: "passa(m) a vigorar com a(s) seguinte(s) ...: “" */
+  const RE_ALTERA_CITA = /(passa[m]?\s+a\s+vigorar|seguintes?\s+(reda[çc][ãa]o|altera[çc][õo]es|dispositivos?|acr[ée]scimos?))[^“"]{0,400}[“"]/i;
   /* título que termina numa preposição ou conjunção ("Do Sistema de Monitoramento de Ordens Judiciais e" + "Integridade do Ambiente de Crédito") */
   const RE_FIM_CONECTOR = /\s(e|ou|de|da|do|das|dos|pelo|pela|pelos|pelas|em|no|na|nos|nas|para|com|a|o|as|os|à|às|ao|aos)\s*$/i;
   /* (fontes fora do Portal) a linha centralizada continua o nome do título de cima: este termina em preposição ou conjunção,
@@ -29,6 +31,15 @@
   /* linha que é só uma nota, mesmo sem o parêntese de abertura ou com o nome do nível antes ("(Seção renumerada pelo Provimento n. 190...)") */
   const RE_SO_NOTA_FORA = /^\(?[^()]{0,40}\b(?:reda[çc][ãa]o\s+dada|inclu[íi]d[oa]s?|renumerad[oa]s?|revogad[oa]s?|acrescid[oa]s?|alterad[oa]s?)\s+pel[oa]s?\s[^()]*\)?\s*\.?$/i;
   /* rótulo no começo de um dispositivo todo riscado, nas normas de fora do Portal (sem o <span class="rotulo">) */
+  // o parágrafo riscado inteiro (com os incisos) traz a nota no último inciso ("IV – ...</s> (Redação do § 12 revogada...)",
+  // Constituição de SC, art. 120): o rótulo é o do parágrafo que a nota nomeia, não o do inciso
+  function rotuloDaNota(rot, nota) {
+    if (!/^(?:[IVXLCDM]+\s*[-–—]|[a-z]\))$/.test(rot) || /\b(?:incisos?|al[íi]neas?)\b/i.test(nota)) return rot;
+    const m = /\bd[oa]\s+(§\s*\d+\s*[º°o]?|par[áa]grafo\s+[úu]nico)(?=[\s,)])/i.exec(nota);
+    // "(Redação do art 21 e seus incisos revogada...)" no último inciso (Lei 17.492/SC): a nota é do artigo; o rótulo do inciso sai
+    if (!m) return /\bd[oa]s?\s+art\.?\s*\d/i.test(nota) && !/\b(?:inciso|al[íi]nea)\s+(?:[IVXLCDM]+\b|[“"]?[a-z]\b)/i.test(nota) ? '' : rot;
+    return /^par/i.test(m[1]) ? 'Parágrafo único.' : m[1].replace(/\s+/g, ' ');
+  }
   const RE_ROT_RISCADO = /^(Art\.?\s*\d+(?:\.\d{3})*\s*[º°o]?(?:\s*-\s*[A-Z]{1,2})?\.?|§\s*\d+\s*\.?\s*[º°o]?|Par[áa]grafo\s+[úu]nico\.?|[IVXLCDM]+\s*[-–—]|[a-z]\))(?=\s|$)/;
   const RE_REVOGADO = /^[\s.;:,–-]*\(?\s*(Revogad[oa]s?|VETAD[OA]S?|Vetad[oa]s?|Suprimid[oa])\b/i;
   const FIM = ['data-assinatura', 'assinatura', 'referenda', 'dou', 'chefe'];
@@ -241,6 +252,8 @@
     const txt = bl.textContent.replace(/\u00a0/g, ' ');
     const m = RE_RUB_ART.exec(txt);
     if (!m || /passa|vigorar|acrescid|seguinte/i.test(m[2])) return null;
+    // ("III – (Revogado pelo Art. 85 da Lei 20.139", ALESC: o inciso revogado, não um nome e um artigo)
+    if (/[()]|^\s*[IVXLC]+\s*[-–—]|\b(pel[oa]s?|d[oa]s?|n[oa]s?)$/.test(m[2])) return null;
     const r = RE_ART.exec(txt.slice(m[1].length));
     if (!r) return null;
     return [ws(m[2]), Object.assign(rotuloDe(r), { fim: m[1].length + r[0].length })];
@@ -340,6 +353,9 @@
     if (/^(§|Par[áa]grafo|Arts?\.\s*\d|[IVXLC]+\s*[-–—.)]|[a-z]\)|\d+\s*[.)\-–]|Pena\b|[(“"'‘«]|Vig[êe]ncia$|Produ[çc][ãa]o de efeitos|Mensagem de veto|Regulamento$|Convers[ãa]o d)/.test(t)) return false;
     if (/Vig[êe]ncia encerrada|Sem efic[áa]cia|Produ[çc][ãa]o de efeitos|\b(Lei|Decreto|Medida Provis[óo]ria)\s+n[º°o.]/i.test(t)) return false;
     if (t === t.toUpperCase() && /^(D[AOE]S?\s|DISPOSI)/.test(t)) return false;   // nome de título ("DISPOSIÇÕES GERAIS", "DA CONTRIBUIÇÃO...")
+    // (ALESC) a multa do artigo ("MULTA de R$ 3.000,00 (três mil reais). (NR)") e o aviso de ação de controle ("Ver ADI STF 5558/2016 -
+    // Prejudicada", "ADI TJSC 5056930-70.2024.8.24.0000 - Art. 46...") são do artigo de cima
+    if (/^(MULTA\b|Multa\s+de\b|(Vide\s+|Ver\s+)?(ADI|ADIN|ADC|ADO|ADPF)\b)/.test(t) || /\((NR|AC)\)\s*$|\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/.test(t)) return false;
     return /^[A-ZÀ-Ú]/.test(t);
   }
   function fechaAspas(txt) {
@@ -352,9 +368,49 @@
     while ((x = w.nextNode())) { if (x.nodeType === 3) out.push(x.nodeValue); else if (x.nodeName === 'BR') out.push(' '); }
     return out.join(tabela ? ' ' : '');
   }
+  /* (fontes fora do Portal, ALESC) artigo todo riscado dentro de <div class="artigo">, sem versão em vigor: fica o rótulo com as notas
+     de fora do riscado; sem nota, "(texto riscado na fonte, sem nota de revogação)" — antes, o artigo sumia e a nota ia para o de cima */
+  /* nota solta entre parênteses, nas fontes de fora do Portal ("(Redação do art. 90 dada Lei 6.901, de 1986)", "(Art. 53 revogado pela Lei 18.721)",
+     "(Valor da multa fixado em 20% (vinte por cento) pela Lei 3.985...)", "(NR)") */
+  const RE_NOTA_SOLTA = /\((?:[^()]|\([^()]*\))*?\b(?:reda[çc][ãa]o|revogad[oa]s?|inclu[íi]d[oa]s?|acrescid[oa]s?|vetad[oa]s?|veto|ADI|ADC|ADPF|valor|NR|AC)\b(?:[^()]|\([^()]*\))*\)/gi;
+  function artigoRiscado(doc) {
+    const riscado = x => { for (let pa = x.parentNode; pa && pa.nodeType === 1; pa = pa.parentNode) if (/^(DEL|S|STRIKE)$/.test(pa.tagName) || /line-through/i.test(pa.getAttribute('style') || '')) return true; return false; };
+    const textos = (p, dentro) => { const w = doc.createTreeWalker(p, 4); let t = '', n; while ((n = w.nextNode())) if (riscado(n) === dentro) t += n.nodeValue; return ws(t); };
+    const divs = [...doc.querySelectorAll('div.artigo')];
+    // rótulos em vigor de cada <div> (a versão em vigor fica ao lado da riscada; longe, é outro artigo com o mesmo número: ADCT)
+    const vivosDiv = divs.map(dv => { const vv = new Set(); dv.querySelectorAll('p').forEach(p => { const m = /^Art\.?\s*(\d+(?:\.\d{3})*)\s*[º°o]?(?:\s*-\s*([A-Z]{1,2}))?/.exec(textos(p, false)); if (m) vv.add(m[1].replace(/\./g, '') + '|' + (m[2] || '')); }); return vv; });
+    divs.forEach((dv, i) => {
+      const vivos = new Set(vivosDiv.slice(Math.max(0, i - 3), i + 4).flatMap(v => [...v]));
+      const ps = [...dv.querySelectorAll('p')];
+      if (!ps.length) return;
+      let notas = [], primeiro = null, vivo = false;
+      for (const p of ps) {
+        const dentro = textos(p, true), fora = textos(p, false);
+        if (primeiro === null && dentro) primeiro = dentro;
+        const f = fora.replace(/^[\s.;:,)]+/, '');
+        if (!f) continue;
+        // aviso de ação de controle ou comentário sobre a revogação ("EC/38, de 2004. Ante julgamentos de mérito, do STF, ... revoga o art. 185")
+        if (/^\(?\s*(Ver|Vide)?\s*AD(I|IN|C|O|PF)\b/.test(f) || /revog|inconstitucional|suspens/i.test(f) && !RE_ART.test(f)) { notas.push(f); continue; }
+        const ns = f.match(RE_NOTA_SOLTA) || [];
+        if (f.replace(RE_NOTA_SOLTA, '').replace(/[\s.;:,–\-]/g, '')) { vivo = true; break; }
+        notas = notas.concat(ns.filter(n => !/^\((NR|AC)\)$/.test(n)));
+      }
+      if (!primeiro) return;
+      const m = /^(Art\.?\s*(\d+(?:\.\d{3})*)\s*[º°o]?(?:\s*-\s*([A-Z]{1,2}))?\.?)/.exec(primeiro);
+      if (!m || vivos.has(m[2].replace(/\./g, '') + '|' + (m[3] || ''))) return;
+      // caput riscado, parágrafos em vigor ("Art. 21" riscado e o § 2º não, Lei 17.492/SC): fica o rótulo, e o resto segue
+      if (vivo) { const np = doc.createElement('p'); np.textContent = m[1]; dv.insertBefore(np, dv.firstChild); return; }
+      dv.textContent = '';
+      const np = doc.createElement('p');
+      np.textContent = m[1] + ' ' + (notas.length ? [...new Set(notas)].join(' ') : '(texto riscado na fonte, sem nota de revogação)');
+      dv.appendChild(np);
+    });
+  }
   function ehRubrica(bl, txt) {
     if (txt.length > 110 || txt.length < 3 || RE_ART.test(txt) || bl.querySelector('span.rotulo')) return false;
     if (RE_HEAD.test(txt) || /:$/.test(txt) || /^(§|[IVXLC]+\s*[-–]|[a-z]\)|Arts?\.\s*\d)/.test(txt)) return false;   // "Arts. 71 a 73 (Revogados...)" em negrito não é rubrica
+    // aviso de ação de controle ("ADI TJSC 5056930-70.2024.8.24.0000 - Art. 46, caput e §3º - julgada improcedente", ALESC): fica no artigo
+    if (/^(Vide\s+)?(ADI|ADIN|ADC|ADO|ADPF)\b/.test(txt) || /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/.test(txt)) return false;
     const bs = [...bl.querySelectorAll('b,strong')].map(b => textoBloco(b)).join('');
     return ws(bs).length >= txt.length - 2;
   }
@@ -365,6 +421,7 @@
     const adctAuto = opt.adct !== false;
     const doc = new DOMParser().parseFromString('<!DOCTYPE html><html><body>' + preHtml(html) + '</body></html>', 'text/html');
     if (opt.manterDel) { doc.querySelectorAll('del,s,strike').forEach(x => x.replaceWith(...x.childNodes)); doc.querySelectorAll('[style]').forEach(x => { if (/line-through/i.test(x.getAttribute('style'))) x.replaceWith(...x.childNodes); }); }
+    if (opt.centroEstilo) artigoRiscado(doc);
     // dispositivo revogado: o texto antigo vem riscado; fica só o rótulo e a nota
     doc.querySelectorAll('p').forEach(p => {
       const dels = p.querySelectorAll('del,s,strike');
@@ -385,8 +442,8 @@
       else if (opt.centroEstilo && !sp && !p.querySelector('span.rotulo') && !p.getAttribute('id')) {
         // dispositivo revogado nas normas de fora do Portal ("<s>Art. 209. ...</s> (revogado pelo Provimento n. 180...)", Código
         // Nacional de Normas do CNJ): sem o rótulo marcado, ele vem do começo do texto riscado; fica o rótulo e a nota
-        const notas = ws(fora).match(RE_NOTA_I), m = RE_ROT_RISCADO.exec(ws(d0.textContent));
-        if (m && notas && !ws(fora).replace(RE_NOTA_I, '').replace(/[\s.;:,–\-]/g, '') && /revogad|vetad|suprimid/i.test(notas.join(' '))) p.textContent = m[1] + ' ' + notas.join(' ');
+        const notas = ws(fora).match(RE_NOTA_I) || ws(fora).match(RE_NOTA_FORA), m = RE_ROT_RISCADO.exec(ws(d0.textContent));
+        if (m && notas && !ws(fora).replace(RE_NOTA_I, '').replace(RE_NOTA_FORA, '').replace(/[\s.;:,–\-]/g, '') && /revogad|vetad|suprimid/i.test(notas.join(' '))) p.textContent = (rotuloDaNota(m[1], notas.join(' ')) + ' ' + notas.join(' ')).trim();
       }
     });
     // artigo inteiro riscado, com a nota de revogação ou de suspensão também riscada
@@ -427,11 +484,12 @@
     let rubCand = null;
     const bls = [...blocos(raiz)];
     /* título no meio de texto citado de outra norma: o fecho das aspas vem antes do próximo artigo da própria norma */
-    const citadoAdiante = ib => {
+    // (fontes fora do Portal, curN: o próximo artigo, se não é o seguinte do próprio ato, também é do texto citado)
+    const citadoAdiante = (ib, curN) => {
       for (let j = ib + 1; j < Math.min(bls.length, ib + 400); j++) {
         const [k2, b2] = bls[j];
         const t2 = b2.nodeType === 3 ? ws(b2.nodeValue) : ws(textoBloco(b2, k2 === 'table'));
-        if (k2 === 'p' && t2 && !'“"‘«'.includes(t2[0]) && (artReal(b2) || RE_ART.test(t2))) return false;
+        if (k2 === 'p' && t2 && !'“"‘«'.includes(t2[0]) && (artReal(b2) || RE_ART.test(t2))) { const ma = RE_ART.exec(t2); return curN != null && !!ma && ![curN, curN + 1].includes(parseInt(ma[1].replace(/\./g, ''), 10)); }
         if (t2 && fechaAspas(t2)) return true;
       }
       return false;
@@ -465,8 +523,10 @@
       if (kind === 'p' && txt.length < 200 && /^(Bras[íi]lia|Rio de Janeiro|Florian[óo]polis|Porto Alegre|Pal[áa]cio)\b.{0,80}\d{4}/.test(txt)) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
       // (fontes fora do Portal) texto recuado depois do artigo que altera outra norma (Provimento CNJ 195: "passa a vigorar com as
       // seguintes alterações:" e o texto do Código Nacional de Normas com margem à esquerda, com ou sem aspas): é desse artigo
+      // (não o artigo seguinte do próprio ato, também recuado: "Art. 677. Ficam revogados", depois do art. 676 que altera, ANEEL 1.000)
       if (opt.centroEstilo && kind === 'p' && cur && cur.t === 'a' && /margin-left\s*:\s*[1-9]/.test(bl.getAttribute('style') || '')
-        && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ').replace(RE_NOTA, '').replace(RE_NOTA_FORA, ''))) { if (txt) cur.h += limpa(bl); continue; }
+        && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ').replace(RE_NOTA, '').replace(RE_NOTA_FORA, ''))
+        && !((m => m && /^\d+/.test(cur.id) && parseInt(m[1].replace(/\./g, ''), 10) === parseInt(cur.id, 10) + 1)(RE_ART.exec(txt)))) { if (txt) cur.h += limpa(bl); continue; }
       let abre = !!txt && '“"‘«'.includes(txt[0]) && !termoEntreAspas(txt);
       if (abre && !aspas && artComAspas(bl, cur)) { tiraAspaInicial(bl); txt = ws(textoBloco(bl, kind === 'table')); abre = false; }
       if (aspas) {
@@ -489,7 +549,7 @@
       const cls = bl.getAttribute('class') || '';
       const ehCentro = kind === 'p' && (/\bcentralizado\b/.test(cls) || /center/i.test(bl.getAttribute('align') || '') || (opt.centroEstilo && /text-align\s*:\s*center/i.test(bl.getAttribute('style') || ''))) && txt.length < 220 && !RE_ART.test(txt);
       // título no meio do texto citado (LC 227, art. 174: "“LIVRO III ... TÍTULO I ..." da LC 214): fica no artigo que altera
-      if ((ehTag || ehCentro || (kind === 'p' && RE_HEAD.test(txt))) && cur && cur.t === 'a' && modo === 'corpo' && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ')) && citadoAdiante(ib)) {
+      if ((ehTag || ehCentro || (kind === 'p' && RE_HEAD.test(txt))) && cur && cur.t === 'a' && modo === 'corpo' && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ')) && citadoAdiante(ib, opt.centroEstilo && /^\d+$/.test(cur.id) ? parseInt(cur.id, 10) : null)) {
         const t = limpa(bl);
         cur.h += ehTag ? (t ? '<p><b>' + t + '</b></p>' : '') : t;
         aspas = true; nAspas = 0; continue;
@@ -501,7 +561,7 @@
         anexos++; modo = 'anexo'; cur = { t: 'x', id: 'anexo-' + anexos, r: txt.slice(0, 60), h: '' }; linhas.push(cur); continue;
       }
       // (fontes fora do Portal) nota centralizada sozinha, debaixo do título ("(incluído pelo Provimento CN n. 211, de 28.1.2026)"): não é título
-      if (opt.centroEstilo && ehCentro && (!txt.replace(RE_NOTA, '').replace(RE_NOTA_FORA, '').replace(/^[\s.;:\-—–]+|[\s.;:\-—–]+$/g, '') || RE_SO_NOTA_FORA.test(txt))) continue;
+      if (opt.centroEstilo && ehCentro && modo !== 'anexo' && (!txt.replace(RE_NOTA, '').replace(RE_NOTA_FORA, '').replace(/^[\s.;:\-—–]+|[\s.;:\-—–]+$/g, '') || RE_SO_NOTA_FORA.test(txt))) continue;
       // (fontes fora do Portal) assinatura centralizada ("Ministro CEZAR PELUSO", Resolução CNJ 125): não é título
       // (o texto que vem depois, sem rótulo de artigo, não é do último artigo: formulário, anexo sem título)
       if (opt.centroEstilo && ehCentro && txt.length < 80 && /^(Ministr[oa]|Conselheir[oa]|Desembargador[a]?)\s+(?:[A-ZÀ-Ú][A-ZÀ-Ú\s.]+|[A-ZÀ-Ú][\wÀ-ú.]*(?:\s+(?:d[aeo]s?\s+)?[A-ZÀ-Ú][\wÀ-ú.]*){1,5})$/.test(txt)) { cur = null; continue; }
@@ -509,7 +569,8 @@
         if (modo === 'fim' && !RE_HEAD.test(txt)) continue;
         if (modo === 'pre' && !RE_HEAD.test(txt) && !ehTag) continue;
         if (modo !== 'pre' || RE_HEAD.test(txt) || ehTag) modo = 'corpo';
-        if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && !RE_HEAD.test(txt)) { linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + ws(txt.replace(RE_NOTA, ''))); pend = null; continue; }
+        // ((fontes fora do Portal) "Capítulo I" + "Seção Judiciária": a palavra de nível sem número é o nome, LC 339/SC)
+        if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && (!RE_HEAD.test(txt) || opt.centroEstilo && !/^\S+\s+([IVXLCDM]+(\.\d+)?|\d+[º°]?|[ÚU]NIC[OA]|[A-Z])(?![A-Za-zÀ-ú])/.test(txt))) { linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + ws(txt.replace(RE_NOTA, ''))); pend = null; continue; }
         if (!nivelOk(txt) && cur && cur.t === 'a' && cur.r.startsWith('Artigo') && !cur.h) { rubricaDeTratado(cur, bl, txt); continue; }
         if (nivelOk(txt) || ehTag) { novoHead(txt, nivelOk(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
         // (fontes fora do Portal) nome do capítulo partido em duas linhas, a de baixo começando por adjetivo
@@ -538,6 +599,12 @@
       if (!ra && kind === 'p' && modo === 'corpo') { const rr = rubricaEArtigo(bl); if (rr) { pendRub = rr[0]; ra = rr[1]; } }
       /* o último parágrafo do artigo anterior era o nome deste */
       if (ra && !pendRub && candAnt && candAnt[0].h.endsWith(candAnt[1]) && modo === 'corpo') { candAnt[0].h = candAnt[0].h.slice(0, -candAnt[1].length); pendRub = ws(candAnt[2].replace(RE_NOTA, '')); }
+      // (fontes fora do Portal) lei que altera outra (ALESC: "O Título IV da Lei nº 14.675 passa a vigorar acrescido ...: “CAPÍTULO IV-A ...
+      // Art. 114-A ..."): artigo que não é o seguinte do próprio ato (N + 1, ou o mesmo N com letra) é do texto citado
+      // (só com a frase de alteração e as aspas abertas: "passa a vigorar ... com a seguinte redação: “...")
+      if (ra && opt.centroEstilo && modo === 'corpo' && cur && cur.t === 'a' && /^\d+$/.test(cur.id)
+        && RE_ALTERA_CITA.test(cur.h.replace(/<[^>]+>/g, ' ').replace(RE_NOTA, '').replace(RE_NOTA_FORA, ''))
+        && /^\d+/.test(ra.id) && ![parseInt(cur.id, 10), parseInt(cur.id, 10) + 1].includes(parseInt(ra.id, 10))) { cur.h += limpa(bl); continue; }
       if (ra) {
         let id = ra.id, r = ra.r;
         if (modo === 'anexo') id = 'x' + anexos + '-' + id;

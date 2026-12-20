@@ -498,7 +498,7 @@ APP.remDe = function (id, doc) {
   const meta = APP.leis[id];
   if (!window.Remissoes || !doc || !doc.linhas || !meta || meta.custom || meta.pk || !Remissoes.LEIS.has(id)) return null;
   let r = remCache.get(doc.linhas);
-  if (!r) { r = Remissoes.analisa(id, doc.linhas, { tem: x => !!(APP.leis[x] && !APP.leis[x].virtual), ano: Remissoes.anoDe(meta.nome) }); remCache.set(doc.linhas, r); }
+  if (!r) { r = Remissoes.analisa(id, doc.linhas, { tem: x => !!(APP.leis[x] && !APP.leis[x].virtual), ano: Remissoes.anoDe(meta.nome), anoLei: x => APP.leis[x] ? Remissoes.anoDe(APP.leis[x].nome) : 0 }); remCache.set(doc.linhas, r); }
   return r;
 };
 APP.desenhaLei = function () {

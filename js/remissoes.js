@@ -55,9 +55,11 @@
   'lc35', 'l5010', 'l14478', 'l13608', 'l14540', 'l15142', 'l14611', 'rescnj60',
   /* Resoluções e Provimentos do CNJ */
   'rescnj75', 'rescnj125', 'rescnj492', 'rescnj598', 'rescnj213', 'rescnj295', 'rescnj452', 'rescnj35', 'rescnj510', 'provcnj149', 'provcnj195',
-  'rescnj165', 'rescnj484', 'rescnj615', 'rescnj427', 'reccnj134', 'reccnj98'];
+  'rescnj165', 'rescnj484', 'rescnj615', 'rescnj427', 'reccnj134', 'reccnj98',
+  /* Legislação Estadual de SC */
+  'cesc', 'sclc339', 'sclc367', 'sclc413', 'sc6745', 'sclc412', 'sclc491', 'sclc465', 'sc10297', 'sc3938', 'sc13136', 'sc14675', 'sc16342', 'sc17492'];
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:(?:\s?[º°]|o)(?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![A-Za-zà-úÀ-Ú]))?`;
-  const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.(?=\s*\d)|[Aa]rtigos?(?=\s+\d))\s*` + NUM + String.raw`((?:(?:\s*,\s*§\s*\d+\s?[º°o]?(?=\s*,))?\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\d)(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
+  const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.(?=\s*\d)|[Aa]rtigos?(?=\s+\d))\s*` + NUM + String.raw`((?:(?:\s*,\s*(?:§\s*\d+\s?[º°o]?|[IVXLC]+)(?=\s*,))?\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\d)(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
   const RE_REL = /\b(artigo)\s+(antecedente|anterior|precedente|seguinte|subsequente|subseqüente)\b/gi;
   /* depois da referência: parágrafo, inciso, alínea... */
@@ -88,21 +90,50 @@
   /* "art. 1º e às sanções dos arts. 4º e 7º do Decreto-lei nº 368": o primeiro, sem dizer de que lei, é da lei citada logo depois */
   const RE_SEGUE_OUTRA = /^\s*,?\s*(?:e|ou)\s+(?:(?!d[eê]st[ae]\b)[^.;:\n]){0,45}?\b(?:[Aa]rts?\.|[Aa]rtigos?)\s*\d(?:(?!d[eê]st[ae]\b|\b[Aa]rt)[^.;:\n]){0,45}?\b(?:d[oa]s?|n[oa]s?)\s+((?:(?:Lei\s+Complementar|Decreto-[Ll]ei|Decreto|Lei)\s*(?:n\s*[º°o.]*\s*)?\d|C[óo]digo|Constitui|Consolida|CLT|Estatuto|Medida)[\s\S]{0,140})/;
   const RE_MESMA = /^\s*,?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:deste|desta)\s+(?:C[óo]digo|Lei|Decreto|Estatuto|Conven[çc][ãa]o|Regulamento|Consolida[çc][ãa]o|Resolu[çc][ãa]o|Provimento|Medida|Protocolo)\b/i;
-  const RE_OUTRA = /^\s*(?:,|\.(?=\s*d[oa]s?\s))?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao|de\s+suas?)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Disposi[çc][õo]es\s+(?:Constitucionais\s+)?Transit|Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|Ato\s+Institucional|ADCT|Marco\s+Civil|LGPD|LOMAN|LC(?=\s*(?:n|\d))|CPP|CRFB|CF\s*\/|CNN\/|LRP|Novo\s+C[óo]digo|Introdu[çc][ãa]o\s+(?:a[os]?|d[oa]|às)\s+(?:C[óo]digo|Normas)|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|Instru[çc][ãa]o|Portaria|Circular|Regimento|S[úu]mula|legisla[çc][ãa]o)[\s\S]{0,140})/i;
+  const RE_OUTRA = /^\s*(?:,|\.(?=\s*d[oa]s?\s))?\s*(?:(?:ambos|ambas|todos|todas)\s+)?(?:d[oa]s?|n[oa]s?|pel[oa]s?|à|ao|de\s+suas?)\s+(?:(?:referid[oa]|mencionad[oa]|citad[oa])\s+)?((?:Disposi[çc][õo]es\s+(?:Constitucionais\s+)?Transit|Lei|Decreto|C[óo]digo|Constitui|Consolida|Estatuto|Medida|Ato\s+das|Ato\s+Institucional|ADCT|Marco\s+Civil|LGPD|LOMAN|LC(?=\s*(?:n|\d))|EC(?=\s*(?:\/|n[º°o.]|\d))|CPP|CRFB|CF\s*\/|CNN\/|LRP|Novo\s+C[óo]digo|Introdu[çc][ãa]o\s+(?:a[os]?|d[oa]|às)\s+(?:C[óo]digo|Normas)|Regimento|Conven|Resolu|Emenda|Regulamento|Tratado|Protocolo|Carta|CLT|CPC|CDC|CTN|ECA|LINDB|Provimento|Instru[çc][ãa]o|Portaria|Circular|Regimento|S[úu]mula|legisla[çc][ãa]o)[\s\S]{0,140})/i;
   const anoDe = nome => { const m = String(nome || '').match(/\/(\d{4})\b/) || String(nome || '').match(/\b(1[89]\d\d|20\d\d)\b/); return m ? +m[1] : 0; };
   /* a outra lei citada: o id no catálogo, ou nada (código revogado, lei que não está no catálogo, citação que não dá para saber) */
   /* o ato que está sendo lido: num ato do CNJ, "Resolução n. 35" e "Provimento n. 149" são do CNJ */
-  let leiAtual = '';
+  let leiAtual = '', anoLei = () => 0;
   function outraLei(q, ano, tem, antes) {
     const s = q.replace(/\s+/g, ' ');
     /* "de suas Disposições Transitórias", logo depois de citar a Constituição: o ADCT */
+    if (/^Disposi[çc][õo]es\s+(Constitucionais\s+)?Transit/i.test(s) && /^(sc|cesc)/.test(leiAtual)) {
+      const ult = [...String(antes || '').slice(-260).matchAll(/Constitui[çc][ãa]o\s+(?:(do\s+Estado|Estadual|Catarinense)|Federal|da\s+Rep[úu]blica)/gi)].pop();
+      return ult ? (ult[1] ? 'cesc' : 'cf') : leiAtual === 'cesc' ? 'cesc' : null;
+    }
     if (/^Disposi[çc][õo]es\s+(Constitucionais\s+)?Transit/i.test(s)) return /Constitui[çc][ãa]o/.test(String(antes || '').slice(-260)) && (!ano || ano >= 1988) && tem('cf') ? 'cf' : null;
     const nr = re => { const m = s.match(re); return m ? m[1].replace(/\./g, '').replace(/^0+/, '') : null; };
     let id = null, m;
-    if ((m = nr(/^(?:Lei\s+Complementar|LC)\s*(?:Federal\s+)?(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'lc' + m;
+    /* nas normas de SC, "Lei nº 14.675" e "Lei Complementar nº 412" são leis do Estado; as federais vêm com "federal"
+       ("Lei federal nº 11.428", "Lei Complementar federal nº 192"); "Lei Estadual" fora delas não se sabe de que Estado */
+    const sc = /^(sc|cesc)/.test(leiAtual), fed = /^(?:Lei|Decreto)(?:\s+Complementar)?\s+Federal\b/i.test(s), est = /^(?:Lei|Decreto)(?:\s+Complementar)?\s+Estadual\b/i.test(s);
+    /* sem dizer, a lei citada numa norma de SC é do Estado, salvo se não há lei de SC com o número no acervo e há a federal do mesmo número
+       e do ano citado ("Lei nº 9.099, de 26 de setembro de 1995") */
+    const anoCit = (s.match(/^[^,(;]*?\d[\d.]*\s*(?:\/\s*(\d{4})|,\s*(?:de\s+\d{1,2}\s*[º°o]?\s+de\s+[a-zç]+\s+)?de\s+(\d{4}))/i) || []).slice(1).find(Boolean);
+    const daSC = (pre, n, fd) => tem(pre + n) ? pre + n : anoCit && +anoCit === anoLei(fd + n) ? fd + n : null;
+    if ((m = nr(/^(?:Lei\s+Complementar|LC)\s*(?:(?:Federal|Estadual)\s+)?(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = est ? (sc ? 'sclc' + m : null) : sc && !fed ? daSC('sclc', m, 'lc') : 'lc' + m;
     else if ((m = nr(/^Decreto-Lei\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'dl' + m;
-    else if ((m = nr(/^Decreto\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'd' + m;
-    else if ((m = nr(/^Lei\s*(?:Federal\s+)?(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'l' + m;
+    else if ((m = nr(/^Decreto\s*(?:(?:Federal|Estadual)\s+)?(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = est || sc && !fed ? null : 'd' + m;
+    else if ((m = nr(/^Lei\s*(?:(?:Federal|Estadual)\s+)?(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = est ? (sc ? 'sc' + m : null) : sc && !fed ? daSC('sc', m, 'l') : 'l' + m;
+    /* "Emenda Constitucional nº 103", "Emenda à Constituição da República nº 103": a emenda à CF, quando está no acervo; nas normas de SC,
+       só a que diz ser da República ou federal (as de SC são "Emenda à Constituição do Estado", "EC/38") */
+    else if ((m = nr(/^Emenda\s+(?:Constitucional|[àa]\s+Constitui[çc][ãa]o(?:\s+(?:Federal|da\s+Rep[úu]blica))?)\s*(?:n\s*[º°o.]*\s*)?(\d+)/i))) id = !sc || /^Emenda\s+(?:Constitucional\s+Federal|[àa]\s+Constitui[çc][ãa]o\s+(?:Federal|da\s+Rep[úu]blica))/i.test(s) ? 'ec' + m : null;
+    /* "da EC/38", "da EC nº 132": nas normas de SC, a emenda à Constituição do Estado (fora do acervo) */
+    else if ((m = nr(/^EC\s*(?:\/|n\s*[º°o.]*)?\s*(\d+)/i))) id = sc ? null : 'ec' + m;
+    /* "Constituição do Estado", "Constituição Estadual": a de SC, nas normas de SC; nelas, "Constituição" sem mais não se sabe qual é */
+    else if (/^Constitui[çc][ãa]o\s+(?:do\s+Estado|Estadual|Catarinense)\b/i.test(s)) id = sc ? 'cesc' : null;
+    else if (sc && /^Constitui[çc][ãa]o\b(?!\s+(?:Federal|da\s+Rep[úu]blica)\b)/i.test(s)) id = null;
+    /* "do Ato das Disposições Constitucionais Transitórias, da Constituição do Estado": o ADCT de SC; sem dizer de qual, a Constituição
+       citada logo antes ("(Constituição do Estado de Santa Catarina, art. 21, § 2º, do Ato das ...)") ou, na própria Constituição de SC, o dela */
+    else if (sc && /^(Ato\s+das\s+Disposi[çc][õo]es\s+Constitucionais|ADCT)\b/i.test(s)) {
+      const de = s.replace(/^(?:Ato\s+das\s+Disposi[çc][õo]es\s+Constitucionais\s+Transit[óo]rias|ADCT)\s*,?\s*/i, '');
+      const ult = [...String(antes || '').slice(-140).matchAll(/Constitui[çc][ãa]o\s+(?:(do\s+Estado|Estadual|Catarinense)|Federal|da\s+Rep[úu]blica)/gi)].pop();
+      if (/^d[ae]\s+Constitui[çc][ãa]o\s+(?:do\s+Estado|Estadual|Catarinense)/i.test(de)) id = 'cesc';
+      else if (/^d[ae]\s+Constitui[çc][ãa]o\s+(?:Federal|da\s+Rep[úu]blica)/i.test(de)) id = 'cf';
+      else if (ult) id = ult[1] ? 'cesc' : 'cf';
+      else id = leiAtual === 'cesc' ? 'cesc' : null;
+    }
     /* "Constituição de 1967", "Constituição Federal de 1946": outra Constituição */
     /* "Constituição da Organização Internacional do Trabalho", "Constituição Internacional do Trabalho", "Constituição da OIT": não é a CF */
     else if (/^Constitui[çc][ãa]o\s+(?:d[ao]s?\s+)?(?:Organiza[çc][ãa]o|Internacional|OIT|OMS|UNESCO|FAO)\b/i.test(s)) id = null;
@@ -217,6 +248,7 @@
   function analisa(leiId, linhas, opts) {
     leiAtual = leiId;
     opts = opts || {};
+    anoLei = opts.anoLei || (() => 0);
     const tem = opts.tem || (() => true), ano = opts.ano || 0;
     const arts = (linhas || []).filter(l => l.t === 'a');
     const ids = new Set(arts.map(l => String(l.id)));
@@ -304,10 +336,13 @@
             /* "art. 53 da Resolução", numa resolução: a própria */
             if (/^res/.test(leiId) && /^Resolu[çc][ãa]o(?!\s*(?:n[º°o.]|\d|CNJ|TSE|Conjunta|d[oa]s?\s|que\s))/i.test(q2)) lei = leiId;
             else { lei = q2 ? outraLei(q2, anoEm(ini), tem, T.slice(0, ini)) : null; if (!lei) continue; }
-            if (lei === 'cf' && /^(Ato\s+das\s+Disposi|ADCT|Disposi[çc][õo]es\s+(Constitucionais\s+)?Transit)/i.test(q2)) adct = true;
+            if ((lei === 'cf' || lei === 'cesc') && /^(Ato\s+das\s+Disposi|ADCT|Disposi[çc][õo]es\s+(Constitucionais\s+)?Transit)/i.test(q2)) adct = true;
           }
           else {
             /* a lei vem antes, entre parênteses: "(Código de Processo Penal, art. 10, § 1º)" */
+            /* "(VER CF/88 art. 41 - ...)": a CF, citada logo antes */
+            if (/(?<![\w/])(?:CF|CRFB)(?:\s*\/\s*(?:19)?88)?\s*,?\s*$/.test(T.slice(Math.max(0, ini - 16), ini))) { if (!tem('cf') || leiId === 'cf') continue; lei = 'cf'; }
+            else {
             const pre = T.slice(Math.max(0, ini - 100), ini).match(RE_PREFIXO);
             const pl = pre ? undefined : leiDoParentese(T, ini);
             if (pre) { const x = outraLei(pre[1], anoEm(ini), tem, T.slice(0, ini)); if (!x) continue; lei = x; }
@@ -316,6 +351,7 @@
             else if (RE_OUTRA_DIRETO.test(depois)) { const x = outraLei(depois.match(RE_OUTRA_DIRETO)[1], anoEm(ini), tem, T.slice(0, ini)); if (!x) continue; lei = x; }
             else if (RE_SEGUE_OUTRA.test(depois)) { const x = outraLei(depois.match(RE_SEGUE_OUTRA)[1], anoEm(ini), tem, T.slice(0, ini)); if (!x) continue; lei = x; }
             else if (altera) continue;
+            }
           }
         }
         /* na CF: "da Constituição" vai ao texto permanente; "deste Ato", "do ADCT", "- ADCT" ao ADCT; sem dizer, do ADCT vai ao texto
@@ -376,7 +412,7 @@
           if (mn.index < base) continue;
           if (/§\s*$/.test(lista.slice(0, mn.index))) continue;   /* "arts. 83, 84, § 1º, 86 e 96": o § do meio não é artigo */
           const a = primeiro ? ini : ini + mn.index, b = ini + mn.index + mn[0].length;
-          const art = lei === leiId ? (pd ? (porNum.get(idArt(mn[1], mn[2])) || []).filter(x => x[1] === sgAlvo).map(x => x[0])[0] : cfAuto ? achaCF(mn[1], mn[2], ini + mn.index + mn[0].length, primeiro) : acha(mn[1], mn[2], sgAlvo))
+          const art = lei === leiId && !(adct && lei === 'cesc') ? (pd ? (porNum.get(idArt(mn[1], mn[2])) || []).filter(x => x[1] === sgAlvo).map(x => x[0])[0] : cfAuto ? achaCF(mn[1], mn[2], ini + mn.index + mn[0].length, primeiro) : acha(mn[1], mn[2], sgAlvo))
             /* Carta da ONU (Decreto 19.841): os arts. 1º e 2º do decreto vêm antes, e os da Carta ficam "1~2" e "2~2" */
             : lei === 'd19841' && !mn[2] && +mn[1] <= 2 ? idArt(mn[1]) + '~2' : (adct ? 'ADCT-' : '') + idArt(mn[1], mn[2]);
           if (art) poe(a, b, lei, art);
