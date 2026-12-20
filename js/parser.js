@@ -8,7 +8,7 @@
   'use strict';
   const NIVEIS = [[/^PARTE\b/i, 1], [/^LIVRO\b/i, 2], [/^T[ÍI]TULO\b/i, 3], [/^CAP[ÍI]TULO\b/i, 4], [/^SE[ÇC][ÃA]O\b/i, 5], [/^SUBSE[ÇC][ÃA]O\b/i, 6]];
   const RE_HEAD = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\b/i;
-  const RE_SO_ROTULO = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+([IVXLCDM]+|[ÚU]NIC[OA]|\d+|[A-Z])(-[A-Z])?\s*$/i;
+  const RE_SO_ROTULO = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+([IVXLCDM]+(?:\.\d+)?|[ÚU]NIC[OA]|\d+|[A-Z])(-[A-Z])?\s*$/i;
   const RE_ARTS_GRUPO = /^\s*Arts\.?\s*(\d[\d.]*)[ºo°]?(-[A-Z])?\.?\s*(?:,\s*\d[\d.]*[ºo°]?(?:-[A-Z])?\.?\s*)*(?:e|a|até)\s+\d[\d.]*[ºo°]?(?:-[A-Z])?\.?/;
   const RE_TRACO = /^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|\d+)(?:-[A-Z])?)\s+(?![—–-])(?=\S)/i;
   const RE_ART = /^\s*(?:Art|ART)(?:igo|IGO|\s*\.)?\s*(\d[\d.]*\d|\d)\s*([º°ªo](?![a-zà-ú]))?\.?((?:-[A-Z]{1,2}(?![a-zà-ú\w]))+|[A-Z](?=\.\s)|)\s*[.\-–—]?\s*/;
@@ -16,6 +16,20 @@
   const RE_ANEXO = /^\s*ANEXO\b/i;
   const NOTA_KW = 'Reda[çc][ãa]o dada|Inclu[íi]d[oa]|Acrescid[oa]|Acrescentad[oa]|Revogad[oa]|Vide\\b|Vig[êe]ncia|Regulamento|Regulamenta[çc][ãa]o|Promulga[çc][ãa]o|Produ[çc][ãa]o de efeito|Renumerad[oa]|Vetad[oa]|VETAD[OA]|Suprimid[oa]|Express[ãa]o|Execu[çc][ãa]o suspensa|Declarad[oa]|Restabelecid[oa]|Convertid[oa]|Transformad[oa]|Inclus[ãa]o|Prorrogad[oa]|Revigorad[oa]|Mantid[oa]|Retificad[oa]|Republicad[oa]|Em vigor|Efic[áa]cia|Texto compilado|Alterad[oa]|Vide ADI|ADI|ADC|ADPF|Partes? mantida|Promulgad[oa]|Sem efeito|Ressalvad[oa]';
   const RE_NOTA = new RegExp('\\((?:\\s|&nbsp;)*(?:' + NOTA_KW + ')(?:[^()]|\\([^()]*\\))*\\)', 'g');
+  const RE_NOTA_I = new RegExp(RE_NOTA.source, 'gi');
+  /* nota em minúsculas nas normas de fora do Portal ("(redação dada pelo Provimento n. 180, de 16.8.2024)", CNJ) */
+  const RE_NOTA_FORA = /\((?:\s|&nbsp;)*(?:reda[çc][ãa]o\s+dada|inclu[íi]d[oa]s?|acrescid[oa]s?|acrescentad[oa]s?|revogad[oa]s?|renumerad[oa]s?|alterad[oa]s?)\s+(?:pel[oa]s?|por)\s(?:[^()]|\([^()]*\))*\)/gi;
+  let notaFora = false;
+  /* título que termina numa preposição ou conjunção ("Do Sistema de Monitoramento de Ordens Judiciais e" + "Integridade do Ambiente de Crédito") */
+  const RE_FIM_CONECTOR = /\s(e|ou|de|da|do|das|dos|pelo|pela|pelos|pelas|em|no|na|nos|nas|para|com|a|o|as|os|à|às|ao|aos)\s*$/i;
+  /* (fontes fora do Portal) a linha centralizada continua o nome do título de cima: este termina em preposição ou conjunção,
+     ou a linha começa em minúscula ("de Operação e Situações...") ou, toda em maiúsculas, por adjetivo ("EXTRAJUDICIAIS") */
+  const continuaTitulo = (ant, txt) => ant.includes('—') && (RE_FIM_CONECTOR.test(ant) || /^[a-zà-ú]/.test(txt)
+    || (txt === txt.toUpperCase() && /^[A-ZÀ-Ú]+(ÁRIAS?|ÁRIOS?|IVAS?|IVOS?|ICAS?|ICOS?|AL|AIS)(?![A-Za-zÀ-ú])/.test(txt)));
+  /* linha que é só uma nota, mesmo sem o parêntese de abertura ou com o nome do nível antes ("(Seção renumerada pelo Provimento n. 190...)") */
+  const RE_SO_NOTA_FORA = /^\(?[^()]{0,40}\b(?:reda[çc][ãa]o\s+dada|inclu[íi]d[oa]s?|renumerad[oa]s?|revogad[oa]s?|acrescid[oa]s?|alterad[oa]s?)\s+pel[oa]s?\s[^()]*\)?\s*\.?$/i;
+  /* rótulo no começo de um dispositivo todo riscado, nas normas de fora do Portal (sem o <span class="rotulo">) */
+  const RE_ROT_RISCADO = /^(Art\.?\s*\d+(?:\.\d{3})*\s*[º°o]?(?:\s*-\s*[A-Z]{1,2})?\.?|§\s*\d+\s*\.?\s*[º°o]?|Par[áa]grafo\s+[úu]nico\.?|[IVXLCDM]+\s*[-–—]|[a-z]\))(?=\s|$)/;
   const RE_REVOGADO = /^[\s.;:,–-]*\(?\s*(Revogad[oa]s?|VETAD[OA]S?|Vetad[oa]s?|Suprimid[oa])\b/i;
   const FIM = ['data-assinatura', 'assinatura', 'referenda', 'dou', 'chefe'];
   const ALLOWED = new Set(['P', 'B', 'I', 'U', 'SUP', 'SUB', 'BR', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'SPAN', 'UL', 'OL', 'LI']);
@@ -39,6 +53,12 @@
       .replace(/<br\s*\/?>(\s*)(?=Arts?\.?\s*\d+(?:[^<]|<(?:em|i|b|strong|u)\b[^>]*>|<\/(?:em|i|b|strong|u)>){0,80}?(?:<a[^>]*>)?\s*\(\s*(?:Revogad|Vetad|VETAD|Suprimid))/g, '</p><p>$1')
       // "At. 248.", "Ar. 337." (Código Eleitoral): erro de digitação no rótulo
       .replace(/(<p[^>]*>\s*)A[tr]\.(\s*\d)/g, '$1Art.$2')
+      // "Art. 1.º" (Provimento CNJ 195): o ponto antes do ordinal
+      .replace(/(Art\.\s*\d+)\.([º°])/g, '$1$2')
+      // "Art. 397- C." (Código Nacional de Normas do CNJ): o espaço depois do hífen
+      .replace(/(Art\.\s*\d+)-\s+([A-Z]{1,2})\.(?=\s)/g, '$1-$2.')
+      // "5Art. 33." (Resolução CNJ 75): a chamada de nota de rodapé grudada no rótulo
+      .replace(/(<p\b[^>]*>\s*)\d{1,2}(Art\.\s*\d)/g, '$1$2')
       // "rtigo 29" (CEDAW): o "A" caiu
       .replace(/(<p class="centralizado">\s*(?:<[^>]+>\s*)*)rtigo(\s+\d)/g, '$1Artigo$2')
       // rótulos que faltam ou se repetem no texto do Planalto: CEDAW art. 22; Convenção 81 da OIT arts. 25 e 32; Convenção 124 da OIT art. XII
@@ -132,7 +152,9 @@
     return res.join('');
   }
   function marcaNotas(h) {
-    return h.split(/(<[^>]+>)/).map(p => p.startsWith('<') ? p : p.replace(RE_NOTA, m => '<span class="nt">' + m + '</span>')).join('');
+    h = h.split(/(<[^>]+>)/).map(p => p.startsWith('<') ? p : p.replace(RE_NOTA, m => '<span class="nt">' + m + '</span>')).join('');
+    if (notaFora) { let dentro = false; h = h.split(/(<[^>]+>)/).map(p => { if (p.startsWith('<')) { dentro = p === '<span class="nt">' || (dentro && p !== '</span>'); return p; } return dentro ? p : p.replace(RE_NOTA_FORA, m => '<span class="nt">' + m + '</span>'); }).join(''); }
+    return h;
   }
   function artReal(b) {
     if (!/^art\d/.test(b.getAttribute('id') || '') || !b.querySelector('span.rotulo')) return false;
@@ -273,11 +295,21 @@
   /* '“Art. 90.' com aspas por engano no Portal: é o artigo seguinte da própria norma (o anterior não altera outra norma) */
   function artComAspas(bl, cur) {
     if (!cur || cur.t !== 'a' || !bl.tagName || bl.tagName !== 'P') return false;
-    if (!/^art\d/.test(bl.getAttribute('id') || '') || !bl.querySelector('span.rotulo')) return false;
+    // sem o id e o rótulo do Portal (Código Nacional de Normas do CNJ: "“Art. 110-B." depois do art. 110-A): o artigo
+    // seguinte pelo número (N + 1, ou o mesmo N com a letra seguinte)
+    const portal = /^art\d/.test(bl.getAttribute('id') || '') && !!bl.querySelector('span.rotulo');
+    if (!portal && (bl.getAttribute('id') || bl.querySelector('span.rotulo'))) return false;
     const t = bl.textContent.replace(/\u00a0/g, ' ').replace(/^\s+/, '');
     if (!t || !'“"'.includes(t[0])) return false;
-    const m = RE_ART.exec(t.slice(1)), mc = /^(\d+)/.exec(cur.id);
-    if (!m || !mc || parseInt(m[1].replace(/\./g, ''), 10) !== parseInt(mc[1], 10) + 1) return false;
+    const m = RE_ART.exec(t.slice(1)), mc = /^(\d+)(?:-([A-Z]{1,2}))?/.exec(cur.id);
+    if (!m || !mc) return false;
+    const n = parseInt(m[1].replace(/\./g, ''), 10), nc = parseInt(mc[1], 10);
+    if (portal) { if (n !== nc + 1) return false; }
+    else {
+      const suf = (m[3] || '').replace(/-/g, ''), sc = mc[2] || '';
+      const prox = !sc ? 'A' : sc.slice(-1) < 'Z' ? sc.slice(0, -1) + String.fromCharCode(sc.charCodeAt(sc.length - 1) + 1) : '';
+      if (!((n === nc + 1 && !suf) || (n === nc && suf && suf === prox))) return false;
+    }
     return !RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' '));
   }
   function tiraAspaInicial(bl) {
@@ -329,6 +361,7 @@
 
   function parse(html, opt) {
     opt = opt || {};
+    notaFora = !!opt.centroEstilo;
     const adctAuto = opt.adct !== false;
     const doc = new DOMParser().parseFromString('<!DOCTYPE html><html><body>' + preHtml(html) + '</body></html>', 'text/html');
     if (opt.manterDel) { doc.querySelectorAll('del,s,strike').forEach(x => x.replaceWith(...x.childNodes)); doc.querySelectorAll('[style]').forEach(x => { if (/line-through/i.test(x.getAttribute('style'))) x.replaceWith(...x.childNodes); }); }
@@ -348,6 +381,12 @@
         const m = ws(p.textContent).match(/^(Art\.\s*\d+(?:[º°o]|\.\d+)?(?:-[A-Z]+)?)\s*[.º°]?/);
         const notas = ws(fora).match(RE_NOTA);
         if (m && notas) { p.textContent = ''; const n = doc.createElement('span'); n.className = 'rotulo'; n.textContent = m[1] + '.'; p.appendChild(n); p.appendChild(doc.createTextNode(' ' + notas.join(' '))); }
+      }
+      else if (opt.centroEstilo && !sp && !p.querySelector('span.rotulo') && !p.getAttribute('id')) {
+        // dispositivo revogado nas normas de fora do Portal ("<s>Art. 209. ...</s> (revogado pelo Provimento n. 180...)", Código
+        // Nacional de Normas do CNJ): sem o rótulo marcado, ele vem do começo do texto riscado; fica o rótulo e a nota
+        const notas = ws(fora).match(RE_NOTA_I), m = RE_ROT_RISCADO.exec(ws(d0.textContent));
+        if (m && notas && !ws(fora).replace(RE_NOTA_I, '').replace(/[\s.;:,–\-]/g, '') && /revogad|vetad|suprimid/i.test(notas.join(' '))) p.textContent = m[1] + ' ' + notas.join(' ');
       }
     });
     // artigo inteiro riscado, com a nota de revogação ou de suspensão também riscada
@@ -424,6 +463,10 @@
       if (modo === 'fim' && RE_MP_EM_CURSO.test(txt)) { modo = 'veto'; cur = null; continue; }
       if ((temClasse(bl, FIM) || (bl.querySelector('.data-assinatura,.referenda') && txt.length < 400)) && !(kind === 'p' && rotuloArt(bl))) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
       if (kind === 'p' && txt.length < 200 && /^(Bras[íi]lia|Rio de Janeiro|Florian[óo]polis|Porto Alegre|Pal[áa]cio)\b.{0,80}\d{4}/.test(txt)) { if (modo !== 'anexo') { modo = 'fim'; cur = null; } continue; }
+      // (fontes fora do Portal) texto recuado depois do artigo que altera outra norma (Provimento CNJ 195: "passa a vigorar com as
+      // seguintes alterações:" e o texto do Código Nacional de Normas com margem à esquerda, com ou sem aspas): é desse artigo
+      if (opt.centroEstilo && kind === 'p' && cur && cur.t === 'a' && /margin-left\s*:\s*[1-9]/.test(bl.getAttribute('style') || '')
+        && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ').replace(RE_NOTA, '').replace(RE_NOTA_FORA, ''))) { if (txt) cur.h += limpa(bl); continue; }
       let abre = !!txt && '“"‘«'.includes(txt[0]) && !termoEntreAspas(txt);
       if (abre && !aspas && artComAspas(bl, cur)) { tiraAspaInicial(bl); txt = ws(textoBloco(bl, kind === 'table')); abre = false; }
       if (aspas) {
@@ -432,7 +475,9 @@
         else { if (cur) cur.h += limpa(bl); if (fechaAspas(txt)) aspas = false; continue; }
       }
       if (abre && cur && cur.t === 'a') { cur.h += limpa(bl); aspas = !fechaAspas(txt); nAspas = 0; continue; }
-      if (kind === 'p' && modo === 'corpo' && ehRubrica(bl, txt)) { if (pendRub && cur) cur.h += '<p><b>' + pendRub + '</b></p>'; pendRub = txt; continue; }
+      // (fontes fora do Portal: o nome da seção em negrito, logo depois de "Seção I", é o nome dela, não rubrica do artigo)
+      if (kind === 'p' && modo === 'corpo' && ehRubrica(bl, txt) && !(opt.centroEstilo && pend && linhas.length && linhas[linhas.length - 1].t === 'h') && !(opt.centroEstilo && RE_ANEXO.test(txt) && txt.length < 60)
+        && !(opt.centroEstilo && linhas.length && linhas[linhas.length - 1].t === 'h' && continuaTitulo(linhas[linhas.length - 1].x, txt) && /text-align\s*:\s*center/i.test(bl.getAttribute('style') || ''))) { if (pendRub && cur) cur.h += '<p><b>' + pendRub + '</b></p>'; pendRub = txt; continue; }
       const aso = (['p', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(kind) && txt.length < 40) ? artigoSo(txt) : null;
       if (aso && (modo !== 'pre' || (anexos === 0 && aso[0] === 1))) {
         const id = unico((anexos ? 'x' + anexos + '-' : 'c') + aso[0]);
@@ -455,6 +500,11 @@
       if (RE_ANEXO.test(txt) && txt.length < 200 && (ehTag || ehCentro || modo === 'fim' || txt === txt.toUpperCase())) {
         anexos++; modo = 'anexo'; cur = { t: 'x', id: 'anexo-' + anexos, r: txt.slice(0, 60), h: '' }; linhas.push(cur); continue;
       }
+      // (fontes fora do Portal) nota centralizada sozinha, debaixo do título ("(incluído pelo Provimento CN n. 211, de 28.1.2026)"): não é título
+      if (opt.centroEstilo && ehCentro && (!txt.replace(RE_NOTA, '').replace(RE_NOTA_FORA, '').replace(/^[\s.;:\-—–]+|[\s.;:\-—–]+$/g, '') || RE_SO_NOTA_FORA.test(txt))) continue;
+      // (fontes fora do Portal) assinatura centralizada ("Ministro CEZAR PELUSO", Resolução CNJ 125): não é título
+      // (o texto que vem depois, sem rótulo de artigo, não é do último artigo: formulário, anexo sem título)
+      if (opt.centroEstilo && ehCentro && txt.length < 80 && /^(Ministr[oa]|Conselheir[oa]|Desembargador[a]?)\s+(?:[A-ZÀ-Ú][A-ZÀ-Ú\s.]+|[A-ZÀ-Ú][\wÀ-ú.]*(?:\s+(?:d[aeo]s?\s+)?[A-ZÀ-Ú][\wÀ-ú.]*){1,5})$/.test(txt)) { cur = null; continue; }
       if ((ehTag || ehCentro || (kind === 'p' && RE_HEAD.test(txt) && txt.length < 200 && !bl.querySelector('span.rotulo'))) && modo !== 'anexo') {
         if (modo === 'fim' && !RE_HEAD.test(txt)) continue;
         if (modo === 'pre' && !RE_HEAD.test(txt) && !ehTag) continue;
@@ -462,6 +512,9 @@
         if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && !RE_HEAD.test(txt)) { linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + ws(txt.replace(RE_NOTA, ''))); pend = null; continue; }
         if (!nivelOk(txt) && cur && cur.t === 'a' && cur.r.startsWith('Artigo') && !cur.h) { rubricaDeTratado(cur, bl, txt); continue; }
         if (nivelOk(txt) || ehTag) { novoHead(txt, nivelOk(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
+        // (fontes fora do Portal) nome do capítulo partido em duas linhas, a de baixo começando por adjetivo
+        // ("DA VISITA TÉCNICA NAS ÁREAS OBJETO DE CONFLITOS" + "FUNDIÁRIOS COLETIVOS", Resolução CNJ 510)
+        else if (opt.centroEstilo && linhas.length && linhas[linhas.length - 1].t === 'h' && continuaTitulo(linhas[linhas.length - 1].x, txt)) linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' ' + ws(txt));
         else { novoHead(txt, 4); pend = null; }
         continue;
       }
