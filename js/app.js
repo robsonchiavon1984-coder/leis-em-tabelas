@@ -992,10 +992,17 @@ APP.achaArt = function (linhasTodas, v) {
   const ids = new Set(linhas.map(l => String(l.id)));
   const bruto = String(v || '').trim(); if (!bruto) return '';
   if (ids.has(bruto)) return bruto;
+  /* link antigo para a segunda versão de um artigo ("12~2") que passou a ter uma só ("12", Lei 12.965) */
+  if (/^[^~]+~2$/.test(bruto) && ids.has(bruto.slice(0, -2))) return bruto.slice(0, -2);
   const n = APP.normArt(bruto);
   const adct = /^ADCT-/.test(n), base = n.replace(/^ADCT-/, '');
   const cands = adct ? [n, base + '~2'] : [n, n.replace(/-/g, '')];
   for (const c of cands) if (ids.has(c)) return c;
+  /* artigo que só existe no ADCT (CF, "art. 92-A do ADCT"): o id não tem "~2" ("92-A"), mas fica depois do título do ADCT */
+  if (adct && ids.has(base)) {
+    const iT = (linhasTodas || []).findIndex(l => l.t === 'h' && /DISPOSI[ÇC][ÕO]ES\s+CONSTITUCIONAIS\s+TRANSIT/i.test(l.x || ''));
+    if (iT >= 0 && (linhasTodas || []).findIndex(l => l.t !== 'h' && String(l.id) === base) > iT) return base;
+  }
   if (!adct) {
     const nr = semAcento(bruto).replace(/^art(igo)?s?\.?\s*/, '').replace(/[º°.,\s]/g, '');
     const l = linhas.find(x => !/~/.test(x.id) && semAcento(x.r || '').replace(/^art(igo)?s?\.?\s*/, '').replace(/[º°.,\s]/g, '') === nr);

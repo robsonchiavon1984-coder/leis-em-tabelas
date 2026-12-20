@@ -23,13 +23,40 @@ Atualiza.comparaEMarca = async function (id, antigo, novo, fonte) {
   const alt = [], rem = [], nov = [];
   /* versão que só corrige a conversão do texto (o texto oficial é o mesmo): não marca "texto alterado" */
   const corr = !!novo.corrige && novo.corrige !== antigo.corrige;
+  /* artigo que tinha duas versões ("12" riscado e "12~2" vigente) e passou a ter uma só ("12"): o que estava em "12~2" passa para "12"
+     (blocos de pacote que "12" já tem não se repetem; os grifos valem para o texto vigente) */
+  let migrou = false;
+  Object.keys(A).forEach(k => {
+    const m = /^(.+)~2$/.exec(k); if (!m || N[k] || !N[m[1]] || !A[m[1]] || /~/.test(m[1])) return;
+    const b = m[1];
+    if (ud.c[k]) {
+      const d = ud.c[b] = ud.c[b] || {};
+      Object.keys(ud.c[k]).forEach(col => {
+        const v = ud.c[k][col]; if (!v) return;
+        if (!d[col]) { d[col] = v; return; }
+        const t = document.createElement('template'); t.innerHTML = v;
+        const ja = document.createElement('template'); ja.innerHTML = d[col];
+        t.content.querySelectorAll('.pk[data-pk]').forEach(p => { if (ja.content.querySelector(`.pk[data-pk="${CSS.escape(p.dataset.pk)}"]`)) p.remove(); });
+        const resto = t.innerHTML; if (resto.replace(/<[^>]+>|\s|&nbsp;/g, '')) d[col] += resto;
+      });
+      delete ud.c[k];
+    }
+    if (ud.sp && ud.sp[k]) { if (!ud.sp[b]) ud.sp[b] = ud.sp[k]; delete ud.sp[k]; }
+    ['est', 'st', 'stPk', 'alt'].forEach(t => { if (ud[t] && ud[t][k] !== undefined) { if (ud[t][b] === undefined) ud[t][b] = ud[t][k]; delete ud[t][k]; } });
+    if (ud.hl && ud.hl[k]) { ud.hl[b] = ud.hl[k]; delete ud.hl[k]; }
+    const une = (x, y) => { const v = (x || []).slice(); (y || []).forEach(t => { if (!v.some(z => semAcento(z) === semAcento(t))) v.push(t); }); return v; };
+    if (ud.tg && ud.tg[k]) { ud.tg[b] = une(ud.tg[b], ud.tg[k]); delete ud.tg[k]; }
+    Object.values(ud.tgPk || {}).forEach(o => { if (o[k]) { o[b] = une(o[b], o[k]); delete o[k]; } });
+    (ud.ins || []).forEach(x => { if (x.antes === k) x.antes = b; if (x.depois === k) x.depois = b; });
+    migrou = true;
+  });
   Object.keys(N).forEach(k => { if (!A[k]) nov.push(k); else if (semNotas(A[k].h) !== semNotas(N[k].h)) { alt.push(k); if (!corr) ud.alt[k] = hoje(); } });
   Object.keys(A).forEach(k => {
     if (N[k]) return; rem.push(k);
     const tem = ud.c[k] && Object.values(ud.c[k]).some(v => v);
     if (tem) ud.orf[k] = { r: A[k].r, h: A[k].h, em: hoje() };
   });
-  if (alt.length || rem.length) { ud.t = Date.now(); await DB.put('ud', id, ud); }
+  if (alt.length || rem.length || migrou) { ud.t = Date.now(); await DB.put('ud', id, ud); }
   return { alt, rem, nov, fonte, corr };
 };
 Atualiza.verifica = async function (manual) {

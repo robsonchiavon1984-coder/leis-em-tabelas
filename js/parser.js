@@ -6,15 +6,18 @@
    ===================================================================== */
 (function (root) {
   'use strict';
-  const NIVEIS = [[/^PARTE\b/i, 1], [/^LIVRO\b/i, 2], [/^T[ÍI]TULO\b/i, 3], [/^CAP[ÍI]TULO\b/i, 4], [/^SE[ÇC][ÃA]O\b/i, 5], [/^SUBSE[ÇC][ÃA]O\b/i, 6]];
-  const RE_HEAD = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\b/i;
-  const RE_SO_ROTULO = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+([IVXLCDM]+(?:\.\d+)?|[ÚU]NIC[OA]|\d+|[A-Z])(-[A-Z])?\s*$/i;
+  const NIVEIS = [[/^PARTE\b/i, 1], [/^LIVRO\b/i, 2], [/^T[ÍI]TULO\b/i, 3], [/^CAP[ÍI]TULO\b/i, 4], [/^SEC?[ÇC][ÃA]O\b/i, 5], [/^SUBSEC?[ÇC][ÃA]O\b/i, 6]];
+  const RE_HEAD = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI][TL]ULO|SEC?[ÇC][ÃA]O|SUBSEC?[ÇC][ÃA]O)\b/i;
+  const RE_SO_ROTULO = /^(PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI][TL]ULO|SEC?[ÇC][ÃA]O|SUBSEC?[ÇC][ÃA]O)\s+([IVXLCDM]+(?:\.\d+)?|[ÚU]NIC[OA]|\d+|[A-Z]|PRIMEIR[OA]|SEGUND[OA]|TERCEIR[OA]|QUART[OA]|QUINT[OA]|SEXT[OA]|S[ÉE]TIM[OA]|OITAV[OA]|NON[OA]|D[ÉE]CIM[OA])(-[A-Z])?\s*$/i;
   const RE_ARTS_GRUPO = /^\s*Arts\.?\s*(\d[\d.]*)[ºo°]?(-[A-Z])?\.?\s*(?:,\s*\d[\d.]*[ºo°]?(?:-[A-Z])?\.?\s*)*(?:e|a|até)\s+\d[\d.]*[ºo°]?(?:-[A-Z])?\.?/;
-  const RE_TRACO = /^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|\d+)(?:-[A-Z])?)\s+(?![—–-])(?=\S)/i;
+  const RE_TRACO = /^((?:PARTE|LIVRO|SUBT[ÍI]TULO|T[ÍI]TULO|CAP[ÍI]TULO|SEC?[ÇC][ÃA]O|SUBSEC?[ÇC][ÃA]O)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|\d+)(?:-[A-Z])?)\s+(?![—–-])(?=\S)/i;
   const RE_ART = /^\s*(?:Art|ART)(?:igo|IGO|\s*\.)?\s*(\d[\d.]*\d|\d)\s*([º°ªo](?![a-zà-ú]))?\.?((?:-[A-Z]{1,2}(?![a-zà-ú\w]))+|[A-Z](?=\.\s)|)\s*[.\-–—]?\s*/;
   const RE_ARTIGO_SO = /^\s*(?:Artigo|ARTIGO)\s+(\d+|[IVXLC]+|[A-Za-zÀ-ú]+(?:\s+[A-Za-zÀ-ú]+)?)\s*[º°o]?\s*[.:\-–]?\s*$/;
   const RE_ANEXO = /^\s*ANEXO\b/i;
-  const NOTA_KW = 'Reda[çc][ãa]o dada|Inclu[íi]d[oa]|Acrescid[oa]|Acrescentad[oa]|Revogad[oa]|Vide\\b|Vig[êe]ncia|Regulamento|Regulamenta[çc][ãa]o|Promulga[çc][ãa]o|Produ[çc][ãa]o de efeito|Renumerad[oa]|Vetad[oa]|VETAD[OA]|Suprimid[oa]|Express[ãa]o|Execu[çc][ãa]o suspensa|Declarad[oa]|Restabelecid[oa]|Convertid[oa]|Transformad[oa]|Inclus[ãa]o|Prorrogad[oa]|Revigorad[oa]|Mantid[oa]|Retificad[oa]|Republicad[oa]|Em vigor|Efic[áa]cia|Texto compilado|Alterad[oa]|Vide ADI|ADI|ADC|ADPF|Partes? mantida|Promulgad[oa]|Sem efeito|Ressalvad[oa]';
+  const NOTA_KW = 'Reda[çc][ãa]o dada|Reda[çc][ãa]o da\\s+pel|Inclu[íi]d[oa]|Acrescid[oa]|Acrescentad[oa]|Revogad[oa]|Vide\\b|Vig[êe]ncia|Regulamento|Regulamenta[çc][ãa]o|Promulga[çc][ãa]o|Produ[çc][ãa]o de efeito|Renumerad[oa]|Vetad[oa]|VETAD[OA]|Suprimid[oa]|Express[ãa]o|Execu[çc][ãa]o suspensa|Declarad[oa]|Restabelecid[oa]|Convertid[oa]|Transformad[oa]|Inclus[ãa]o|Prorrogad[oa]|Revigorad[oa]|Mantid[oa]|Retificad[oa]|Republicad[oa]|Em vigor|Efic[áa]cia|Texto compilado|Alterad[oa]|Vide ADI|ADI|ADC|ADPF|Partes? mantida|Promulgad[oa]|Sem efeito|Ressalvad[oa]|' +
+    // "(Rejeitada)" (medida provisória que revogou, Lei 12.965), "(Prorrogação de prazo)", "(Parte promulgada pelo Congresso Nacional)",
+    // "(Artigo incluído pela Lei...)", "(Parágrafo Revogado pela LCP...)"
+    'Rejeitad[oa]|Prorroga[çc][ãa]o de prazo|Partes? promulgada|(?:Artigo|Inciso|Par[áa]grafo|Al[íi]nea|Item|Caput)\\s+(?:[Ii]nclu[íi]d|[Rr]evogad|[Aa]crescid|[Rr]enumerad|[Aa]lterad)';
   const RE_NOTA = new RegExp('\\((?:\\s|&nbsp;)*(?:' + NOTA_KW + ')(?:[^()]|\\([^()]*\\))*\\)', 'g');
   const RE_NOTA_I = new RegExp(RE_NOTA.source, 'gi');
   /* nota em minúsculas nas normas de fora do Portal ("(redação dada pelo Provimento n. 180, de 16.8.2024)", CNJ) */
@@ -23,7 +26,19 @@
   /* artigo que altera outra norma e abre o texto citado: "passa(m) a vigorar com a(s) seguinte(s) ...: “" */
   const RE_ALTERA_CITA = /(passa[m]?\s+a\s+vigorar|seguintes?\s+(reda[çc][ãa]o|altera[çc][õo]es|dispositivos?|acr[ée]scimos?))[^“"]{0,400}[“"]/i;
   /* título que termina numa preposição ou conjunção ("Do Sistema de Monitoramento de Ordens Judiciais e" + "Integridade do Ambiente de Crédito") */
-  const RE_FIM_CONECTOR = /\s(e|ou|de|da|do|das|dos|pelo|pela|pelos|pelas|em|no|na|nos|nas|para|com|a|o|as|os|à|às|ao|aos)\s*$/i;
+  const RE_FIM_CONECTOR = /\s(e|ou|de|da|do|das|dos|pelo|pela|pelos|pelas|em|no|na|nos|nas|para|com|contra|sobre|entre|perante|por|sem|a|o|as|os|à|às|ao|aos)\s*$|,\s*$/i;
+  /* (Portal) a linha de baixo, sem rótulo, continua o nome do título de cima: os dois em maiúsculas e a de baixo não começa um nome
+     novo ("DOS CRIMES CONTRA A SEGURANÇA" + "EXTERNA DO PAÍS", CPM; "DAS ENTIDADES DE PREVIDÊNCIA COMPLEMENTAR" + "PATROCINADAS PELO
+     PODER PÚBLICO...", LC 108), ou, em minúsculas, começa por adjetivo ("Do Reconhecimento e Execução de Sentenças" + "Arbitrais
+     Estrangeiras", Lei 9.307) */
+  function continuaNomePortal(ant, txt) {
+    const i = ant.indexOf(' — '); const nome = i >= 0 ? ant.slice(i + 3) : '';
+    if (!nome || txt.length >= 90 || /[.;:)]$/.test(nome) || /[.;:]$/.test(txt)) return false;
+    if (txt === txt.toUpperCase() && nome === nome.toUpperCase())
+      return !/^(D[AO]S?|DISPOSI[ÇC]|NORMAS?|PRINC[ÍI]PIOS?|PARTE|DEFINI[ÇC])(?![A-Za-zÀ-ú])/.test(txt);
+    const m = txt.match(/^[A-ZÀ-Ú][a-zà-ú]+(?:árias|ários|ivas|ivos|ais|ares)(?![A-Za-zÀ-ú])/);
+    return !!m && txt.includes(' ') && !nome.toLowerCase().includes(m[0].toLowerCase());
+  }
   /* (fontes fora do Portal) a linha centralizada continua o nome do título de cima: este termina em preposição ou conjunção,
      ou a linha começa em minúscula ("de Operação e Situações...") ou, toda em maiúsculas, por adjetivo ("EXTRAJUDICIAIS") */
   const continuaTitulo = (ant, txt) => ant.includes('—') && (RE_FIM_CONECTOR.test(ant) || /^[a-zà-ú]/.test(txt)
@@ -58,8 +73,11 @@
       /^\s+([IVXLCDM]+\b|\d|[ÚU]NIC[OA]\b|GERAL\b|ESPECIAL\b|COMPLEMENTAR\b|PRELIMINAR\b|PRIMEIR|SEGUND|TERCEIR|QUART|QUINT|SEXT|S[ÉE]TIM|OITAV|NON[OA]\b|D[ÉE]CIM)/i.test(resto);
   }
   function nivel(t) { for (const [rx, n] of NIVEIS) if (rx.test(t)) return n; return 3; }
+  const RE_NOTA_ABERTA = /(<a\b[^>]*>\s*\(\s*(?:(?:Reda[çc][ãa]o da(?:da)?|Inclu[íi]d[oa]s?|Acrescid[oa]s?|Revogad[oa]s?|Renumerad[oa]s?|Vide)\s[^()<>]*?(?:\b(?:de|em)\s+(?:\d{1,2}\.\d{1,2}\.)?\d{4})|Vig[êe]ncia|Produ[çc][ãa]o de efeitos?|Regulamento))(\s*<\/a>(?:\s|<\/(?:b|i|u|em|strong|span|del|strike|s|font|sup)>)*(?=<\/p|<\/h[1-6]|<br|<\/td|<\/li|<\/div|<a\b[^>]*>\s*\())/gi;
   function preHtml(h) {
     return String(h).replace(/<sup>\s*(?:<u>)?\s*o\s*(?:<\/u>)?\s*<\/sup>/gi, 'º').replace(/<sup>\s*(?:<u>)?\s*a\s*(?:<\/u>)?\s*<\/sup>/gi, 'ª').replace(/&nbsp;/g, ' ')
+      // nota sem o ")" no fim do bloco ("(Redação dada pela Lei nº 13.986, de 2020</a></p>", Leis 11.076, 8.929, 8.112...): fecha
+      .replace(RE_NOTA_ABERTA, '$1)$2')
       // artigos revogados numa linha só, separados por quebra ("Art. 3º (Revogado...)<br> Art. 4º (Revogado...)", DL 37): um parágrafo para cada
       .replace(/<br\s*\/?>(\s*)(?=Arts?\.?\s*\d+(?:[^<]|<(?:em|i|b|strong|u)\b[^>]*>|<\/(?:em|i|b|strong|u)>){0,80}?(?:<a[^>]*>)?\s*\(\s*(?:Revogad|Vetad|VETAD|Suprimid))/g, '</p><p>$1')
       // "At. 248.", "Ar. 337." (Código Eleitoral): erro de digitação no rótulo
@@ -86,14 +104,25 @@
   /* artigo que só tem rótulos e a nota de revogação ("Art. 122 (Revogado...) Parágrafo único. (Revogado...)") */
   function ehToco(l) {
     const t = l.h.replace(/<span class="nt">.*?<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/Par[áa]grafo\s+[úu]nico|§\s*\d+\s*[º°o]?|\b[IVXLC]+\s*[-–]|\b[a-z]\)/g, ' ');
-    return !t.replace(/[\s.;:,–\-()]+/g, '') && l.h.includes('Revogad');
+    // (também o vetado e o todo riscado, sem texto: "Art. 19 (VETADO)" e o art. 19 incluído depois, Lei 6.938; "Art. 61-D" riscado e a
+    // redação nova, LC 123)
+    return !t.replace(/[\s.;:,–\-()]+/g, '') && (l.h.includes('Revogad') || l.h.toUpperCase().includes('VETAD') || !l.h.replace(/<[^>]+>|\s/g, ''));
   }
+  /* rótulo com "." ou marca do Portal no lugar do nome, tirada a nota ("CAPÍTULO III-A (Incluído...).", Lei 12.651;
+     "CAPÍTULO II-A (Incluído...) Produção de efeitos", Lei 9.250): fica só o rótulo */
+  const RE_ROT_MARCA = /^((?:PARTE|LIVRO|SUBT[ÍI]TULO|T[ÍI]TULO|CAP[ÍI][TL]ULO|SUBSEC?[ÇC][ÃA]O|SEC?[ÇC][ÃA]O)\s+\S+?)\s*(?:[.:;]|Vig[êe]ncia encerrada|Vig[êe]ncia|Produ[çc][ãa]o de efeitos?)\s*$/i;
+  const tiraMarcaRotulo = x => x.replace(RE_ROT_MARCA, '$1');
   function arrumaTitulo(x) {
     x = x.normalize('NFC');   // "Sec\u0327a\u0303o IV-A" (Lei 11.101): letras compostas
     // letra separada do resto da palavra no Portal ("Do D ireito", "D o Direito à Cultura": Estatuto da Juventude; "Comp osição": Lei 13.675)
     x = x.replace(/(?<=[\s—–])D (?=[a-zà-ú])/g, 'D').replace('Comp osição', 'Composição');
     // link "Regulamento" no fim do título em maiúsculas (CF, Capítulo III do Título VII)
     if (x.endsWith(' Regulamento') && !/[a-zà-ú]/.test(x.slice(0, -12))) x = x.slice(0, -12).replace(/\s+$/, '');
+    // fecho de aspas da lei que incluiu o título ("DAS MEDIDAS PROTETIVAS DE URGÊNCIA”", CPP; "...Outorga Florestal’", Lei 11.284)
+    if (/[”’"]$/.test(x) && !/[“‘"]/.test(x.slice(0, -1))) x = x.slice(0, -1).replace(/\s+$/, '');
+    // rubrica do artigo repetida no fim do nome ("Do Crime de Descumprimento de Medidas Protetivas de Urgência <br> Descumprimento de
+    // Medidas Protetivas de Urgência", Lei 11.340)
+    x = x.replace(/(?<=\s)(\S.{14,}?)\s+\1$/, '$1');
     return x;
   }
   const RE_ABRE_IN = /<(b|strong|i|em|u|span|font)\b[^>]*>/gi, RE_FECHA_IN = /<\/(b|strong|i|em|u|span|font)\s*>/gi;
@@ -109,7 +138,7 @@
     out.push(cont.slice(ult));
     return abre + out.join(fecha + abre) + fecha;
   }
-  const RE_BR_NIVEL = /<br\s*\/?>\s*(?=(?:<[^>]+>\s*)*(?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O|Parte|Livro|T[íi]tulo|Cap[íi]tulo|Se[çc][ãa]o|Subse[çc][ãa]o)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|[Úú]nic[oa]|GERAL|ESPECIAL|Geral|Especial)(?![A-Za-zÀ-ú]))/g;
+  const RE_BR_NIVEL = /<br\s*\/?>\s*(?=(?:<[^>]+>\s*)*(?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SEC?[ÇC][ÃA]O|SUBSEC?[ÇC][ÃA]O|Parte|Livro|T[íi]tulo|Cap[íi]tulo|Sec?[çc][ãa]o|Subse[çc][ãa]o)\s+(?:[IVXLCDM]+|[ÚU]NIC[OA]|[Úú]nic[oa]|GERAL|ESPECIAL|Geral|Especial)(?![A-Za-zÀ-ú]))/g;
   function temClasse(el, lista) { const c = (el.getAttribute && el.getAttribute('class')) || ''; return lista.some(x => (' ' + c + ' ').indexOf(' ' + x + ' ') >= 0); }
 
   function limpa(el) {
@@ -162,8 +191,22 @@
     }
     return res.join('');
   }
+  const RE_MARCA_FIM = /(?:\s*(?:Vig[êe]ncia encerrada|Vig[êe]ncia|Produ[çc][ãa]o de efeitos?|Regulamento|Regulamenta[çc][ãa]o|Mensagem de veto|Texto compilado))+\s*$/;
   function marcaNotas(h) {
-    h = h.split(/(<[^>]+>)/).map(p => p.startsWith('<') ? p : p.replace(RE_NOTA, m => '<span class="nt">' + m + '</span>')).join('');
+    const ps = h.split(/(<[^>]+>)/).map(p => p.startsWith('<') ? p : p.replace(RE_NOTA, m => '<span class="nt">' + m + '</span>')).join('').split(/(<[^>]+>)/);
+    // links do Portal sem parênteses no fim do parágrafo ("...de suas atividades.   Vigência", "a filiação partidária; Regulamento",
+    // "§ 4º  Produção de efeito"): são marcas de nota, não texto da lei
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (p.startsWith('<') || !['</p>', '<span class="nt">', ''].includes(i + 1 < ps.length ? ps[i + 1] : '')) continue;
+      const m = RE_MARCA_FIM.exec(p);
+      if (!m) continue;
+      const pre = p.slice(0, m.index);
+      if (pre.trim() && !/[.;:,)\]—–\-º°>]\s*$/.test(pre) && !/\s\s$/.test(pre)) continue;
+      const g = m[0], ini = m.index + g.length - g.trimStart().length, fim = m.index + g.length - (g.length - g.trimEnd().length);
+      ps[i] = p.slice(0, ini) + '<span class="nt">' + p.slice(ini, fim) + '</span>' + p.slice(fim);
+    }
+    h = ps.join('');
     if (notaFora) { let dentro = false; h = h.split(/(<[^>]+>)/).map(p => { if (p.startsWith('<')) { dentro = p === '<span class="nt">' || (dentro && p !== '</span>'); return p; } return dentro ? p : p.replace(RE_NOTA_FORA, m => '<span class="nt">' + m + '</span>'); }).join(''); }
     return h;
   }
@@ -303,7 +346,7 @@
   /* '"Quorum" de Instalação', '" e art. 96 ... letra " e "': começa com um termo entre aspas, não com texto citado de outra norma */
   function termoEntreAspas(txt) {
     const m = /^[“"‘«]([^”"’»“‘«]{1,40})[”"’»]\s*\S/.exec(txt);
-    return !!m && !/^\s*(Art|§|[IVXLC]+\s*[-–]|[a-z]\)|Se[çc][ãa]o|Subse|Cap[íi]tulo|T[íi]tulo|Livro|Parte|Par[áa]grafo)/i.test(m[1]);
+    return !!m && !/^\s*(Art|§|[IVXLC]+\s*[-–]|[a-z]\)|Sec?[çc][ãa]o|Subse|Cap[íi]tulo|T[íi]tulo|Livro|Parte|Par[áa]grafo)/i.test(m[1]);
   }
   /* '“Art. 90.' com aspas por engano no Portal: é o artigo seguinte da própria norma (o anterior não altera outra norma) */
   function artComAspas(bl, cur) {
@@ -474,10 +517,10 @@
         x = bruto.trim().replace(/[ \t\r\n\u00a0]{2,}/g, '|').replace(/([A-ZÁÉÍÓÚÂÊÔÃÕÇ]) (?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/g, '$1').replace(/\|/g, ' ');
       }
       // "CAPÍTULO IIIDA PROTEÇÃO..." (Lei 11.428): número e nome colados
-      let xh = ws(x.normalize('NFC').replace(RE_NOTA, '')).replace(/^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\s+[IVXLC]+)(?=(?:D[AOE]S?|DISPOSI)[A-ZÀ-Ú ])/, '$1 ').replace(RE_TRACO, '$1 — ');
+      let xh = tiraMarcaRotulo(ws(x.normalize('NFC').replace(RE_NOTA, ''))).replace(/^((?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SEC?[ÇC][ÃA]O|SUBSEC?[ÇC][ÃA]O)\s+[IVXLC]+)(?=(?:D[AOE]S?|DISPOSI)[A-ZÀ-Ú ])/, '$1 ').replace(RE_TRACO, '$1 — ');
       xh = arrumaTitulo(xh);
       // parágrafo centralizado só com a nota ("(Redação dada pela Emenda Constitucional nº 18, de 1998)", CF): não é título
-      if (xh) linhas.push({ t: 'h', n, x: xh });
+      if (xh && /[\p{L}\p{N}_]/u.test(xh)) linhas.push({ t: 'h', n, x: xh });   // (título só com "." — CPP, Capítulo V do Título IX: não é título)
       cur = null;
     };
     const unico = base => { let id = base, k = 2; while (ids[id]) id = base + '~' + (k++); ids[id] = 1; return id; };
@@ -515,6 +558,8 @@
       }
       if (kind === 'txt') { const t = ws(bl.nodeValue); if (cur && t) cur.h += '<p>' + t + '</p>'; continue; }
       let txt = ws(textoBloco(bl, kind === 'table'));
+      txt = txt.replace(/^S (?=(?:e|ubse)[çc][ãa]o\b)/, 'S');   // "S eção IV", "S ubseção II" (Leis 13.140 e 12.462)
+      txt = txt.replace(/(?<=[A-Za-zÀ-ú])(f[il]) (?=[a-zà-ú]{3,})/g, '$1');   // ligadura partida: "Confi dencialidade" (Lei 13.140)
       if (!txt && (kind !== 'table' || !bl.querySelector('img,td'))) continue;
       if (modo === 'fim' && /\bpromulgo\b/i.test(txt) && /\bvet[oa]|\bvetad|\bmantev|\bmantid/i.test(txt)) { modo = 'veto'; cur = null; continue; }
       // notas de rodapé depois da assinatura com o texto de medida provisória "em curso" (Lei 8.212): não são da lei
@@ -536,7 +581,9 @@
       }
       if (abre && cur && cur.t === 'a') { cur.h += limpa(bl); aspas = !fechaAspas(txt); nAspas = 0; continue; }
       // (fontes fora do Portal: o nome da seção em negrito, logo depois de "Seção I", é o nome dela, não rubrica do artigo)
-      if (kind === 'p' && modo === 'corpo' && ehRubrica(bl, txt) && !(opt.centroEstilo && pend && linhas.length && linhas[linhas.length - 1].t === 'h') && !(opt.centroEstilo && RE_ANEXO.test(txt) && txt.length < 60)
+      // (Portal: o nome centralizado em negrito, logo depois de "Seção I" e da nota no lugar do nome, também é o nome da seção: Lei 11.343)
+      // (e o nome em negrito logo depois do rótulo sozinho num parágrafo: "<b>Seção II</b>" + "<b>Da Empresa e do Empregador Doméstico</b>", Lei 8.212)
+      if (kind === 'p' && modo === 'corpo' && ehRubrica(bl, txt) && !(pend && linhas.length && linhas[linhas.length - 1].t === 'h') && !(opt.centroEstilo && RE_ANEXO.test(txt) && txt.length < 60)
         && !(opt.centroEstilo && linhas.length && linhas[linhas.length - 1].t === 'h' && continuaTitulo(linhas[linhas.length - 1].x, txt) && /text-align\s*:\s*center/i.test(bl.getAttribute('style') || ''))) { if (pendRub && cur) cur.h += '<p><b>' + pendRub + '</b></p>'; pendRub = txt; continue; }
       const aso = (['p', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(kind) && txt.length < 40) ? artigoSo(txt) : null;
       if (aso && (modo !== 'pre' || (anexos === 0 && aso[0] === 1))) {
@@ -570,9 +617,24 @@
         if (modo === 'pre' && !RE_HEAD.test(txt) && !ehTag) continue;
         if (modo !== 'pre' || RE_HEAD.test(txt) || ehTag) modo = 'corpo';
         // ((fontes fora do Portal) "Capítulo I" + "Seção Judiciária": a palavra de nível sem número é o nome, LC 339/SC)
-        if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && (!RE_HEAD.test(txt) || opt.centroEstilo && !/^\S+\s+([IVXLCDM]+(\.\d+)?|\d+[º°]?|[ÚU]NIC[OA]|[A-Z])(?![A-Za-zÀ-ú])/.test(txt))) { linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + ws(txt.replace(RE_NOTA, ''))); pend = null; continue; }
+        if (linhas.length && linhas[linhas.length - 1].t === 'h' && pend && (!RE_HEAD.test(txt) || opt.centroEstilo && !/^\S+\s+([IVXLCDM]+(\.\d+)?|\d+[º°]?|[ÚU]NIC[OA]|[A-Z])(?![A-Za-zÀ-ú])/.test(txt))) {
+          const nome = ws(txt.replace(RE_NOTA, ''));
+          // "Seção V" + "(Redação dada pela Emenda Constitucional nº 92, de 2016)" no lugar do nome (CF): o nome vem na linha
+          // centralizada de baixo; antes, ficava "Seção V — " e o nome virava outro título (ou rubrica do artigo)
+          if (!nome.replace(/Vig[êe]ncia encerrada|Vig[êe]ncia|Produ[çc][ãa]o de efeitos?/g, '').replace(/^[\s.;:\-—–]+|[\s.;:\-—–]+$/g, '')) continue;   // (ou "Produção de efeitos", ".": Leis 9.250 e 12.651)
+          linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + nome); pend = null; continue;
+        }
+        // nome partido em duas linhas (Portal), a de baixo em minúscula, depois de conjunção ou preposição, ou começando por uma
+        // ("Do Tribunal Superior do Trabalho, dos Tribunais Regionais" + "do Trabalho e dos Juízes do Trabalho", CF; "DOS CRIMES CONTRA A
+        // SEGURANÇA" + "EXTERNA DO PAÍS", CPM; "... DOS CRIMES" + "DE RESPONSABILIDADE DOS FUNCIONÁRIOS PÚBLICOS", CPP; "(SANDBOX REGULATÓRIO)")
+        if (!opt.centroEstilo && (ehTag || ehCentro) && !nivelOk(txt) && linhas.length && linhas[linhas.length - 1].t === 'h' && linhas[linhas.length - 1].x.includes(' — ')
+          && (continuaTitulo(linhas[linhas.length - 1].x, txt) || txt === txt.toUpperCase() && /^(DE|DA|DO|DAS|DOS|E|OU|EM|NO|NA|NOS|NAS|POR|PARA|COM|CONTRA|SOBRE|ENTRE|À|ÀS|AO|AOS)\s/.test(txt)
+            || !new RegExp(RE_NOTA.source).test(txt) && continuaNomePortal(linhas[linhas.length - 1].x, txt)
+            || /^\([^()]+\)$/.test(txt) && !new RegExp(RE_NOTA.source).test(txt))) {
+          linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' ' + ws(txt.replace(RE_NOTA, ''))); continue;
+        }
         if (!nivelOk(txt) && cur && cur.t === 'a' && cur.r.startsWith('Artigo') && !cur.h) { rubricaDeTratado(cur, bl, txt); continue; }
-        if (nivelOk(txt) || ehTag) { novoHead(txt, nivelOk(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(txt) ? true : null; }
+        if (nivelOk(txt) || ehTag) { novoHead(txt, nivelOk(txt) ? nivel(txt) : 3, bl.textContent); pend = RE_SO_ROTULO.test(tiraMarcaRotulo(ws(txt.replace(RE_NOTA, '')).normalize('NFC'))) ? true : null; }   // ("Sec\u0327a\u0303o IV-A", Lei 11.101: letras compostas)
         // (fontes fora do Portal) nome do capítulo partido em duas linhas, a de baixo começando por adjetivo
         // ("DA VISITA TÉCNICA NAS ÁREAS OBJETO DE CONFLITOS" + "FUNDIÁRIOS COLETIVOS", Resolução CNJ 510)
         else if (opt.centroEstilo && linhas.length && linhas[linhas.length - 1].t === 'h' && continuaTitulo(linhas[linhas.length - 1].x, txt)) linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' ' + ws(txt));
@@ -580,7 +642,9 @@
         continue;
       }
       // (fontes fora do Portal) nome do capítulo em parágrafo comum, logo depois do rótulo
-      if (opt.centroEstilo && pend && kind === 'p' && linhas.length && linhas[linhas.length - 1].t === 'h' && txt.length < 160 && !RE_ART.test(txt) && !RE_HEAD.test(txt) && (txt === txt.toUpperCase() || ehRubrica(bl, txt))) {
+      // (Portal também: "<b>CAPÍTULO II</b>" + "<b>DA SAÚDE</b>", Lei 8.212 — antes, o nome virava rubrica do artigo)
+      if (pend && kind === 'p' && linhas.length && linhas[linhas.length - 1].t === 'h' && txt.length < 160 && !RE_ART.test(txt) && !RE_HEAD.test(txt) && (txt === txt.toUpperCase() && opt.centroEstilo || ehRubrica(bl, txt)
+        || opt.centroEstilo && /^(D[aeo]s?\s|Disposi[çc])/.test(txt) && !/[.;:,]$/.test(txt))) {   // ("Seção I" + "Do Poder de Polícia", em parágrafos comuns: Res. TSE 23.610)
         linhas[linhas.length - 1].x = arrumaTitulo(linhas[linhas.length - 1].x + ' — ' + ws(txt.replace(RE_NOTA, ''))); pend = null; continue;
       }
       pend = null;
@@ -657,6 +721,11 @@
       }
     });
     for (let i = out.length - 1; i >= 0; i--) if (!out[i]) out.splice(i, 1);
+    // o mesmo título duas vezes, um logo depois do outro: o primeiro é a redação antiga que a fonte não riscou ("CAPÍTULO II — DAS
+    // ATIVIDADES DE ATENÇÃO..." e "CAPÍTULO II — DAS ATIVIDADES DE PREVENÇÃO...", Lei 11.343; "Subseção IV" e "Subseção IV — Do
+    // Auxílio-Moradia", Lei 8.112): fica o de baixo
+    const rotT = x => { const m = /^((?:PARTE|LIVRO|SUBT[ÍI]TULO|T[ÍI]TULO|CAP[ÍI]TULO|SUBSEC?[ÇC][ÃA]O|SEC?[ÇC][ÃA]O)\s+[^\s—]+)/i.exec(x); return m ? m[1].toUpperCase() : null; };
+    for (let i = out.length - 2; i >= 0; i--) if (out[i] && out[i].t === 'h' && out[i + 1] && out[i + 1].t === 'h' && out[i + 1].n === out[i].n && rotT(out[i].x) && rotT(out[i].x) === rotT(out[i + 1].x)) out.splice(i, 1);
     while (out.length && out[out.length - 1].t === 'h') out.pop();
     if (!out.some(l => l.t !== 'h')) out.splice(0, out.length, { t: 'x', id: 'texto', r: 'Texto', h: marcaNotas(limpa(raiz)) });
     return out;

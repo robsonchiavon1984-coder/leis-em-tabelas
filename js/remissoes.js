@@ -402,10 +402,17 @@
           const m1 = RE_NUM.exec(lista.slice(base)); RE_NUM.lastIndex = 0;
           const ant = links.filter(x => x[0] < ini).sort((x, y) => x[0] - y[0]).pop();
           if (m1 && !acha(m1[1], m1[2], sgAlvo) && ant && ant[2] !== leiId && ini - ant[1] < 300) {
+            /* a lei citada logo depois, na mesma oração, decide: "art. 78-A combinado com o art. 78-I da Lei nº 10.233" (Decreto 11.129),
+               "§ 1º do art. 18-A observado ainda o disposto nos §§ 4º e 4º-B do referido artigo da Lei Complementar nº 123" (LC 214),
+               "art. 476-A do Anexo ao Decreto nº 5.452" (Decreto 9.580) — não a do link anterior */
+            const dep = depois.match(/^(?:[^.;,\n]|(?<=\b[Aa]rts?)\.){0,90}?\b(?:d[oa]s?|n[oa]s?|ao)\s+((?:Lei|Decreto|C[óo]digo|Medida\s+Provis|Constitui|Emenda|Consolida)[\s\S]{0,140})/);
+            if (dep) { const x = outraLei(dep[1], anoEm(ini), tem, T.slice(0, ini)); if (!x) continue; lei = x; }
+            else {
             /* sem outra lei citada no meio (a do próprio link anterior, logo depois dele, não conta) */
             const meio = T.slice(ant[1], ini); let outraNoMeio = false, x; RE_MENCAO.lastIndex = 0;
             while ((x = RE_MENCAO.exec(meio))) if (x.index > 90) outraNoMeio = true;
             if (!outraNoMeio) lei = ant[2];
+            }
           }
         }
         while ((mn = RE_NUM.exec(lista))) {
