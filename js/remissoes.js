@@ -49,13 +49,14 @@
   /* Direito Previdenciário */
   'l8213', 'l8212', 'd3048', 'ec103', 'lc142', 'l9717', 'lc108', 'lc109', 'l12618', 'l9796', 'l8080',
   /* Direito Internacional */
-  'l9474', 'd7030', 'd4388', 'd5015', 'd5687', 'd11491', 'd154', 'd56435', 'd61078', 'd19841', 'd8660', 'd4311', 'd50215', 'd4246'];
+  'l9474', 'd7030', 'd4388', 'd5015', 'd5687', 'd11491', 'd154', 'd56435', 'd61078', 'd19841', 'd8660', 'd4311', 'd50215', 'd4246',
+  'd678', 'd592', 'd591', 'd6949', 'd99710', 'd4377', 'd1973', 'd10932', 'd40', 'd10088', 'l12288', 'l13146', 'l10741', 'd3321', 'd98386', 'd6085', 'l12847', 'd65810', 'd6177'];
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:\s?[º°o](?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![A-Za-zà-úÀ-Ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.(?=\s*\d)|[Aa]rtigos?(?=\s+\d))\s*` + NUM + String.raw`((?:(?:\s*,\s*§\s*\d+\s?[º°o]?(?=\s*,))?\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\d)(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
   const RE_REL = /\b(artigo)\s+(antecedente|anterior|precedente|seguinte|subsequente|subseqüente)\b/gi;
   /* depois da referência: parágrafo, inciso, alínea... */
-  const RE_PARTES = /^(?:\s*(?:,|\be\b|\bou\b)?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-zA-Z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-zA-Z](?![a-zà-ú])["”]?)*|[Ii]te(?:m|ns)\s+\d+[º°o]?|[Ii]te(?:m|ns)\s+[IVXLCDM]+(?![A-Za-zÀ-ú])|[Ll]etras?\s+["“]?[a-z]["”]?(?![a-zà-ú])|a(?=\s*,)|n[º°o]s?\s*(?:\d+|[IVXLCDM]+\b)(?:\s*(?:,|e|a)\s*\d+)*|[º°](?![a-zà-ú])|["“‘]\s*[a-z]\s*["”’](?=[\s,;.)]|$)|(?:e\s+)?(?:n[oa]\s+)?(?:seu|sua)\s+§+\s*\d+\s?[º°o]?|[IVXLCDM]+(?![A-Za-zÀ-ú])|(?:primeira|segunda|terceira|[úu]ltima)\s+parte|(?:e\s+)?(?:seus|suas|os|as|respectiv[oa]s)\s+(?:par[áa]grafos|incisos|al[íi]neas)|(?:e\s+)?(?:seu|sua|o|respectivo)\s+par[áa]grafo\s+[úu]nico|a\s+e\s+[b-z](?![a-zà-ú])|[b-df-np-z](?![a-zà-ú\d])|[Ii]ncisos|[Pp]ar[áa]grafos|e\s+seguintes|e\s+ss\.))*/;
+  const RE_PARTES = /^(?:\s*(?:,|\be\b|\bou\b)?\s*(?:caput|§+\s*\d+\s?[º°o]?(?:\s*-\s*[A-Z])?|[Pp]ar[áa]grafo\s+[úu]nico|[Pp]ar[áa]grafos?\s+\d+\s?[º°o]?(?![\d.])(?:\s*(?:,|e|ou)\s*\d+\s?[º°o]?(?![\d.]))*|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?(?:\s*(?:,|e|a|ou)\s*[IVXLCDM]+)*|[Aa]l[íi]neas?\s+["“]?[a-zA-Z](?![a-zà-ú])["”]?(?:\s*(?:,|e|a|ou)\s*["“]?[a-zA-Z](?![a-zà-ú])["”]?)*|[Ii]te(?:m|ns)\s+\d+[º°o]?|[Ii]te(?:m|ns)\s+[IVXLCDM]+(?![A-Za-zÀ-ú])|[Ll]etras?\s+["“]?[a-z]["”]?(?![a-zà-ú])|a(?=\s*,)|n[º°o]s?\s*(?:\d+|[IVXLCDM]+\b)(?:\s*(?:,|e|a)\s*\d+)*|[º°](?![a-zà-ú])|["“‘]\s*[a-z]\s*["”’](?=[\s,;.)]|$)|(?:e\s+)?(?:n[oa]\s+)?(?:seu|sua)\s+§+\s*\d+\s?[º°o]?|[IVXLCDM]+(?![A-Za-zÀ-ú])|(?:primeira|segunda|terceira|[úu]ltima)\s+parte|(?:e\s+)?(?:seus|suas|os|as|respectiv[oa]s)\s+(?:par[áa]grafos|incisos|al[íi]neas)|(?:e\s+)?(?:seu|sua|o|respectivo)\s+par[áa]grafo\s+[úu]nico|a\s+e\s+[b-z](?![a-zà-ú])|[b-df-np-z](?![a-zà-ú\d])|[Ii]ncisos|[Pp]ar[áa]grafos|e\s+seguintes|e\s+ss\.))*/;
   /* outra referência ligada à primeira ("art. 1º, do parágrafo único do art. 170 e do caput do art. 174 da Constituição"): a lei vem no fim */
   const RE_ENCADEIA = new RegExp(String.raw`^(?:[ \t,]|\be\b|\bou\b|\bos?\b|\bas?\b|\bn[oa]s?\b|\bd[oa]s?\b|\bao\b|\baos\b|\bpel[oa]s?\b|caput|§+\s*\d+\s?[º°o]?|[Pp]ar[áa]grafo\s+[úu]nico|[Ii]ncisos?\s+[IVXLCDM]+(?:\s*-\s*[A-Z])?|[Aa]l[íi]neas?\s+["“]?[a-z](?![a-zà-ú])["”]?|\d+\s?[º°o](?![a-zà-ú]))*?(?:(?:[Aa]rts?\.|[Aa]rtigos?)\s+` + NUM + String.raw`(?:\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + ')*|' + NUM + String.raw`(?=\s*,?\s*(?:[Ii]ncisos?\s|§|caput|[Aa]l[íi]neas?\s|[Pp]ar[áa]grafo\s|d[oa]s?\s|n[oa]s?\s|(?:primeira|segunda|terceira|[úu]ltima)\s+parte|e\s+\d)))`);
   /* texto perdido: "o inciso II do art. 167 e o  da Lei" */
@@ -93,6 +94,10 @@
     else if ((m = nr(/^Decreto\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'd' + m;
     else if ((m = nr(/^Lei\s*(?:n\s*[º°o.]*\s*)?(\d[\d.]*)/i))) id = 'l' + m;
     /* "Constituição de 1967", "Constituição Federal de 1946": outra Constituição */
+    /* "Constituição da Organização Internacional do Trabalho", "Constituição Internacional do Trabalho", "Constituição da OIT": não é a CF */
+    else if (/^Constitui[çc][ãa]o\s+(?:d[ao]s?\s+)?(?:Organiza[çc][ãa]o|Internacional|OIT|OMS|UNESCO|FAO)\b/i.test(s)) id = null;
+    /* "Constituição da República Oriental do Uruguai": a de outro país */
+    else if (/^Constitui[çc][ãa]o\s+da\s+Rep[úu]blica\s+(?!Federativa\b|dos\s+Estados\s+Unidos\s+do\s+Brasil\b)[A-ZÀ-Ú]/.test(s)) id = null;
     else if (/^Constitui[çc][ãa]o(?:\s+Federal)?(?:\s+da\s+Rep[úu]blica(?:\s+Federativa)?\s+d[oa]s?\s+(?:Estados\s+Unidos\s+do\s+)?Brasil)?\s*,?\s*de\s+(?:\d+\s+de\s+\w+\s+de\s+)?(?!1988)\d{4}\b/i.test(s)) id = null;
     else if (/^(Constitui[çc][ãa]o(\s+Federal|\s+da\s+Rep[úu]blica)?|Ato\s+das\s+Disposi[çc][õo]es\s+Constitucionais|ADCT)\b/i.test(s)) id = !ano || ano >= 1988 ? 'cf' : null;
     else if (/^C[óo]digo\s+Civil\b/i.test(s)) id = ano >= 2002 && !/^C[óo]digo\s+Civil\s*(anterior|de\s+1916|revogado)/i.test(s) ? 'l10406' : null;
@@ -201,7 +206,7 @@
        cada trecho é uma sequência; a referência vai ao artigo do mesmo trecho, se houver */
     const seg = new Map(), porNum = new Map(), segParte = new Map(); let sg = 0, ant = 0, titulo = [];
     /* o título que vem antes do trecho ("ANEXO II — RESERVAS", "ANEXO I — LEI UNIFORME...") dá nome ao trecho */
-    const tituloAntes = new Map(); (linhas || []).forEach(l => { if (l.t === 'h') { const k = chavesParte(l.x); if (k.length) titulo = k; } else if (l.t === 'a') { tituloAntes.set(String(l.id), titulo); titulo = ''; } });
+    const tituloAntes = new Map(); (linhas || []).forEach(l => { if (l.t === 'h' || l.t === 'x') { const k = chavesParte(l.t === 'x' ? l.r || l.x : l.x); if (k.length) titulo = k; } else if (l.t === 'a') { tituloAntes.set(String(l.id), titulo); titulo = ''; } });
     arts.forEach(l => {
       /* rótulo sem número ("Artigo Primeiro"): o número vem do id (c1, r3) */
       const m = String(l.r || '').match(/(\d{1,3}(?:\.\d{3})+|\d+)\s*[º°o]?\s*(?:-\s*([A-Z]{1,2})\b)?/) || (/^Art/i.test(l.r || '') ? String(l.id).match(/(\d+)(?:-([A-Z]{1,2}))?(?:~\d+)?$/) : null);
@@ -245,7 +250,9 @@
         const ini = m.index, fim = ini + m[0].length;
         if (q[ini]) continue;                                   // dentro de aspas
         /* "em seu art. 6º": a lei citada antes; mas "a presente Convenção, e as infrações enunciadas nos seus Artigos 5, 8 e 23": a própria */
-        if (/\b(seus?|suas?)\s*$/i.test(T.slice(Math.max(0, ini - 12), ini)) && !/(?:presente|dest[ae])\s+(?:Conven|Lei|Estatuto|Protocolo|C[óo]digo|Decreto|Tratado|Carta|Regulamento|Acordo|Resolu)[^.;]*$/i.test(T.slice(Math.max(0, ini - 160), ini))) continue;
+        const anexoAntes = () => segParte.size && seg.get(String(l.id)) === segPerm ? [...T.slice(0, ini).matchAll(/(?:constantes?\s+(?:d[oa]s?|n[oa]s?)\s+|(?:^|\n)\s*[IVXLC]+\s*[-–—]\s*)(Anexo\s+[IVXL]+)\b/gi)].pop() : null;
+        /* ("XLI - Anexo XLI - Convenção nº 152 ... tendo entrado em vigor na forma de seu art. 45", Decreto 10.088: a do anexo) */
+        if (/\b(seus?|suas?)\s*$/i.test(T.slice(Math.max(0, ini - 12), ini)) && !anexoAntes() && !/(?:presente|dest[ae])\s+(?:Conven|Lei|Estatuto|Protocolo|C[óo]digo|Decreto|Tratado|Carta|Regulamento|Acordo|Resolu)[^.;]*$/i.test(T.slice(Math.max(0, ini - 160), ini))) continue;
         const resto = T.slice(fim, fim + 220).replace(/^[^\S\n]+/, ' ');
         if (/^Art/.test(m[1]) && /(^|\n)[\s"“']*$/.test(T.slice(Math.max(0, ini - 6), ini))) continue;   // "Art. 1.583." no começo da linha: texto de outra lei citado
         const partes = (resto.match(RE_PARTES) || [''])[0];
@@ -255,7 +262,15 @@
           depois = depois.slice(mm[0].length); depois = depois.slice((depois.match(RE_PARTES) || [''])[0].length);
         }
         let lei = leiId, adct = false, sgAlvo = seg.get(String(l.id)), cfAuto = false;
-        const pd = depois.match(RE_PARTE_DOC);
+        let pd = depois.match(RE_PARTE_DOC);
+        /* no decreto que consolida convenções (Decreto 10.088), o artigo sem dizer de que lei, ou dito "da Convenção", é do anexo citado antes
+           no mesmo artigo: "XLI - Anexo XLI - Convenção nº ... de conformidade com o artigo 8"; "constante do Anexo XXXII, ... do item 1 do Artigo 2" */
+        if (!pd && !RE_MESMA.test(depois)) {
+          const mo = depois.match(RE_OUTRA);
+          if (!mo || /^Conven[çc][ãa]o\b(?!\s+(?:de|sobre|relativa|para|contra|Americana|Interamericana|Internacional)\b)/i.test(mo[1])) {
+            const ax = anexoAntes(); if (ax) pd = ax;
+          }
+        }
         if (pd) { const k = chavesParte(pd[1])[0]; if (!segParte.has(k)) continue; sgAlvo = segParte.get(k); }
         else if (!RE_MESMA.test(depois)) {
           const mo = depois.match(RE_OUTRA);

@@ -39,6 +39,13 @@
       .replace(/<br\s*\/?>(\s*)(?=Arts?\.?\s*\d+(?:[^<]|<(?:em|i|b|strong|u)\b[^>]*>|<\/(?:em|i|b|strong|u)>){0,80}?(?:<a[^>]*>)?\s*\(\s*(?:Revogad|Vetad|VETAD|Suprimid))/g, '</p><p>$1')
       // "At. 248.", "Ar. 337." (Código Eleitoral): erro de digitação no rótulo
       .replace(/(<p[^>]*>\s*)A[tr]\.(\s*\d)/g, '$1Art.$2')
+      // "rtigo 29" (CEDAW): o "A" caiu
+      .replace(/(<p class="centralizado">\s*(?:<[^>]+>\s*)*)rtigo(\s+\d)/g, '$1Artigo$2')
+      // rótulos que faltam ou se repetem no texto do Planalto: CEDAW art. 22; Convenção 81 da OIT arts. 25 e 32; Convenção 124 da OIT art. XII
+      .replace(/(<p>\s*)(?=As Agências Especializadas terão direito a estar representadas)/g, '<p class="centralizado">Artigo 22</p> $1')
+      .replace(/(<p class="centralizado">\s*III PARTE<\/p>\s*<p class="centralizado">\s*MEDIDAS DIVERSAS<\/p>)(?=\s*<p>\s*1\. Todo Membro da Organização Internacional do Trabalho que ratifica a presente convenção pode)/g, '$1 <p class="centralizado">Artigo 25</p>')
+      .replace(/(<p class="centralizado">\s*IV PARTE<\/p>)(?=\s*<p>\s*As ratificações formais da presente convenção serão comunicadas)/g, '$1 <p class="centralizado">Artigo 32</p>')
+      .replace(/(<p class="centralizado">\s*)Artigo XI\s*(<\/p>\s*<p>\s*1\. Caso a Conferência adote nova Convenção de revisão)/g, '$1Artigo XII$2')
       // dois títulos no mesmo parágrafo centralizado ("TÍTULO II<br> Da Organização...<br> CAPÍTULO I<br> Da Criação...", Lei 9.096): um parágrafo para cada
       .replace(/(<(p|h[1-6])\b[^>]*>)((?:(?!<\/\2>)[\s\S])*?)(<\/\2\s*>)/gi, (m, a, t, c, f) => t.toLowerCase() !== 'p' || /centralizado/.test(a) ? separaNiveis(a, c, f) : m)
       // "Art. 18</span> - A (VETADO)" com id "art18a" (LC 95): o rótulo é "Art. 18-A"
