@@ -165,7 +165,7 @@ A.mostra = async function (termo) {
   if (vez !== A.vez || !box.isConnected) return;
   A.porC = new Map(lista.map(e => [e.c, e]));
   const f = sp(Etq.chave(termo));
-  const vis = f ? lista.filter(e => e.s.includes(f)) : lista;
+  const vis = f ? lista.filter(e => temTermo(e.s, f)) : lista;
   const fontes = new Set(); lista.forEach(e => e.por.forEach((v, l) => fontes.add(l)));
   const cab = !lista.length ? '' : f
     ? `${vis.length === 1 ? '1 etiqueta' : fmt(vis.length) + ' etiquetas'} de ${fmt(lista.length)} com “${esc(termo)}”, em ordem alfabética`

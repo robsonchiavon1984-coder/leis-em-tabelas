@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icone-180.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/mapas.css">
@@ -18,7 +19,9 @@
 <header id="topo">
  <button class="bt ico so-lei" id="bSum" title="Mostrar ou esconder o sumário">☰</button>
  <a class="bt ico" id="bIni" href="#/" title="Página inicial">⌂</a>
+ <button class="bt nav-bt" id="bDiscs" title="Todas as áreas, disciplinas e leis" aria-haspopup="true" aria-expanded="false"><svg class="ic" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.6"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.6"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.6"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.6"/></svg><span class="tx">Disciplinas</span></button>
  <div class="tt"><b id="tTit">Leis em Tabelas</b><small id="tSub">código anotado em tabelas</small></div>
+ <nav id="navTopo" class="nav-topo" aria-label="Áreas"></nav>
  <div class="grp so-lei topo-larga">
   <button class="bt ico" id="bAnt" title="Artigo anterior (Alt+↑)">↑</button>
   <button class="bt ico" id="bProx" title="Próximo artigo (Alt+↓)">↓</button>
@@ -200,6 +203,7 @@
 <script src="js/assuntos.js"></script>
 <script src="js/painel-lei.js"></script>
 <script src="js/etq-acervo.js"></script>
+<script src="js/nav.js"></script>
 <script>APP.inicia()</script>
 </body>
 </html>

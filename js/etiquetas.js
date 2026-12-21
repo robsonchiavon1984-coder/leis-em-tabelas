@@ -134,7 +134,7 @@ Etq.abre = async function (sel) {
   let atual = sel ? ch(sel) : '';
   const lista = () => {
     const f = ch($('#etqF').value);
-    let todas = Etq.todas(x).filter(e => !f || e.c.includes(f));
+    let todas = Etq.todas(x).filter(e => !f || temTermo(e.c, f));
     /* sem filtro, só as mais usadas (e a escolhida): com as etiquetas automáticas a lista inteira passa de mil */
     const total = todas.length, LIM = 80;
     if (!f && total > LIM) {

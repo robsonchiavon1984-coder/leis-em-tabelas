@@ -43,7 +43,7 @@ P.etiquetas = function () {
 };
 function desenhaEtq(box) {
   const lei = APP.lei, todas = P.etiquetas(), f = ch(P.busca.etq);
-  const vis = f ? todas.filter(e => e.c.includes(f)) : todas;
+  const vis = f ? todas.filter(e => temTermo(e.c, f)) : todas;
   const fil = P.filtro && P.filtro.lei === lei.id ? todas.find(e => e.c === P.filtro.c) : null;
   const banner = fil ? `<div class="pl-ban">Na tabela, só os artigos com <b>#${esc(fil.t)}</b> (${fil.linhas.length}). <button class="pl-solta">Mostrar todos</button></div>` : '';
   const itens = vis.map(e => {
@@ -151,7 +151,7 @@ async function desenhaPrec(box) {
   if (!APP.lei || APP.lei.id !== leiId || abaAtual() !== 'prec') return;
   const ord = ordemDe(lei), f = ch(P.busca.prec);
   const arts = it => [...it.arts].sort((a, b) => (ord.has(a) ? ord.get(a) : 1e9) - (ord.has(b) ? ord.get(b) : 1e9));
-  const vis = f ? lista.filter(it => ch(it.r + ' ' + it.tx + ' ' + APP.leis[it.tab].nome + ' ' + arts(it).map(a => nomeLinha(lei, ud, a) || a).join(' ')).includes(f)) : lista;
+  const vis = f ? lista.filter(it => temTermo(ch(it.r + ' ' + it.tx + ' ' + APP.leis[it.tab].nome + ' ' + arts(it).map(a => nomeLinha(lei, ud, a) || a).join(' ')), f)) : lista;
   const grupos = new Map();
   vis.forEach(it => { (grupos.get(it.tab) || grupos.set(it.tab, []).get(it.tab)).push(it); });
   const pos = t => { const i = ORDEM.indexOf((APP.leis[t] || {}).d); return i < 0 ? 99 : i; };
