@@ -65,9 +65,9 @@ const Nav = window.Nav = (() => {
       box.innerHTML = `<header><div><b>${esc(d.nome)}</b><small>${esc(nomeG(d.g))} · ${rot(d, ls)}</small></div>
           ${ls.length > 8 ? `<input type="search" class="nm-q" placeholder="Filtrar ${ls.every(l => l.pk || l.virtual) ? 'tabelas' : 'leis'} de ${esc(d.nome)}" autocomplete="off">` : ''}
           <a class="nm-etq" href="#/etiquetas/:${esc(d.k)}" title="As etiquetas desta disciplina, de A a Z">🏷 Etiquetas</a></header>
-        <ul>${ls.map(l => `<li data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '')))}"><a href="#/lei/${esc(l.id)}" class="${l.id === ctx.lei ? 'on' : ''}"><span>${esc(l.nome)}</span><small>${qtd(l)}</small></a></li>`).join('')}</ul>`;
+        <ul>${ls.map(l => `<li data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (APP.ALCUNHAS[l.id] || '')))}"><a href="#/lei/${esc(l.id)}" class="${l.id === ctx.lei ? 'on' : ''}"><span>${esc(l.nome)}</span><small>${qtd(l)}</small></a></li>`).join('')}</ul>`;
       const q = $('.nm-q', box);
-      if (q) q.oninput = () => { const t = semAcento(q.value.trim()).replace(/\./g, ''); $$('li', box).forEach(li => li.classList.toggle('oculta', !!t && !li.dataset.nome.replace(/\./g, '').includes(t))); };
+      if (q) q.oninput = () => { const ps = palavrasBusca(q.value); $$('li', box).forEach(li => li.classList.toggle('oculta', ps.length > 0 && !casaPalavras(li.dataset.nome.replace(/\./g, ''), ps))); };
       const on = $('a.on', box); if (on) on.scrollIntoView({ block: 'nearest' });
     };
     $$('.nm-d', m).forEach(x => {
@@ -96,14 +96,14 @@ const Nav = window.Nav = (() => {
     p.id = 'navPop'; p.className = 'vidro'; p.style.setProperty('--dc', d.cor);
     p.innerHTML = `<header><b>${esc(d.nome)}</b><small>${rot(d, ls)}</small></header>
       ${ls.length > 10 ? `<input type="search" class="nm-q" placeholder="Filtrar" autocomplete="off">` : ''}
-      <ul>${ls.map(l => `<li data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '')))}"><a href="#/lei/${esc(l.id)}" class="${l.id === ctx.lei ? 'on' : ''}"><span>${esc(l.nome)}</span><small>${qtd(l)}</small></a></li>`).join('')}</ul>
+      <ul>${ls.map(l => `<li data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (APP.ALCUNHAS[l.id] || '')))}"><a href="#/lei/${esc(l.id)}" class="${l.id === ctx.lei ? 'on' : ''}"><span>${esc(l.nome)}</span><small>${qtd(l)}</small></a></li>`).join('')}</ul>
       <footer><a href="#/g/${esc(d.g)}">Ver ${esc(nomeG(d.g))}</a><button type="button" class="np-outras">Outras disciplinas…</button></footer>`;
     document.body.appendChild(p);
     const r = alvo.getBoundingClientRect();
     p.style.left = Math.max(8, Math.min(r.left - 10, innerWidth - p.offsetWidth - 8)) + 'px';
     aberto = 'pop';
     const q = $('.nm-q', p);
-    if (q) { q.oninput = () => { const t = semAcento(q.value.trim()).replace(/\./g, ''); $$('li', p).forEach(li => li.classList.toggle('oculta', !!t && !li.dataset.nome.replace(/\./g, '').includes(t))); }; q.focus(); }
+    if (q) { q.oninput = () => { const ps = palavrasBusca(q.value); $$('li', p).forEach(li => li.classList.toggle('oculta', ps.length > 0 && !casaPalavras(li.dataset.nome.replace(/\./g, ''), ps))); }; q.focus(); }
     $('.np-outras', p).onclick = () => N.menu(k);
     p.addEventListener('click', e => { if (e.target.closest('a[href]')) N.fecha(); });
     const on = $('a.on', p); if (on) on.scrollIntoView({ block: 'nearest' });

@@ -19,6 +19,15 @@ const temTermo = (() => {
     return re.test(texto);
   };
 })();
+/* procura de lei por palavras: todas as da consulta, em qualquer ordem, sem "de", "da", "do"..., e o plural pega o singular
+   ("lei de drogas" acha "Lei 11.343/2006 — Drogas"; "lei de falências" acha "Recuperação e Falência") */
+const PARADAS = new Set('a o as os e de da do das dos na no nas nos em para por com sobre ao aos'.split(' '));
+const palavrasBusca = v => {
+  const t = semAcento(String(v || '').trim()).replace(/\./g, '');
+  const ps = t.split(/[\s,;]+/).filter(w => w && !PARADAS.has(w)).map(w => w.length > 4 && /[a-z]s$/.test(w) ? w.slice(0, -1) : w);
+  return ps.length ? ps : (t ? [t] : []);
+};
+const casaPalavras = (alvo, ps) => ps.every(w => alvo.includes(w));
 const hoje = () => new Date().toISOString().slice(0, 10);
 const dataBR = iso => { if (!iso) return ''; const [a, m, d] = String(iso).slice(0, 10).split('-'); return `${+d}/${+m}/${a}`; };
 const domId = id => 'a-' + String(id).replace(/[^\w-]/g, '_');
@@ -244,7 +253,7 @@ APP.discsHTML = function (gs) {
       ls.forEach((l, i) => {
         const r = l.virtual && window.Assuntos ? Assuntos.resumo() : (APP.resumo[l.id] || {});
         const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
-        cards += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span>
+        cards += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome + ' ' + (APP.ALCUNHAS[l.id] || '')))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span>
           <span class="tb">${l.virtual && !l.n ? 'todas as tabelas, juntas por assunto' : `${(l.n || 0).toLocaleString('pt-BR')} ${l.rotulo ? esc(l.n === 1 ? l.rotulo.replace(/s$/, '') : l.rotulo) : 'art.'}`}${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
       });
       cards += `</ul>${ls.length > 12 ? `<button class="mais" data-d="${d.k}">mostrar todas (${ls.length})</button>` : ''}</article>`;
@@ -270,13 +279,28 @@ APP.resumoGrupo = function (g) {
 APP.ligaDiscs = function (raiz) {
   $$('.disc .mais', raiz).forEach(b => b.onclick = () => { const art = b.closest('.disc'); const ab = !art.classList.contains('aberta'); art.classList.toggle('aberta', ab); $$('li', art).forEach((li, i) => li.classList.toggle('oculta', !ab && i >= 12)); b.textContent = ab ? 'mostrar menos' : `mostrar todas (${$$('li', art).length})`; });
 };
+/* nomes pelos quais as leis são conhecidas e que não estão no nome nem na ementa (para a procura de lei) */
+APP.ALCUNHAS = {
+  l8078: 'codigo de defesa do consumidor codigo do consumidor', l5172: 'codigo tributario nacional', l8245: 'lei do inquilinato lei de locacoes',
+  l10741: 'estatuto do idoso', l6404: 'lei das sociedades anonimas lei das s/a lsa', l11101: 'lei de falencias recuperacao judicial',
+  l13709: 'lei geral de protecao de dados pessoais', l14133: 'nova lei de licitacoes', l8112: 'estatuto dos servidores publicos federais regime juridico unico rju',
+  l13146: 'lei brasileira de inclusao lbi', l12850: 'lei do crime organizado orcrim', l7716: 'lei do racismo', l9099: 'jecrim jec juizado especial civel criminal',
+  l10259: 'jef juizado especial federal', l12153: 'jefp juizado especial da fazenda publica', l6830: 'lei de execucao fiscal lef',
+  l9868: 'acao direta de inconstitucionalidade acao declaratoria de constitucionalidade', l9882: 'arguicao de descumprimento de preceito fundamental',
+  l8213: 'lei de beneficios previdencia social', l8212: 'lei de custeio previdencia social', lc123: 'estatuto da microempresa simples',
+  lc35: 'lei organica da magistratura nacional', l8625: 'lonmp', lc64: 'lei das inelegibilidades ficha limpa', dl4657: 'licc lei de introducao ao codigo civil',
+  l12651: 'novo codigo florestal', l7347: 'lacp lei da acao civil publica', l11079: 'ppp', l1079: 'lei do impeachment', l8080: 'lei organica da saude',
+  l8742: 'lei organica da assistencia social', l13465: 'regularizacao fundiaria urbana', l9503: 'ctb', l8429: 'lia lei de improbidade administrativa',
+  l11343: 'lei antidrogas lei de drogas', l8069: 'estatuto da crianca e do adolescente', l7210: 'lei de execucao penal',
+  l13105: 'codigo de processo civil', dl3689: 'codigo de processo penal', cf: 'constituicao da republica crfb'
+};
 /* filtro das leis pelo nome, número ou sigla; devolve quantas ficaram */
 APP.filtraDiscs = function (raiz, valor) {
-  const t = semAcento(valor.trim()).replace(/\./g, '');
+  const ps = palavrasBusca(valor), t = ps.length > 0;
   let tot = 0;
   $$('.disc', raiz).forEach(art => {
     let n = 0;
-    $$('li', art).forEach((li, i) => { const ok = !t || li.dataset.nome.replace(/\./g, '').includes(t); li.classList.toggle('oculta', !ok || (!t && i >= 12 && !art.classList.contains('aberta'))); if (ok) n++; });
+    $$('li', art).forEach((li, i) => { const ok = !t || casaPalavras(li.dataset.nome.replace(/\./g, ''), ps); li.classList.toggle('oculta', !ok || (!t && i >= 12 && !art.classList.contains('aberta'))); if (ok) n++; });
     art.classList.toggle('oculto', !!t && !n); tot += n;
   });
   /* na busca, cada lei aparece uma vez só: na disciplina principal dela, se ela também foi achada lá */
