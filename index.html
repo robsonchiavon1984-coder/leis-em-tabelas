@@ -19,7 +19,7 @@
 <header id="topo">
  <button class="bt ico so-lei" id="bSum" title="Mostrar ou esconder o sumário">☰</button>
  <a class="bt ico" id="bIni" href="#/" title="Página inicial">⌂</a>
- <button class="bt nav-bt" id="bDiscs" title="Todas as áreas, disciplinas e leis" aria-haspopup="true" aria-expanded="false"><svg class="ic" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.6"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.6"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.6"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.6"/></svg><span class="tx">Disciplinas</span></button>
+ <button class="bt nav-bt" id="bDiscs" title="Todas as áreas, disciplinas e leis (busca rápida: Ctrl+K)" aria-haspopup="true" aria-expanded="false"><svg class="ic" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.6"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.6"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.6"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.6"/></svg><span class="tx">Disciplinas</span></button>
  <div class="tt"><b id="tTit">Leis em Tabelas</b><small id="tSub">código anotado em tabelas</small></div>
  <nav id="navTopo" class="nav-topo" aria-label="Áreas"></nav>
  <div class="grp so-lei topo-larga">
@@ -39,7 +39,8 @@
   <button class="bt ico so-lei topo-larga" id="bFonteMais" title="Aumentar a letra">A+</button>
   <button class="bt ico so-lei" id="bAnotar" title="Modo anotação: um toque numa célula já começa a escrever">✎</button>
   <button class="bt ico so-lei" id="bLer" title="Ler em voz alta a partir do artigo na tela">🔊</button>
-  <button class="bt ico" id="pontoBk" title="Configurações">⚙</button>
+  <button class="bt ico" id="bRapida" title="Busca rápida: leis, artigos, disciplinas, etiquetas e ações (Ctrl+K)" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 14 14"/></svg></button>
+ <button class="bt ico" id="pontoBk" title="Configurações">⚙</button>
  </div>
 </header>
 
@@ -204,6 +205,8 @@
 <script src="js/painel-lei.js"></script>
 <script src="js/etq-acervo.js"></script>
 <script src="js/nav.js"></script>
+<script src="js/estrutura.js"></script>
+<script src="js/rapida.js"></script>
 <script>APP.inicia()</script>
 </body>
 </html>

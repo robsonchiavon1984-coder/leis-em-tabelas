@@ -1,8 +1,8 @@
 /* Leis em Tabelas — funciona sem internet depois da primeira visita.
    Arquivos do site: rede primeiro, conferindo com o servidor (para receber as correções na hora), cópia guardada se estiver sem conexão.
    Textos das leis ficam no próprio aplicativo (IndexedDB). */
-const CACHE = 'leis-em-tabelas-v57';
-const BASE = ['./', 'index.html', 'css/app.css', 'css/mapas.css', 'js/frases.js', 'js/abreviaturas.js', 'js/parser.js', 'js/app.js', 'js/editor.js', 'js/canetas.js', 'js/mapas.js', 'js/vinculos.js', 'js/voz.js', 'js/config.js', 'js/institutos.js', 'js/remissoes.js', 'js/tjsc-pdf.js', 'js/precedentes.js', 'js/etiquetas.js', 'js/assuntos.js', 'js/painel-lei.js', 'js/etq-acervo.js', 'js/nav.js', 'dados/catalogo.json', 'dados/remissoes.json', 'manifest.webmanifest', 'icone.svg'];
+const CACHE = 'leis-em-tabelas-v58';
+const BASE = ['./', 'index.html', 'css/app.css', 'css/mapas.css', 'js/frases.js', 'js/abreviaturas.js', 'js/parser.js', 'js/app.js', 'js/editor.js', 'js/canetas.js', 'js/mapas.js', 'js/vinculos.js', 'js/voz.js', 'js/config.js', 'js/institutos.js', 'js/remissoes.js', 'js/tjsc-pdf.js', 'js/precedentes.js', 'js/etiquetas.js', 'js/assuntos.js', 'js/painel-lei.js', 'js/etq-acervo.js', 'js/nav.js', 'js/estrutura.js', 'js/rapida.js', 'dados/catalogo.json', 'dados/remissoes.json', 'manifest.webmanifest', 'icone.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

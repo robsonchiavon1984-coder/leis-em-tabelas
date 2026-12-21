@@ -95,7 +95,7 @@ const APP = {
 };
 
 /* ---------------- dados do usuário (por lei) ---------------- */
-function udNovo() { return { c: {}, ins: [], est: {}, hl: {}, mapas: {}, alt: {}, sp: {}, st: {}, orf: {}, pk: {}, cols: null, t: 0 }; }
+function udNovo() { return { c: {}, ins: [], est: {}, hl: {}, mapas: {}, alt: {}, sp: {}, st: {}, orf: {}, pk: {}, hd: {}, hn: [], rt: {}, cols: null, t: 0 }; }
 APP.udDe = async id => { const u = await DB.get('ud', id); return Object.assign(udNovo(), u || {}); };
 const salvaUDDepois = deb(async () => {
   if (!APP.lei || !APP.ud || APP.lei.virtual) return;
@@ -125,6 +125,11 @@ APP.montaLeis = function () {
   APP.cat.leis.forEach(l => { leis[l.id] = Object.assign({}, l); });
   (CFG.custom || []).forEach(l => { leis[l.id] = Object.assign({ custom: true, tb: [], e: '' }, l); if (APP.DOC_PREC[l.id]) leis[l.id].d = APP.DOC_PREC[l.id]; });
   Object.entries(CFG.leiDisc || {}).forEach(([id, d]) => { if (leis[id]) leis[id].d = d; });
+  /* nome dado por você (✎ no cabeçalho da lei) */
+  Object.entries(CFG.leiEd || {}).forEach(([id, o]) => { if (leis[id] && o && o.nome) { leis[id].nomeOrig = leis[id].nome; leis[id].nome = o.nome; } });
+  /* nomes das áreas (Configurações › Disciplinas e grupos) */
+  APP.GRUPOS0 = APP.GRUPOS0 || APP.GRUPOS.map(x => x.slice());
+  APP.GRUPOS0.forEach(([g, n], i) => { APP.GRUPOS[i][1] = ((CFG.gNome || {})[g] || '').trim() || n; });
   /* "Julgados por assunto": junta as tabelas de precedentes deste aparelho */
   if (window.Assuntos && Object.keys(leis).filter(id => APP.DOC_PREC[id] || /^prec-/.test(leis[id].d || '')).length >= 2) {
     leis[Assuntos.ID] = { id: Assuntos.ID, nome: 'Julgados por assunto', d: 'prec-assuntos', custom: true, virtual: true, tb: [], e: '', n: CFG.assN || 0, rotulo: 'assuntos',
@@ -348,10 +353,9 @@ APP.inicio = function (opt) {
   const ult = CFG.ultima && APP.leis[CFG.ultima.lei];
   const ultAs = ult && ult.virtual;
   const rec = (CFG.recentes || []).filter(id => APP.leis[id] && (!ult || id !== ult.id)).slice(0, 6);
-  h += `<div class="ini-cont"><div class="ini-rec">${ult ? `<a class="bt ini-cont-bt" href="#/lei/${ult.id}${CFG.ultima.art ? '/' + encodeURIComponent(CFG.ultima.art) : ''}">↩ Continuar: ${esc(ult.nome)}${ultAs ? (CFG.assNome ? ' · ' + esc(CFG.assNome.replace(/^Outros temas — .*/, 'Outros temas')) : '') : CFG.ultima.art ? (CFG.ultima.r ? ' · ' + esc(CFG.ultima.r) : CFG.ultima.art[0] === '_' ? (CFG.ultima.art === '_geral' ? ' · visão geral' : '') : ult.rotulo ? '' : ' · art. ' + esc(CFG.ultima.art)) : ''}</a>` : ''}
+  h += `<div class="ini-cont${ult || rec.length ? '' : ' oculto'}"><div class="ini-rec">${ult ? `<a class="bt ini-cont-bt" href="#/lei/${ult.id}${CFG.ultima.art ? '/' + encodeURIComponent(CFG.ultima.art) : ''}">↩ Continuar: ${esc(ult.nome)}${ultAs ? (CFG.assNome ? ' · ' + esc(CFG.assNome.replace(/^Outros temas — .*/, 'Outros temas')) : '') : CFG.ultima.art ? (CFG.ultima.r ? ' · ' + esc(CFG.ultima.r) : CFG.ultima.art[0] === '_' ? (CFG.ultima.art === '_geral' ? ' · visão geral' : '') : ult.rotulo ? '' : ' · art. ' + esc(CFG.ultima.art)) : ''}</a>` : ''}
    ${rec.length ? `<span class="ini-rec-t">Abertas há pouco:</span>${rec.map(id => `<a class="ini-rec-l" href="#/lei/${esc(id)}" style="--dc:${APP.corLei(id)}" title="${esc(APP.leis[id].nome)}">${esc(APP.nomeCurto(id))}</a>`).join('')}` : ''}</div>
-   <div class="ini-acoes"><button class="bt" id="bIniCfg">⚙ Configurações</button><button class="bt" id="bIniPacote">⇪ Importar anotações</button>
-   <button class="bt" id="bIniAtualiza">⟳ Verificar atualizações</button><button class="bt" id="bIniNova">＋ Incluir lei</button></div></div>
+</div>
    <div id="resBusca" class="cartao oculto"></div><section id="iniEtq" class="cartao ea oculto"></section>`;
   // um cartão por área
   let gc = '';
@@ -371,6 +375,7 @@ APP.inicio = function (opt) {
   if (window.EtqAcervo) EtqAcervo.marcaDiscs(main);
   const q = $('#qIni');
   q.oninput = deb(() => {
+    if (!q.isConnected) return;      // já saiu da página inicial
     const t = q.value.trim();
     if (window.EtqAcervo) { if (t) EtqAcervo.sai(); else if (EtqAcervo.ativo()) return; }
     $('#iniGrupos').classList.toggle('oculto', !!t);
@@ -380,10 +385,6 @@ APP.inicio = function (opt) {
   }, 120);
   q.onkeydown = e => { if (e.key === 'Enter') { const li = $('#iniLeis .disc:not(.oculto) li:not(.oculta) a'); if (li && q.value.trim()) location.hash = li.getAttribute('href'); } };
   $('#bBuscaTodas').onclick = () => APP.buscaTodas(q.value.trim());
-  $('#bIniCfg').onclick = () => Config.abre();
-  $('#bIniPacote').onclick = () => Config.abre('pacotes');
-  $('#bIniAtualiza').onclick = () => Atualiza.verifica(true);
-  $('#bIniNova').onclick = () => Atualiza.dialogoColar(null);
   if (window.EtqAcervo) EtqAcervo.liga(opt && opt.etq, opt && opt.disc);
   if (window.Nav) Nav.atualiza({ pag: opt && opt.etq !== undefined ? 'etq' : 'inicio' });
 };
@@ -409,7 +410,7 @@ APP.grupo = function (g) {
   APP.ligaDiscs(main);
   if (window.EtqAcervo) EtqAcervo.marcaDiscs(main);
   const q = $('#qGr');
-  q.oninput = deb(() => { const n = APP.filtraDiscs($('#grLeis'), q.value); $('#grNada').classList.toggle('oculto', !q.value.trim() || n > 0); }, 120);
+  q.oninput = deb(() => { if (!q.isConnected) return; const n = APP.filtraDiscs($('#grLeis'), q.value); $('#grNada').classList.toggle('oculto', !q.value.trim() || n > 0); }, 120);
   q.onkeydown = e => { if (e.key === 'Enter') { const li = $('#grLeis .disc:not(.oculto) li:not(.oculta) a'); if (li) location.hash = li.getAttribute('href'); } };
   if (window.Nav) { Nav.atualiza({ pag: 'grupo', g }); Nav.lateral(g); }
 };
@@ -505,7 +506,7 @@ APP.aplicaCols = function () {
 };
 APP.linhaHTML = function (l, i) {
   const ud = APP.ud, cols = APP.cols();
-  if (l.t === 'h') return `<div class="ln h n${l.n}" data-k="h:${i}" id="h-${i}"><div class="c">${esc(l.x)}</div></div>`;
+  if (l.t === 'h') return `<div class="ln h n${l.n}${l.nova ? ' hn' : ''}${l.xo != null || l.no ? ' hed' : ''}" data-k="h:${i}" id="h-${i}"${l.xo != null ? ` title="Título editado. Original: ${esc(l.xo)}"` : l.nova ? ' title="Título incluído por você"' : ''}><div class="c">${esc(l.x)}</div>${APP.lei && !APP.lei.virtual ? '<button class="bMnH" title="Editar, inserir ou excluir título (ou dois cliques no título)" aria-label="Opções do título"></button>' : ''}</div>`;
   const c = ud.c[l.id] || {};
   const sp = Object.assign({}, ud.sp[l.id] || {});
   // visão geral da lei: não há texto de lei; a anotação ocupa também a coluna do texto
@@ -564,6 +565,8 @@ APP.remDe = function (id, doc) {
 };
 APP.desenhaLei = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], ud = APP.ud;
+  /* a estrutura com as suas mudanças (títulos e rótulos), por cima do texto guardado */
+  if (!lei.virtual && window.Estr) { if (!lei._orig) lei._orig = lei.linhas; lei.linhas = Estr.aplica(lei._orig, ud); }
   APP.remAtual = lei.virtual ? null : APP.remDe(lei.id, lei);
   const cor = APP.corLei(lei.id);
   document.documentElement.style.setProperty('--dcs', cor);
@@ -577,8 +580,9 @@ APP.desenhaLei = function () {
   const cols = APP.cols();
   const arts = lei.linhas.filter(l => l.t === 'a');
   const alterados = Object.keys(ud.alt).filter(k => arts.some(a => a.id === k));
-  let h = lei.virtual && window.Assuntos ? Assuntos.cab(lei, cor) : `<section class="cartao lei-cab" style="--dc:${cor}"><h1>${esc(meta.nome)}</h1>
-    ${lei.epi ? `<p class="epi">${esc(lei.epi)}</p>` : ''}${lei.ementa ? `<p class="ementa">${esc(lei.ementa)}</p>` : ''}
+  const cab = window.Estr ? Estr.cab(lei.id) : { epi: lei.epi, ementa: lei.ementa };
+  let h = lei.virtual && window.Assuntos ? Assuntos.cab(lei, cor) : `<section class="cartao lei-cab" style="--dc:${cor}"><h1>${esc(meta.nome)}<button class="bt ico lei-ed" id="bLeiNome" title="Editar o nome, a ${lei.rotulo || APP.ehTabelaPropria() ? 'descrição' : 'epígrafe e a ementa'}" aria-label="Editar o nome"></button></h1>
+    ${cab.epi ? `<p class="epi">${esc(cab.epi)}</p>` : ''}${cab.ementa ? `<p class="ementa">${esc(cab.ementa)}</p>` : ''}
     <div class="meta"><span>${arts.length} ${lei.rotulo || 'artigos'}${arts.filter(a => a.rv).length ? ` (${arts.filter(a => a.rv).length} revogados ou vetados)` : ''}</span>
     <span>· ${lei.pk ? 'material importado em pacote, versão de ' + dataBR(lei.col || meta.col) : 'texto oficial de ' + dataBR(lei.col || meta.col) + (lei.local ? ' (atualizado neste aparelho)' : '')}</span>
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
@@ -651,6 +655,7 @@ APP.desenhaLei = function () {
     $('#bLeiRec').textContent = r.abrir ? '▾ Fechar recolhidos' : '▸ Abrir recolhidos';
   });
   liga('#bLeiWord', () => APP.exportaWord());
+  liga('#bLeiNome', () => Estr.editaCab());
   const bv = $('#bAltVisto'); if (bv) bv.onclick = () => { ud.alt = {}; APP.salvaUD(); APP.redesenhaMantendo(); };
   if (lei.virtual && window.Assuntos) Assuntos.liga();
   if (window.PainelLei) PainelLei.reaplica();   // "só os artigos com a etiqueta" continua
@@ -689,11 +694,12 @@ APP.sumario = function () {
     lei.linhas.forEach((l, i) => {
       if (l.t === 'h') {
         while (pilha.length > 1 && pilha[pilha.length - 1].n >= l.n) fecha();
-        pilha.push({ n: l.n, abre: `<details class="n${l.n}" data-h="${i}"><summary data-h="${i}">${esc(l.x)}</summary><div>`, html: '' });
+        pilha.push({ n: l.n, abre: `<details class="n${l.n}${l.nova ? ' hn' : ''}${l.xo != null || l.no ? ' hed' : ''}" data-h="${i}"><summary data-h="${i}">${esc(l.x)}${lei.virtual ? '' : `<button class="sEd" data-h="${i}" title="Editar, inserir ou excluir título" aria-label="Editar título"></button>`}</summary><div>`, html: '' });
       } else pilha[pilha.length - 1].html += lk(l);
     });
     while (pilha.length > 1) fecha();
     h = pilha[0].html;
+    if (!lei.virtual && window.Estr) { const nm = Estr.nMudancas(ud); h += `<p class="mini est-dica">Para mudar a estrutura: ✎ ao lado do título aqui, ou ⋮ (ou dois cliques) no título da tabela.${nm ? ` <button class="est-desfaz" title="Volta os títulos e rótulos originais">↺ Desfazer as ${nm} mudança${nm > 1 ? 's' : ''}</button>` : ''}</p>`; }
   }
   $('#sumLista').innerHTML = h || `<p class="mini" style="padding:10px">Sem ${esc(lei.rotulo || 'artigos')}.</p>`;
   if (window.Vinc) Vinc.pintaSumario();
@@ -870,6 +876,11 @@ APP.menuLinha = function (row, ancora) {
     const tabelaPropria = APP.ehTabelaPropria();
     itens.push({ ico: '✎', t: tabelaPropria ? `Editar o texto (${APP.nomeCol({ k: 'txt', n: COLS0[1].n }).toLowerCase()}) desta linha` : 'Editar o texto da lei neste artigo', fn: () => Editor.edita($('.c.txt', row), true) });
     if (tabelaPropria && !APP.lei.virtual) itens.push({ ico: '#', t: 'Corrigir o número (rótulo) e a data desta linha', fn: () => APP.mudaRotulo(k) });
+    if (!tabelaPropria && !APP.lei.virtual && window.Estr) {
+      itens.push({ ico: '#', t: 'Corrigir o rótulo desta linha (ex.: Art. 5º) e o subtítulo', fn: () => Estr.rotulo(k) });
+      if (ud.rt && ud.rt[k]) itens.push({ ico: '↺', t: 'Voltar ao rótulo original', fn: () => Estr.rotuloOriginal(k) });
+    }
+    if (!APP.lei.virtual && window.Estr && !(typeof Prec !== 'undefined' && Prec.ordenavel(APP.lei))) itens.push({ ico: '§', t: 'Inserir título acima deste artigo (capítulo, seção…)', fn: () => { const ant = [...APP.lei.linhas.slice(0, APP.lei.linhas.findIndex(x => x.id === k))].reverse().find(x => x.t === 'h'); Estr.insere({ antes: k }, ant ? ant.n : 4); } });
     if (typeof Prec !== 'undefined' && Prec.ordenavel(APP.lei)) {
       const u = Prec.uni(APP.lei);
       itens.push({ ico: '↕', t: 'Mudar de assunto (corrigir a estrutura)…', fn: () => APP.mudaAssunto(k) });
@@ -923,12 +934,18 @@ APP.grupoDe = function (linhas, k) {
   }
   return [];
 };
+/* grupos (caminhos de títulos) da tabela como estão guardados, com os nomes que você deu aos títulos para mostrar */
+APP.gruposDe = function (lei) {
+  const base = lei._orig || lei.linhas, ks = window.Estr ? Estr.chaves(base) : [], hd = (APP.ud && APP.ud.hd) || {};
+  const grupos = [], nomes = [], cam = [], camN = [];
+  base.forEach((l, i) => { if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) { cam.pop(); camN.pop(); } cam.push([l.n, l.x]); camN.push((hd[ks[i]] || {}).x || l.x); grupos.push(cam.slice()); nomes.push(camN.slice()); } });
+  return { grupos, nomes, base };
+};
 APP.novoTema = function (k) {
   const lei = APP.lei; if (!lei) return;
-  const grupos = []; const cam = [];
-  lei.linhas.forEach(l => { if (l.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= l.n) cam.pop(); cam.push([l.n, l.x]); grupos.push(cam.slice()); } });
-  const atual = JSON.stringify(k ? APP.grupoDe(lei.linhas, k) : []);
-  const ops = grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === atual ? ' selected' : ''}>${esc(g.map(x => x[1]).join(' › '))}</option>`).join('');
+  const { grupos, nomes, base } = APP.gruposDe(lei);
+  const atual = JSON.stringify(k ? APP.grupoDe(base, k) : []);
+  const ops = grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === atual ? ' selected' : ''}>${esc(nomes[i].join(' › '))}</option>`).join('');
   const u = Prec.uni(lei), sv = u.P !== 'Tema', en = u.P === 'Enunciado';
   Dlg.abre(`Incluir ${u.um}`, `<label class="lin">Número <input type="text" id="ntN" style="width:120px" placeholder="ex.: ${en ? 752 : sv ? 64 : 1350}" inputmode="numeric"></label>
     <label class="lin">${en ? 'Jornada' : 'Data'} <input type="text" id="ntB" style="width:140px" placeholder="ex.: ${en ? 'XI Jornada' : '18/12/2026'}"></label>
@@ -944,7 +961,7 @@ APP.novoTema = function (k) {
       const tese = $('#ntT').value.trim(); if (!tese) return err(en ? 'Escreva o texto do enunciado.' : sv ? 'Escreva o enunciado.' : 'Escreva a tese (ou um resumo dela).');
       const c = await DB.get('leis', lei.id); const doc = c && c.doc; if (!doc) { aviso('Não encontrei esta tabela neste aparelho.', 'erro'); return; }
       const ja = doc.linhas.filter(l => l.t === 'a' && Prec.temasDa(l.r).includes(n));
-      if (ja.length && !confirm(`A tabela já tem ${u.o} ${u.P} ${n} (${ja.map(l => APP.grupoDe(doc.linhas, l.id).map(x => x[1]).join(' › ')).join('; ')}). Incluir outra linha com ele no assunto escolhido?`)) return false;
+      if (ja.length && !confirm(`A tabela já tem ${u.o} ${u.P} ${n} (${ja.map(l => APP.grupoDe(lei.linhas, l.id).map(x => x[1]).join(' › ')).join('; ')}). Incluir outra linha com ele no assunto escolhido?`)) return false;
       const id = 'm' + n + '-' + Date.now().toString(36);
       const g = grupos[+$('#ntG').value] || [];
       const linha = { t: 'a', id, r: u.P + ' ' + n, h: tese.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean).map(x => '<p>' + esc(x) + '</p>').join(''), add: hoje(), grp: g };
@@ -964,14 +981,13 @@ APP.novoTema = function (k) {
 APP.mudaAssunto = function (k) {
   const lei = APP.lei; if (!lei) return;
   const l = lei.linhas.find(x => x.id === k); if (!l) return;
-  const grupos = []; const cam = [];
-  lei.linhas.forEach(x => { if (x.t === 'h') { while (cam.length && cam[cam.length - 1][0] >= x.n) cam.pop(); cam.push([x.n, x.x]); grupos.push(cam.slice()); } });
-  const atual = APP.grupoDe(lei.linhas, k), atualJ = JSON.stringify(atual);
+  const { grupos, nomes, base } = APP.gruposDe(lei);
+  const atual = APP.grupoDe(base, k), atualJ = JSON.stringify(atual);
   const nTopo = grupos.length ? Math.min(...grupos.map(g => g[0][0])) : 3;
-  const materias = grupos.filter(g => g.length === 1);
-  const ops = grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === atualJ ? ' selected' : ''}>${esc('\u00a0\u00a0'.repeat(g.length - 1) + g.map(x => x[1]).join(' › '))}</option>`).join('');
-  const opsM = materias.map((g, i) => `<option value="${i}"${atual.length && g[0][1] === atual[0][1] ? ' selected' : ''}>${esc(g[0][1])}</option>`).join('');
-  Dlg.abre(`Mudar de assunto — ${l.r || k}`, `<p class="mini">Assunto atual: <b>${esc(atual.map(x => x[1]).join(' › ') || '(sem assunto)')}</b></p>
+  const materias = grupos.filter(g => g.length === 1), nomesM = nomes.filter((g, i) => grupos[i].length === 1);
+  const ops = grupos.map((g, i) => `<option value="${i}"${JSON.stringify(g) === atualJ ? ' selected' : ''}>${esc('\u00a0\u00a0'.repeat(g.length - 1) + nomes[i].join(' › '))}</option>`).join('');
+  const opsM = materias.map((g, i) => `<option value="${i}"${atual.length && g[0][1] === atual[0][1] ? ' selected' : ''}>${esc(nomesM[i][0])}</option>`).join('');
+  Dlg.abre(`Mudar de assunto — ${l.r || k}`, `<p class="mini">Assunto atual: <b>${esc(APP.grupoDe(lei.linhas, k).map(x => x[1]).join(' › ') || '(sem assunto)')}</b></p>
     <label class="lin">Levar para <select id="maG" style="flex:1;max-width:100%">${ops}</select></label>
     <p class="mini" style="margin-top:12px">Ou crie um assunto novo:</p>
     <label class="lin">Matéria <select id="maM" style="flex:1;max-width:100%">${opsM}</select></label>
@@ -991,7 +1007,7 @@ APP.mudaAssunto = function (k) {
       await DB.put('leis', lei.id, Object.assign({}, c, { doc, local: true }));
       APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
       setTimeout(() => APP.vaiPara(k), 60);
-      aviso(`${l.r || 'Linha'} agora em: ${destino.map(x => x[1]).join(' › ')}.`, 'ok', 6000);
+      aviso(`${l.r || 'Linha'} agora em: ${APP.grupoDe(APP.lei.linhas, k).map(x => x[1]).join(' › ')}.`, 'ok', 6000);
     } }]);
 };
 APP.excluiTema = async function (k) {
@@ -1251,7 +1267,7 @@ APP.exportaWord = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], cols = APP.cols(), ud = APP.ud;
   let h = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(meta.nome)}</title>
    <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}.sb{font-family:Arial,sans-serif;font-size:7.5pt;font-weight:bold;color:#fff;background:#5f6b7a;padding:0 3pt}${((typeof Editor !== 'undefined' && Editor.SIMBOLOS) || []).map(([k, , , c]) => `.sb-${k}{background:${c}}`).join('')}</style></head><body>
-   <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc(lei.epi || '')}</p><p><i>${esc(lei.ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(APP.nomeCol(c, lei))}</th>`).join('')}</tr>`;
+   <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc((window.Estr ? Estr.cab(lei.id) : lei).epi || '')}</p><p><i>${esc((window.Estr ? Estr.cab(lei.id) : lei).ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(APP.nomeCol(c, lei))}</th>`).join('')}</tr>`;
   const semRec = x => {
     if (!x || x.indexOf('<details') < 0) return x || '';
     const d = document.createElement('div'); d.innerHTML = x;
@@ -1309,10 +1325,11 @@ APP.restaura = async function (arq, modo) {
     if (modo === 'substituir') { await DB.put('ud', k, v); continue; }
     const cur = await APP.udDe(k);
     const novo = Object.assign(udNovo(), cur);
-    ['c', 'est', 'hl', 'mapas', 'alt', 'sp', 'st', 'orf', 'pk'].forEach(f => {
+    ['c', 'est', 'hl', 'mapas', 'alt', 'sp', 'st', 'orf', 'pk', 'hd', 'rt'].forEach(f => {
       Object.entries(v[f] || {}).forEach(([kk, vv]) => { if (f === 'c') novo.c[kk] = Object.assign({}, novo.c[kk] || {}, vv); else novo[f][kk] = vv; });
     });
     const ids = new Set(novo.ins.map(x => x.id)); (v.ins || []).forEach(x => { if (!ids.has(x.id)) novo.ins.push(x); });
+    const idsH = new Set(novo.hn.map(x => x.id)); (v.hn || []).forEach(x => { if (!idsH.has(x.id)) novo.hn.push(x); });
     Object.entries(v.tg || {}).forEach(([kk, ts]) => { novo.tg = novo.tg || {}; const a = novo.tg[kk] || []; (ts || []).forEach(t => { if (!a.some(y => semAcento(y) === semAcento(t))) a.push(t); }); if (a.length) novo.tg[kk] = a; });
     if (v.cols) novo.cols = v.cols;
     novo.t = Date.now();

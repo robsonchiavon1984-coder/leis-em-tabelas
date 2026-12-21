@@ -7,6 +7,7 @@
 const Nav = window.Nav = (() => {
   const N = {};
   const CURTO = { prec: 'Precedentes', privado: 'Privado', publico: 'Público', penal: 'Penal' };
+  const curto = g => ((CFG.gNome || {})[g] && nomeG(g)) || CURTO[g] || nomeG(g);   // área renomeada nas Configurações: vale o nome novo
   const nomeG = g => (APP.GRUPOS.find(x => x[0] === g) || ['', ''])[1];
   const corG = g => APP.CORES_G[g] || '#1f3a5f';
   /* disciplinas de uma área que têm alguma lei ou tabela, cada uma com as leis (a principal primeiro) */
@@ -24,7 +25,7 @@ const Nav = window.Nav = (() => {
     const emLei = ctx.pag === 'lei';
     const gAt = ctx.g || (ctx.lei && (APP.discDe((APP.leis[ctx.lei] || {}).d) || {}).g) || '';
     nav.innerHTML = `<div class="nav-abas">${areas().map(([g]) =>
-      `<a href="#/g/${g}" class="nav-aba${g === gAt && (ctx.pag === 'grupo' || emLei) ? ' on' : ''}" style="--gc:${corG(g)}" title="${esc(nomeG(g))}"${g === gAt && ctx.pag === 'grupo' ? ' aria-current="page"' : ''}>${esc(CURTO[g] || nomeG(g))}</a>`).join('')}</div>`;
+      `<a href="#/g/${g}" class="nav-aba${g === gAt && (ctx.pag === 'grupo' || emLei) ? ' on' : ''}" style="--gc:${corG(g)}" title="${esc(nomeG(g))}"${g === gAt && ctx.pag === 'grupo' ? ' aria-current="page"' : ''}>${esc(curto(g))}</a>`).join('')}</div>`;
     const bt = $('#bDiscs');
     if (bt) { bt.classList.toggle('so-icone', emLei); bt.setAttribute('aria-expanded', 'false'); }
     if (emLei) N.trilha(ctx.lei);
@@ -84,7 +85,7 @@ const Nav = window.Nav = (() => {
     const meta = APP.leis[id]; const el = $('#tSub'); if (!meta || !el) return;
     const d = APP.discDe(meta.d);
     if (!d) { el.textContent = ''; return; }
-    el.innerHTML = `<nav class="trilha" aria-label="Você está em"><a href="#/g/${esc(d.g)}" title="${esc(nomeG(d.g))}: ver a área">${esc(CURTO[d.g] || nomeG(d.g))}</a><span aria-hidden="true">›</span><button type="button" class="tr-d" title="Outras ${d.g === 'prec' ? 'tabelas' : 'leis'} de ${esc(d.nome)}" aria-haspopup="true">${esc(d.nome)} <b aria-hidden="true">▾</b></button></nav>`;
+    el.innerHTML = `<nav class="trilha" aria-label="Você está em"><a href="#/g/${esc(d.g)}" title="${esc(nomeG(d.g))}: ver a área">${esc(curto(d.g))}</a><span aria-hidden="true">›</span><button type="button" class="tr-d" title="Outras ${d.g === 'prec' ? 'tabelas' : 'leis'} de ${esc(d.nome)}" aria-haspopup="true">${esc(d.nome)} <b aria-hidden="true">▾</b></button></nav>`;
     $('.tr-d', el).onclick = e => { e.stopPropagation(); N.pop(d.k, e.currentTarget); };
   };
   N.pop = function (k, alvo) {

@@ -287,26 +287,13 @@ Config.abre = function (secao) {
   const v = CFG.voz;
   const pacs = Object.entries(CFG.pacotes || {});
   const corpo = `
-  <section id="cfg-apar"><h4>Aparência</h4>
-   <label class="lin"><input type="checkbox" id="cfTema" ${CFG.tema === 'dark' ? 'checked' : ''}> tema escuro</label>
-   <label class="lin">Tamanho da letra <input type="range" id="cfFs" min="12" max="24" step="1" value="${CFG.fs || 15}"> <span id="cfFsV">${CFG.fs || 15}</span></label>
-   <label class="lin"><input type="checkbox" id="cfNotas" ${CFG.notas ? 'checked' : ''}> mostrar as notas de alteração no texto (Redação dada pela…, Incluído pela…)</label>
-   <label class="lin"><input type="checkbox" id="cfRev" ${CFG.revogados ? 'checked' : ''}> mostrar os artigos revogados e vetados</label>
-  </section>
-  <section id="cfg-cols"><h4>Colunas da tabela (todas as leis)</h4><div id="cfColsBox"></div></section>
-  <section id="cfg-disc"><h4>Disciplinas e grupos</h4><div id="cfDiscBox"></div></section>
-  <section id="cfg-voz"><h4>Leitura em voz</h4>
-   <label class="lin">Voz <select id="cfVoz"><option value="faber" ${v.voz === 'faber' ? 'selected' : ''}>Faber (natural; instalada uma vez, cerca de 93 MB)</option><option value="sis" ${v.voz === 'sis' ? 'selected' : ''}>voz do sistema</option></select></label>
-   <label class="lin"><input type="checkbox" id="cfSeg" ${v.seg !== false ? 'checked' : ''}> acompanhar a leitura (a tela rola junto)</label>
-   <label class="lin"><input type="checkbox" id="cfPar" ${v.par !== false ? 'checked' : ''}> não ler o que está entre parênteses (notas de alteração, remissões)</label>
-   <label class="lin"><input type="checkbox" id="cfAn" ${v.an ? 'checked' : ''}> ler também as anotações</label>
-  </section>
-  <section id="cfg-atu"><h4>Atualização do texto das leis</h4>
+  <nav class="cfg-ind" aria-label="Seções">${[['cfg-atu', 'Atualizar e incluir leis'], ['cfg-pac', 'Importar anotações'], ['cfg-dados', 'Meus dados'], ['cfg-apar', 'Aparência'], ['cfg-cols', 'Colunas'], ['cfg-disc', 'Disciplinas e áreas'], ['cfg-voz', 'Leitura em voz'], ['cfg-atalhos', 'Atalhos']].map(([a, t]) => `<button type="button" data-ir="${a}">${t}</button>`).join('')}</nav>
+  <section id="cfg-atu"><h4>Atualizar e incluir leis</h4>
    <p class="mini">Texto oficial publicado no site: ${dataBR(APP.cat.versao)}. O site confere sozinho quando abre; você também pode buscar na hora no Portal da Legislação.</p>
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt" id="cfVerif">⟳ Verificar atualizações do site</button><button class="bt" id="cfPortal">⟳ Atualizar todas pelo Portal</button><button class="bt" id="cfColar">＋ Incluir lei (colando o texto)</button></div>
    <p class="mini" style="margin-top:8px">Favoritos (arraste para a barra de favoritos): <a class="marcador" href="${esc(Atualiza.codigoMarcador())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos.','aviso')">Atualizar Leis em Tabelas</a> — usado no Portal para atualizar todas as leis; <a class="marcador" href="${esc(Atualiza.codigoIncluir())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos.','aviso')">Incluir no Leis em Tabelas</a> — usado em qualquer página oficial de lei para incluí-la aqui (ou atualizá-la, se já estiver).</p>
   </section>
-  <section id="cfg-pac"><h4>Pacotes de anotações</h4>
+  <section id="cfg-pac"><h4>Importar anotações (pacotes)</h4>
    <p class="mini">Anotações prontas (por exemplo, as do JusLegis e do Santo Graal) entram nas colunas Anotações e Jurisprudência de cada artigo. O arquivo do pacote fica no seu Google Drive; ele não vai para o site.</p>
    <label class="bt"><input type="file" id="cfPac" accept=".json,.gz,application/json,application/gzip" hidden>⇪ Importar pacote (.json ou .json.gz)</label>
    <p class="st" id="cfPacSt"></p>
@@ -319,10 +306,28 @@ Config.abre = function (secao) {
    <label class="bt warn"><input type="file" id="cfRestS" accept=".json,application/json" hidden>⇪ Carregar uma cópia (substituir tudo)</label></div>
    <p class="st" id="cfBkSt"></p>
   </section>
+  <section id="cfg-apar"><h4>Aparência</h4>
+   <label class="lin"><input type="checkbox" id="cfTema" ${CFG.tema === 'dark' ? 'checked' : ''}> tema escuro</label>
+   <label class="lin">Tamanho da letra <input type="range" id="cfFs" min="12" max="24" step="1" value="${CFG.fs || 15}"> <span id="cfFsV">${CFG.fs || 15}</span></label>
+   <label class="lin"><input type="checkbox" id="cfNotas" ${CFG.notas ? 'checked' : ''}> mostrar as notas de alteração no texto (Redação dada pela…, Incluído pela…)</label>
+   <label class="lin"><input type="checkbox" id="cfRev" ${CFG.revogados ? 'checked' : ''}> mostrar os artigos revogados e vetados</label>
+  </section>
+  <section id="cfg-cols"><h4>Colunas da tabela (todas as leis)</h4><div id="cfColsBox"></div></section>
+  <section id="cfg-disc"><h4>Disciplinas e áreas</h4><div id="cfDiscBox"></div></section>
+  <section id="cfg-voz"><h4>Leitura em voz</h4>
+   <label class="lin">Voz <select id="cfVoz"><option value="faber" ${v.voz === 'faber' ? 'selected' : ''}>Faber (natural; instalada uma vez, cerca de 93 MB)</option><option value="sis" ${v.voz === 'sis' ? 'selected' : ''}>voz do sistema</option></select></label>
+   <label class="lin"><input type="checkbox" id="cfSeg" ${v.seg !== false ? 'checked' : ''}> acompanhar a leitura (a tela rola junto)</label>
+   <label class="lin"><input type="checkbox" id="cfPar" ${v.par !== false ? 'checked' : ''}> não ler o que está entre parênteses (notas de alteração, remissões)</label>
+   <label class="lin"><input type="checkbox" id="cfAn" ${v.an ? 'checked' : ''}> ler também as anotações</label>
+  </section>
+  <section id="cfg-atalhos"><h4>Atalhos de teclado</h4>
+   <p class="mini"><kbd>Ctrl</kbd>+<kbd>K</kbd> (no Mac, <kbd>⌘</kbd>+<kbd>K</kbd>): busca rápida em qualquer tela — leis, artigos (ex.: cc 186, art. 5º cf, súmula 7 stj, tema 1076), disciplinas, etiquetas e ações. <kbd>Ctrl</kbd>+<kbd>F</kbd> na lei: buscar nesta lei. <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>: artigo anterior ou seguinte. <kbd>Esc</kbd>: fecha menus e janelas.</p>
+  </section>
   <section><h4>Sobre</h4><p class="mini">Leis em Tabelas · textos oficiais do Portal da Legislação (Presidência da República), do CNJ e das Assembleias Legislativas. Mapas mentais desenhados com viz.js (Graphviz). Voz Faber (Piper, licença MIT).</p></section>`;
   Dlg.abre('⚙ Configurações', corpo, [{ t: 'Fechar' }]);
   Config.ligaAparencia(); Config.desenhaCols(); Config.desenhaDisc(); Config.ligaVoz(); Config.ligaResto();
   if (secao) { const alvo = { pacotes: '#cfg-pac', colunas: '#cfg-cols', disciplinas: '#cfg-disc', dados: '#cfg-dados', atualizacao: '#cfg-atu' }[secao]; const el = alvo && $(alvo); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 30); }
+  $$('#dlgCorpo .cfg-ind button').forEach(b => b.onclick = () => { const el = document.getElementById(b.dataset.ir); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
 };
 Config.ligaAparencia = function () {
   $('#cfTema').onchange = e => { CFG.tema = e.target.checked ? 'dark' : 'light'; document.documentElement.dataset.theme = CFG.tema; salvaCfg(); };
@@ -355,12 +360,12 @@ Config.colunas = function (daLei) {
 };
 Config.desenhaDisc = function () {
   const box = $('#cfDiscBox'); if (!box) return;
-  const grava = () => { salvaCfg(); APP.montaLeis(); marcaMudanca(); Config.desenhaDisc(); if (!APP.lei) APP.paginaAtual(); };
+  const grava = () => { salvaCfg(); APP.montaLeis(); marcaMudanca(); Config.desenhaDisc(); if (!APP.lei) APP.paginaAtual(); else if (window.Nav) Nav.atualiza({ pag: 'lei', lei: APP.lei.id }); };
   const set = (k, o) => { CFG.disc[k] = Object.assign({}, CFG.disc[k] || {}, o); };
   let h = '';
   APP.GRUPOS.forEach(([g, nome]) => {
     const ds = APP.disc.filter(d => d.g === g);
-    h += `<p style="margin:8px 0 4px;font-weight:600">${nome}</p><table class="tbl-cfg">`;
+    h += `<p style="margin:8px 0 4px;font-weight:600"><input type="text" data-gnome="${g}" value="${esc(nome)}" title="Nome da área (aparece no início, nas abas do alto e nos menus)" style="font-weight:600;min-width:min(340px,100%)"></p><table class="tbl-cfg">`;
     ds.forEach((d, i) => {
       h += `<tr><td><input type="color" data-dcor="${d.k}" value="${d.cor}" title="Cor da disciplina"></td><td style="width:44%"><input type="text" data-dnome="${d.k}" value="${esc(d.nome)}"></td>
        <td><select data-dg="${d.k}">${APP.GRUPOS.map(([gg, nn]) => `<option value="${gg}"${gg === d.g ? ' selected' : ''}>${nn}</option>`).join('')}</select></td>
@@ -376,6 +381,7 @@ Config.desenhaDisc = function () {
      <select id="mlDisc">${APP.disc.map(d => `<option value="${d.k}">${esc(d.nome)}</option>`).join('')}</select><button class="bt" id="mlOk">Mudar</button></div>`;
   box.innerHTML = h;
   $$('[data-dcor]', box).forEach(i => i.onchange = () => { set(i.dataset.dcor, { cor: i.value }); grava(); });
+  $$('[data-gnome]', box).forEach(i => i.onchange = () => { const g = i.dataset.gnome, v = i.value.replace(/\s+/g, ' ').trim(), orig = ((APP.GRUPOS0 || []).find(x => x[0] === g) || [])[1]; CFG.gNome = CFG.gNome || {}; if (v && v !== orig) CFG.gNome[g] = v; else delete CFG.gNome[g]; grava(); });
   $$('[data-dnome]', box).forEach(i => i.onchange = () => { const v = i.value.trim(); if (v) { set(i.dataset.dnome, { nome: v }); const nv = (CFG.discNovas || []).find(x => x.k === i.dataset.dnome); if (nv) nv.nome = v; grava(); } });
   $$('[data-dg]', box).forEach(s => s.onchange = () => { set(s.dataset.dg, { g: s.value }); const nv = (CFG.discNovas || []).find(x => x.k === s.dataset.dg); if (nv) nv.g = s.value; grava(); });
   const move = (k, dir) => { const d = APP.discDe(k); const ds = APP.disc.filter(x => x.g === d.g); const i = ds.indexOf(d); const o = ds[i + dir]; if (!o) return; ds.forEach((x, j) => set(x.k, { o: j * 10 })); set(d.k, { o: (i + dir) * 10 }); set(o.k, { o: i * 10 }); grava(); };
@@ -383,7 +389,7 @@ Config.desenhaDisc = function () {
   $$('[data-ddn]', box).forEach(b => b.onclick = () => move(b.dataset.ddn, 1));
   $$('[data-dx]', box).forEach(b => b.onclick = () => { const k = b.dataset.dx; const usadas = Object.values(APP.leis).filter(l => l.d === k); if (usadas.length && !confirm(`${usadas.length} lei(s) estão nesta disciplina e voltarão para a disciplina de origem. Excluir?`)) return; CFG.discNovas = (CFG.discNovas || []).filter(x => x.k !== k); delete CFG.disc[k]; Object.keys(CFG.leiDisc).forEach(id => { if (CFG.leiDisc[id] === k) delete CFG.leiDisc[id]; }); grava(); });
   $('#dCria').onclick = () => { const n = $('#dNova').value.trim(); if (!n) return; if (APP.disc.some(d => semAcento(d.nome) === semAcento(n))) { aviso('Já existe uma disciplina com esse nome.', 'aviso'); return; } const k = 'u' + APP.novoId(); CFG.discNovas = CFG.discNovas || []; CFG.discNovas.push({ k, nome: n, g: $('#dNovaG').value }); grava(); aviso('Disciplina criada. Mude leis para ela logo abaixo, ou inclua uma lei nova.', 'ok'); };
-  $('#dRestaura').onclick = () => { if (!confirm('Restaurar nomes, grupos, ordem e cores originais? (As disciplinas criadas por você continuam.)')) return; CFG.disc = {}; grava(); };
+  $('#dRestaura').onclick = () => { if (!confirm('Restaurar nomes (das disciplinas e das áreas), grupos, ordem e cores originais? (As disciplinas criadas por você continuam.)')) return; CFG.disc = {}; CFG.gNome = {}; grava(); };
   $('#mlOk').onclick = () => { const id = $('#mlLei').value, d = $('#mlDisc').value; if (APP.leis[id] && (APP.cat.leis.find(x => x.id === id) || {}).d === d) delete CFG.leiDisc[id]; else CFG.leiDisc[id] = d; grava(); aviso('Lei mudada de disciplina.', 'ok'); };
 };
 Config.ligaVoz = function () {
