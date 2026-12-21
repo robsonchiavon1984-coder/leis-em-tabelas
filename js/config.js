@@ -287,7 +287,7 @@ Config.abre = function (secao) {
   const v = CFG.voz;
   const pacs = Object.entries(CFG.pacotes || {});
   const corpo = `
-  <nav class="cfg-ind" aria-label="Seções">${[['cfg-atu', 'Atualizar e incluir leis'], ['cfg-pac', 'Importar anotações'], ['cfg-dados', 'Meus dados'], ['cfg-apar', 'Aparência'], ['cfg-cols', 'Colunas'], ['cfg-disc', 'Disciplinas e áreas'], ['cfg-voz', 'Leitura em voz'], ['cfg-atalhos', 'Atalhos']].map(([a, t]) => `<button type="button" data-ir="${a}">${t}</button>`).join('')}</nav>
+  <nav class="cfg-ind" aria-label="Seções">${[['cfg-atu', 'Atualizar e incluir leis'], ['cfg-pac', 'Importar anotações'], ['cfg-nuvem', 'Salvar no Google'], ['cfg-dados', 'Meus dados'], ['cfg-apar', 'Aparência'], ['cfg-cols', 'Colunas'], ['cfg-disc', 'Disciplinas e áreas'], ['cfg-voz', 'Leitura em voz'], ['cfg-atalhos', 'Atalhos']].map(([a, t]) => `<button type="button" data-ir="${a}">${t}</button>`).join('')}</nav>
   <section id="cfg-atu"><h4>Atualizar e incluir leis</h4>
    <p class="mini">Texto oficial publicado no site: ${dataBR(APP.cat.versao)}. O site confere sozinho quando abre; você também pode buscar na hora no Portal da Legislação.</p>
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt" id="cfVerif">⟳ Verificar atualizações do site</button><button class="bt" id="cfPortal">⟳ Atualizar todas pelo Portal</button><button class="bt" id="cfColar">＋ Incluir lei (colando o texto)</button></div>
@@ -299,6 +299,7 @@ Config.abre = function (secao) {
    <p class="st" id="cfPacSt"></p>
    ${pacs.length ? `<table class="tbl-cfg">${pacs.map(([pid, p]) => `<tr><td>${esc(p.nome)}</td><td class="mini">${esc(p.versao || '')} · importado em ${dataBR(p.em)} · ${p.n} anotações</td><td><button data-rmpac="${esc(pid)}">Remover</button></td></tr>`).join('')}</table>` : ''}
   </section>
+${window.Nuvem ? Nuvem.configHTML() : ''}
   <section id="cfg-dados"><h4>Meus dados (cópia de segurança)</h4>
    <p class="mini">Anotações, canetas, estudados, mapas e configurações ficam neste navegador. Baixe a cópia de vez em quando e carregue-a no iPad ou em outro computador. ${CFG.bk ? 'Última cópia: ' + new Date(CFG.bk).toLocaleString('pt-BR') + '.' : 'Nenhuma cópia baixada ainda.'}</p>
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt pri" id="cfBk">⤓ Baixar meus dados</button>
@@ -325,8 +326,8 @@ Config.abre = function (secao) {
   </section>
   <section><h4>Sobre</h4><p class="mini">Leis em Tabelas · textos oficiais do Portal da Legislação (Presidência da República), do CNJ e das Assembleias Legislativas. Mapas mentais desenhados com viz.js (Graphviz). Voz Faber (Piper, licença MIT).</p></section>`;
   Dlg.abre('⚙ Configurações', corpo, [{ t: 'Fechar' }]);
-  Config.ligaAparencia(); Config.desenhaCols(); Config.desenhaDisc(); Config.ligaVoz(); Config.ligaResto();
-  if (secao) { const alvo = { pacotes: '#cfg-pac', colunas: '#cfg-cols', disciplinas: '#cfg-disc', dados: '#cfg-dados', atualizacao: '#cfg-atu' }[secao]; const el = alvo && $(alvo); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 30); }
+  Config.ligaAparencia(); Config.desenhaCols(); Config.desenhaDisc(); Config.ligaVoz(); Config.ligaResto(); if (window.Nuvem) Nuvem.ligaConfig();
+  if (secao) { const alvo = { pacotes: '#cfg-pac', colunas: '#cfg-cols', disciplinas: '#cfg-disc', dados: '#cfg-dados', atualizacao: '#cfg-atu', nuvem: '#cfg-nuvem' }[secao]; const el = alvo && $(alvo); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 30); }
   $$('#dlgCorpo .cfg-ind button').forEach(b => b.onclick = () => { const el = document.getElementById(b.dataset.ir); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
 };
 Config.ligaAparencia = function () {

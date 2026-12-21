@@ -1266,7 +1266,7 @@ APP.imprimir = function () {
 APP.exportaWord = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], cols = APP.cols(), ud = APP.ud;
   let h = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(meta.nome)}</title>
-   <style>@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}.sb{font-family:Arial,sans-serif;font-size:7.5pt;font-weight:bold;color:#fff;background:#5f6b7a;padding:0 3pt}${((typeof Editor !== 'undefined' && Editor.SIMBOLOS) || []).map(([k, , , c]) => `.sb-${k}{background:${c}}`).join('')}</style></head><body>
+   <style>${window.Canetas ? Canetas.cssWord : ''}@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}.sb{font-family:Arial,sans-serif;font-size:7.5pt;font-weight:bold;color:#fff;background:#5f6b7a;padding:0 3pt}${((typeof Editor !== 'undefined' && Editor.SIMBOLOS) || []).map(([k, , , c]) => `.sb-${k}{background:${c}}`).join('')}</style></head><body>
    <h1 style="font-size:16pt">${esc(meta.nome)}</h1><p>${esc((window.Estr ? Estr.cab(lei.id) : lei).epi || '')}</p><p><i>${esc((window.Estr ? Estr.cab(lei.id) : lei).ementa || '')}</i></p><table><tr>${cols.map(c => `<th>${esc(APP.nomeCol(c, lei))}</th>`).join('')}</tr>`;
   const semRec = x => {
     if (!x || x.indexOf('<details') < 0) return x || '';
@@ -1343,7 +1343,8 @@ APP.restaura = async function (arq, modo) {
 };
 APP.pontoBackup = function () {
   const b = $('#pontoBk'); if (!b) return;
-  const atrasado = CFG.mudou && (!CFG.bk || (CFG.mudou > CFG.bk && Date.now() - CFG.bk > 3 * 864e5));
+  const noGoogle = window.Nuvem && Nuvem.ligado() && Nuvem.est.ult && Date.now() - Nuvem.est.ult < 3 * 864e5;   // sincronizado com o Drive: a cópia está lá
+  const atrasado = !noGoogle && CFG.mudou && (!CFG.bk || (CFG.mudou > CFG.bk && Date.now() - CFG.bk > 3 * 864e5));
   b.classList.toggle('alerta', !!atrasado);
   b.title = atrasado ? 'Configurações — a cópia de segurança está atrasada' : 'Configurações';
 };
@@ -1663,6 +1664,7 @@ APP.inicia = async function () {
   APP.pontoBackup();
   window.addEventListener('hashchange', () => APP.rota());
   await APP.rota();
+  if (window.Nuvem) Nuvem.inicia();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
   // atualização silenciosa do catálogo (texto novo publicado no site)
   setTimeout(() => Atualiza.verifica(false), 4000);

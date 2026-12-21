@@ -1,0 +1,464 @@
+/* Leis em Tabelas — salvamento e Google Drive
+   1) Indicador no alto: "Salvo" quando tudo o que você escreveu já está gravado neste aparelho; "Salvando…"
+      enquanto há algo a gravar; "Erro ao salvar" se o navegador recusar. Ctrl+S (⌘+S) grava na hora.
+      Se fechar a página com algo ainda por gravar, o navegador pergunta antes.
+   2) Google Drive: com o seu ID de cliente OAuth (Configurações › Salvar no Google), cada lei ou tabela anotada
+      vira um arquivo .json.gz na pasta "Leis em Tabelas — dados (não apague)" do seu Drive, e as configurações
+      outro. Entrando com a mesma conta no PC e no tablet, cada aparelho baixa o que mudou no outro e envia o que
+      mudou nele (vale a versão mais nova de cada lei; a substituída fica guardada para recuperar).
+      O ID de cliente e o acesso ficam só neste navegador: não vão para a cópia de segurança nem para o site. */
+'use strict';
+const Nuvem = window.Nuvem = (() => {
+  const N = {};
+  const LS = 'lt-nuvem';
+  const ESCOPO = 'https://www.googleapis.com/auth/drive.file';
+  const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
+  const PASTA = 'Leis em Tabelas — dados (não apague)';
+  const SO_AQUI = ['fs', 'sumW', 'voz', 'tema', 'bk', 'mudou', 'regT'];      // configurações deste aparelho (não vão para o Drive)
+  let est = {}; try { est = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { est = {}; }
+  est.base = est.base || {}; est.loc = est.loc || {}; est.apaga = est.apaga || {};
+  const grava = () => { try { localStorage.setItem(LS, JSON.stringify(est)); } catch (e) { } };
+  N.est = est;
+
+  /* ================= salvamento local ================= */
+  const S = { pend: 0, sujoT: 0, okT: 0, erro: '' };
+  N.S = S;
+  const sincLei = k => !!((APP.leis[k] && APP.leis[k].custom && !APP.leis[k].virtual) || (CFG.custom || []).some(x => x.id === k));   // tabelas suas e leis que você incluiu
+  const chaveDe = (st, k) => st === 'ud' ? 'ud/' + k : st === 'leis' && sincLei(k) ? 'lei/' + k : null;
+  let tVigia = 0;
+  N.marcaSujo = function () {
+    S.sujoT = Date.now(); desenha();
+    clearTimeout(tVigia);
+    tVigia = setTimeout(async () => { if (S.sujoT && !S.pend) { try { if (window.Editor && Editor.cel) Editor.salva(); await APP.salvaUDJa(); } catch (e) { } S.sujoT = 0; desenha(); } }, 6000);
+  };
+  const put0 = DB.put.bind(DB), del0 = DB.del.bind(DB);
+  DB.put = async function (st, k, v) {
+    const ch = chaveDe(st, k);
+    if (ch && !N.aplicando && v && typeof v === 'object') { if (st === 'ud') v.t = Date.now(); else v.st = Date.now(); }
+    if (st === 'kv' || (st === 'leis' && !ch)) return put0(st, k, v);     // índices e textos oficiais guardados: não são anotações suas
+    const t0 = Date.now(); S.pend++; desenha();
+    try { await put0(st, k, v); }
+    catch (e) { S.pend--; S.erro = (e && e.message) || String(e); desenha(); throw e; }
+    S.pend--; S.okT = Date.now(); S.erro = ''; if (t0 >= S.sujoT) S.sujoT = 0;
+    if (ch && !N.aplicando) { est.loc[ch] = st === 'ud' ? v.t : v.st; delete est.apaga[ch]; grava(); N.agenda(); }
+    desenha();
+  };
+  DB.del = async function (st, k) {
+    const ch = st === 'ud' ? 'ud/' + k : st === 'leis' && (est.loc['lei/' + k] || sincLei(k)) ? 'lei/' + k : null;
+    await del0(st, k);
+    if (ch && !N.aplicando) { delete est.loc[ch]; if (est.base[ch]) est.apaga[ch] = 1; grava(); N.agenda(); }
+  };
+  const salvaCfg0 = window.salvaCfg;
+  window.salvaCfg = function () { salvaCfg0(); if (!N.aplicando) N.agenda(); };
+  document.addEventListener('input', e => { const t = e.target; if (t && t.closest && t.closest('[contenteditable="true"]')) N.marcaSujo(); }, true);
+  const salvaUD0 = APP.salvaUD;
+  APP.salvaUD = (...a) => { N.marcaSujo(); return salvaUD0(...a); };
+  N.salvaJa = async function (mostrar) {
+    try {
+      if (window.Editor && Editor.cel) Editor.salva();
+      if (APP.lei && APP.ud) await APP.salvaUDJa();
+      S.sujoT = 0; desenha();
+      if (N.ligado()) await N.sincroniza('manual');
+      if (mostrar) aviso(N.ligado() && !est.erro ? 'Salvo neste aparelho e no Google Drive.' : 'Salvo neste aparelho.', 'ok');
+    } catch (e) { aviso('Não foi possível salvar: ' + e.message, 'erro'); }
+  };
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); e.stopPropagation(); N.salvaJa(true); }
+  }, true);
+  window.addEventListener('beforeunload', e => {
+    if (S.sujoT || S.pend) { try { if (window.Editor && Editor.cel) Editor.salva(); APP.salvaUDJa(); } catch (er) { } e.preventDefault(); e.returnValue = ''; }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { if (S.sujoT) { try { if (window.Editor && Editor.cel) Editor.salva(); APP.salvaUDJa(); } catch (e) { } } if (N.ligado() && pendentes()) N.sincroniza('saida'); }
+    else if (N.ligado() && Date.now() - (est.ult || 0) > 60000) N.sincroniza('volta');
+  });
+
+  /* ================= Google Drive ================= */
+  N.ligado = () => !!(est.cid && est.on);
+  const pendentes = () => {
+    let n = Object.keys(est.apaga).length;
+    Object.entries(est.loc).forEach(([ch, t]) => { if (t > (est.base[ch] || 0)) n++; });
+    if ((CFG.regT || 0) > (est.base.cfg || 0)) n++;
+    return n;
+  };
+  N.pendentes = pendentes;
+  let gisP = null;
+  const carregaGIS = () => gisP || (gisP = new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.oauth2) return res();
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => res(); s.onerror = () => { gisP = null; rej(new Error('não foi possível carregar o login do Google (sem internet?)')); };
+    document.head.appendChild(s);
+  }));
+  const precisaConectar = () => Object.assign(new Error('é preciso reconectar a conta Google'), { reconectar: true });
+  /* acesso: vale 1 hora; renová-lo abre a janelinha do Google (fecha sozinha), por isso só com um clique seu */
+  N.token = async function (interativo) {
+    if (est.tok && est.texp > Date.now() + 60000) return est.tok;
+    if (!interativo) throw precisaConectar();
+    await carregaGIS();
+    return new Promise((res, rej) => {
+      const cli = google.accounts.oauth2.initTokenClient({
+        client_id: est.cid, scope: ESCOPO, hint: est.email || undefined, prompt: est.email ? '' : 'consent',
+        callback: r => { if (!r || r.error) return rej(new Error((r && (r.error_description || r.error)) || 'acesso negado')); est.tok = r.access_token; est.texp = Date.now() + (+r.expires_in || 3600) * 1000; grava(); res(est.tok); },
+        error_callback: er => rej(new Error(er && er.type === 'popup_closed' ? 'a janela do Google foi fechada antes de terminar' : er && er.type === 'popup_failed_to_open' ? 'o navegador bloqueou a janela do Google (permita janelas para este site)' : (er && er.message) || 'login cancelado')),
+      });
+      cli.requestAccessToken();
+    });
+  };
+  async function api(url, op) {
+    const tok = await N.token(false);
+    const o = Object.assign({}, op || {}); o.headers = Object.assign({ Authorization: 'Bearer ' + tok }, (op && op.headers) || {});
+    let r;
+    try { r = await fetch(url, o); } catch (e) { throw Object.assign(new Error('sem conexão com o Google'), { offline: true }); }
+    if (r.status === 401) { est.tok = null; grava(); throw precisaConectar(); }
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) { } throw Object.assign(new Error('Google Drive: ' + (m || 'erro ' + r.status)), { status: r.status }); }
+    return r;
+  }
+  const gz = async obj => new Response(new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  const ungz = async blob => JSON.parse(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  const q = s => encodeURIComponent(s);
+  async function pasta() {
+    if (est.pasta) {
+      try { const r = await api(`${API}/files/${est.pasta}?fields=id,trashed`); const j = await r.json(); if (!j.trashed) return est.pasta; } catch (e) { if (e.reconectar || e.offline) throw e; }
+    }
+    const r = await api(`${API}/files?q=${q("mimeType='application/vnd.google-apps.folder' and appProperties has { key='lt' and value='pasta' } and trashed=false")}&fields=files(id)&spaces=drive`);
+    const j = await r.json();
+    if (j.files && j.files.length) est.pasta = j.files[0].id;
+    else {
+      const c = await api(`${API}/files?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: PASTA, mimeType: 'application/vnd.google-apps.folder', appProperties: { lt: 'pasta' } }) });
+      est.pasta = (await c.json()).id; est.base = {};      // pasta nova: tudo sobe de novo
+    }
+    grava(); return est.pasta;
+  }
+  async function lista(p) {
+    const out = {}; let tk = '';
+    do {
+      const r = await api(`${API}/files?q=${q(`'${p}' in parents and trashed=false`)}&fields=${q('nextPageToken,files(id,appProperties)')}&pageSize=1000&spaces=drive${tk ? '&pageToken=' + q(tk) : ''}`);
+      const j = await r.json();
+      (j.files || []).forEach(f => { const a = f.appProperties || {}; if (a.lt) out[a.lt] = { id: f.id, t: +a.t || 0 }; });
+      tk = j.nextPageToken || '';
+    } while (tk);
+    return out;
+  }
+  async function sobe(ch, valor, t, id) {
+    const blob = await gz(valor);
+    const meta = { name: ch.replace('/', '-') + '.json.gz', mimeType: 'application/gzip', appProperties: { lt: ch, t: String(t) } };
+    if (!id) meta.parents = [est.pasta];
+    if (blob.size < 4.5e6) {
+      const b = 'lt' + Math.random().toString(36).slice(2);
+      const corpo = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/gzip\r\n\r\n`, blob, `\r\n--${b}--`]);
+      const r = await api(`${UP}/files${id ? '/' + id : ''}?uploadType=multipart&fields=id`, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: corpo });
+      return (await r.json()).id;
+    }
+    const r1 = await api(`${UP}/files${id ? '/' + id : ''}?uploadType=resumable&fields=id`, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/gzip' }, body: JSON.stringify(meta) });
+    const loc = r1.headers.get('Location'); if (!loc) throw new Error('Google Drive: envio grande recusado');
+    const r2 = await fetch(loc, { method: 'PUT', body: blob });
+    if (!r2.ok) throw new Error('Google Drive: erro ' + r2.status + ' ao enviar arquivo grande');
+    return (await r2.json()).id;
+  }
+  const baixa = async id => ungz(await (await api(`${API}/files/${id}?alt=media`)).blob());
+  /* índice local (quando foi a última mudança de cada lei); na primeira vez, lido do aparelho */
+  async function indiceLocal() {
+    if (est.locPronto) return;
+    const ud = await DB.chaves('ud');
+    for (const k of ud) { const v = await DB.get('ud', k); if (v) est.loc['ud/' + k] = v.t || 1; }
+    for (const k of await DB.chaves('leis')) { if (sincLei(k)) { const v = await DB.get('leis', k); if (v) est.loc['lei/' + k] = v.st || 1; } }
+    est.locPronto = 1; grava();
+  }
+  const cfgParaDrive = () => { const c = JSON.parse(JSON.stringify(CFG)); SO_AQUI.forEach(k => delete c[k]); return c; };
+
+  /* ---------- juntar as mudanças dos dois aparelhos ----------
+     Cada registro vira pedaços pequenos (uma célula, uma estrela, uma etiqueta, um título...). Comparando com a
+     última versão sincronizada (guardada como "impressões" de cada pedaço), cada pedaço fica com quem o mudou;
+     se os dois mudaram o mesmo pedaço, fica o mais novo e o outro vai para "versões substituídas". */
+  const SEP = '\u0001';
+  const MAPAS_UD = ['est', 'hl', 'mapas', 'alt', 'sp', 'st', 'orf', 'pk', 'hd', 'rt', 'tg'];
+  const CFG_MAPAS = ['disc', 'leiDisc', 'leiEd', 'gNome', 'pacotes'];
+  function unidades(tipo, u) {
+    const m = new Map(); if (!u) return m;
+    if (tipo === 'ud') {
+      Object.entries(u.c || {}).forEach(([k, cols]) => Object.entries(cols || {}).forEach(([col, v]) => m.set('c' + SEP + k + SEP + col, v)));
+      MAPAS_UD.forEach(f => Object.entries(u[f] || {}).forEach(([k, v]) => m.set(f + SEP + k, v)));
+      (u.ins || []).forEach(x => m.set('ins' + SEP + x.id, x));
+      (u.hn || []).forEach(x => m.set('hn' + SEP + x.id, x));
+      Object.keys(u).forEach(f => { if (!['c', 'ins', 'hn', 't'].includes(f) && !MAPAS_UD.includes(f)) m.set('$' + f, u[f]); });
+    } else {
+      Object.entries(u).forEach(([k, v]) => {
+        if (SO_AQUI.includes(k)) return;
+        if (CFG_MAPAS.includes(k) && v && typeof v === 'object' && !Array.isArray(v)) Object.entries(v).forEach(([kk, vv]) => m.set(k + SEP + kk, vv));
+        else if (k === 'custom' && Array.isArray(v)) v.forEach(x => m.set('custom' + SEP + x.id, x));
+        else m.set('$' + k, v);
+      });
+    }
+    return m;
+  }
+  function deUnidades(tipo, m) {
+    if (tipo === 'ud') {
+      const u = udNovo();
+      for (const [ch, v] of m) {
+        const p = ch.split(SEP);
+        if (p[0] === 'c') (u.c[p[1]] = u.c[p[1]] || {})[p[2]] = v;
+        else if (MAPAS_UD.includes(p[0])) (u[p[0]] = u[p[0]] || {})[p[1]] = v;
+        else if (p[0] === 'ins') u.ins.push(v);
+        else if (p[0] === 'hn') u.hn.push(v);
+        else if (ch[0] === '$') u[ch.slice(1)] = v;
+      }
+      return u;
+    }
+    const c = { custom: [] }; CFG_MAPAS.forEach(k => { c[k] = {}; });
+    for (const [ch, v] of m) { const p = ch.split(SEP); if (p.length > 1) { if (p[0] === 'custom') c.custom.push(v); else c[p[0]][p[1]] = v; } else c[ch.slice(1)] = v; }
+    return c;
+  }
+  const H = v => hashTexto(JSON.stringify(v === undefined ? null : v));
+  const impressoes = m => { const o = {}; m.forEach((v, k) => { o[k] = H(v); }); return o; };
+  const guardaBase = (ch, m) => put0('kv', 'nh:' + ch, impressoes(m)).catch(() => { });
+  function junta(mL, mR, base, localMaisNovo, perdidos) {
+    const out = new Map();
+    for (const k of new Set([...mL.keys(), ...mR.keys()])) {
+      const l = mL.get(k), r = mR.get(k);
+      const hl = l === undefined ? null : H(l), hr = r === undefined ? null : H(r), hb = base[k] === undefined ? null : base[k];
+      let v;
+      if (hl === hr) v = l;
+      else if (hl === hb) v = r;                       // só o outro aparelho mudou
+      else if (hr === hb) v = l;                       // só este mudou
+      else { v = localMaisNovo ? l : r; perdidos.push([k, localMaisNovo ? r : l]); }   // os dois mudaram: fica o mais novo
+      if (v !== undefined) out.set(k, v);
+    }
+    return out;
+  }
+  async function guardaSubstituida(ch, v) {
+    try { const kv = (await DB.get('kv', 'nuvem-subst')) || {}; kv[ch + '@' + Date.now()] = { em: Date.now(), v }; const ks = Object.keys(kv).sort((a, b) => kv[b].em - kv[a].em); ks.slice(40).forEach(k => delete kv[k]); await put0('kv', 'nuvem-subst', kv); } catch (e) { }
+  }
+  const editandoAqui = k => APP.lei && APP.lei.id === k && ((window.Editor && Editor.cel) || S.sujoT);
+  async function aplicaLocal(st, k, v) { N.aplicando = true; try { if (st === 'cfg') { const manter = {}; SO_AQUI.forEach(x => { if (x in CFG) manter[x] = CFG[x]; }); Object.assign(CFG, v, manter); salvaCfg0(); } else await DB.put(st, k, v); } finally { N.aplicando = false; } }
+
+  let rodando = false, denovo = false, tAg = 0;
+  N.agenda = function (ms) {
+    desenha();
+    if (!N.ligado()) return;
+    clearTimeout(tAg); tAg = setTimeout(() => N.sincroniza('auto'), ms || 25000);
+  };
+  N.sincroniza = async function (motivo) {
+    if (!N.ligado()) return;
+    if (rodando) { denovo = true; return; }
+    if (!(est.tok && est.texp > Date.now() + 60000)) { est.erro = 'reconectar'; desenha(); return; }
+    rodando = true; est.erro = ''; N.prog = ''; desenha();
+    let recebidos = 0; const atual = {};
+    try {
+      await indiceLocal();
+      await pasta();
+      const rem = await lista(est.pasta);
+      /* 1) o que você apagou aqui sai do Drive */
+      for (const ch of Object.keys(est.apaga)) {
+        if (rem[ch]) { try { await api(`${API}/files/${rem[ch].id}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } delete rem[ch]; }
+        delete est.apaga[ch]; delete est.base[ch]; grava();
+      }
+      const decide = (ch, lt) => {
+        const r = rem[ch], bt = est.base[ch] || 0, rt = r ? r.t : 0;
+        if (r && !lt) return 'baixa';
+        if (!r) return lt ? 'sobe' : '';
+        if (rt > bt && lt <= bt) return 'baixa';
+        if (lt > bt && rt <= bt) return 'sobe';
+        if (rt > bt && lt > bt) return 'junta';
+        return '';
+      };
+      /* um registro: configurações ('cfg'), tabela sua ('lei/...') ou anotações de uma lei ('ud/...') */
+      const um = async (ch) => {
+        const tipo = ch === 'cfg' ? 'cfg' : ch.split('/')[0], k = ch === 'cfg' ? 'cfg' : ch.slice(ch.indexOf('/') + 1);
+        const st = tipo === 'ud' ? 'ud' : tipo === 'lei' ? 'leis' : 'cfg';
+        const lt = tipo === 'cfg' ? (CFG.regT || 0) : (est.loc[ch] || 0);
+        if (tipo === 'lei' && !rem[ch] && est.base[ch] && !(CFG.custom || []).some(x => x.id === k)) {      // tabela apagada no outro aparelho
+          N.aplicando = true; try { await del0('leis', k); } finally { N.aplicando = false; }
+          delete est.loc[ch]; delete est.base[ch]; grava(); return;
+        }
+        let d = decide(ch, lt);
+        if (!d) return;
+        if (d === 'baixa' && !lt && tipo !== 'cfg' && await DB.get(st, k)) d = 'junta';      // existe aqui também (sem registro de quando mudou): junta, não substitui
+        if (d !== 'sobe' && tipo !== 'cfg' && editandoAqui(k)) { denovo = true; return; }      // você está escrevendo nela: fica para a próxima
+        const local = () => tipo === 'cfg' ? cfgParaDrive() : DB.get(st, k);
+        const tipoU = tipo === 'cfg' ? 'cfg' : 'ud';
+        if (d === 'sobe') {
+          const v = await local(); if (!v) { delete est.loc[ch]; grava(); return; }
+          const t = lt || Date.now();
+          const id = await sobe(ch, v, t, rem[ch] && rem[ch].id); rem[ch] = { id, t }; est.base[ch] = t; grava();
+          if (tipo !== 'lei') guardaBase(ch, unidades(tipoU, v));
+          return;
+        }
+        const vr = await baixa(rem[ch].id);
+        if (d === 'baixa') {
+          await aplicaLocal(st, k, vr);
+          if (tipo !== 'cfg') est.loc[ch] = rem[ch].t;
+          est.base[ch] = tipo === 'cfg' ? CFG.regT : rem[ch].t; grava(); recebidos++;
+          if (tipo !== 'lei') guardaBase(ch, unidades(tipoU, vr));
+          if (tipo !== 'cfg' && APP.lei && APP.lei.id === k) atual[tipo] = vr;
+          return;
+        }
+        /* junta: os dois aparelhos mudaram desde a última vez */
+        const vl = await local();
+        if (tipo === 'lei') {     // tabela: vale a mais nova inteira; a outra fica guardada
+          const localNovo = (vl && vl.st || 0) >= rem[ch].t;
+          await guardaSubstituida(ch, localNovo ? vr : vl);
+          if (localNovo) { const id = await sobe(ch, vl, lt, rem[ch].id); rem[ch] = { id, t: lt }; est.base[ch] = lt; }
+          else { await aplicaLocal(st, k, vr); est.loc[ch] = rem[ch].t; est.base[ch] = rem[ch].t; recebidos++; if (APP.lei && APP.lei.id === k) atual.lei = vr; }
+          grava(); return;
+        }
+        const base = (await DB.get('kv', 'nh:' + ch)) || {};
+        const perdidos = [];
+        const m = junta(unidades(tipoU, vl), unidades(tipoU, vr), base, lt >= rem[ch].t, perdidos);
+        const vj = deUnidades(tipoU, m);
+        if (perdidos.length) await guardaSubstituida(ch, deUnidades(tipoU, new Map(perdidos)));
+        const t = Date.now();
+        if (tipo === 'ud') vj.t = t;
+        await aplicaLocal(st, k, vj);
+        const tl = tipo === 'cfg' ? CFG.regT : t;
+        if (tipo !== 'cfg') est.loc[ch] = tl;
+        const id = await sobe(ch, tipo === 'cfg' ? cfgParaDrive() : vj, tl, rem[ch].id); rem[ch] = { id, t: tl }; est.base[ch] = tl; grava();
+        guardaBase(ch, unidades(tipoU, tipo === 'cfg' ? cfgParaDrive() : vj));
+        recebidos++;
+        if (tipo === 'ud' && APP.lei && APP.lei.id === k) atual.ud = vj;
+      };
+      /* configurações primeiro (o registro das tabelas vem nelas), depois tabelas, depois anotações */
+      await um('cfg');
+      if (recebidos) APP.montaLeis();
+      const chaves = [...new Set([...Object.keys(rem), ...Object.keys(est.loc)])].filter(ch => ch !== 'cfg').sort((a, b) => (a.startsWith('lei/') ? 0 : 1) - (b.startsWith('lei/') ? 0 : 1));
+      let feito = 0;
+      for (const ch of chaves) {
+        feito++; if (chaves.length > 20) { N.prog = `${feito}/${chaves.length}`; if (feito % 5 === 0) desenha(); }
+        await um(ch);
+      }
+      est.ult = Date.now(); est.erro = ''; N.prog = ''; grava();
+      if (recebidos) {
+        APP.montaLeis();
+        if (APP.lei && !APP.lei.virtual && (atual.ud || atual.lei)) {
+          if (atual.lei) APP.lei = Object.assign({}, atual.lei.doc, { id: APP.lei.id });
+          if (atual.ud) APP.ud = Object.assign(udNovo(), atual.ud);
+          APP.redesenhaMantendo();
+        } else if (!APP.lei) APP.paginaAtual();
+        if (window.Vinc) Vinc.reconstroi();
+        if (window.Etq) Etq.reconstroi();
+        if (motivo !== 'auto') aviso(`Google Drive: ${recebidos} ${recebidos > 1 ? 'itens atualizados' : 'item atualizado'} com o outro aparelho.`, 'ok');
+      }
+      APP.pontoBackup();
+    } catch (e) {
+      est.erro = e.reconectar ? 'reconectar' : e.offline ? 'offline' : (e.message || String(e)); grava();
+    } finally {
+      rodando = false; N.prog = ''; desenha();
+      if (denovo) { denovo = false; N.agenda(8000); }
+    }
+  };
+  N.conecta = async function () {
+    if (!est.cid) { Config.abre('nuvem'); return; }
+    try {
+      await N.token(true);
+      if (!est.email) { try { const r = await api(`${API}/about?fields=user(emailAddress,displayName)`); const j = await r.json(); est.email = j.user.emailAddress; est.nome = j.user.displayName; } catch (e) { } }
+      est.on = 1; est.erro = ''; grava(); desenha();
+      await N.sincroniza('conecta');
+      if (!est.erro) aviso('Google Drive conectado' + (est.email ? ' (' + est.email + ')' : '') + '. Suas anotações estão sincronizadas.', 'ok', 6000);
+      else aviso('Google Drive: ' + textoErro(), 'erro', 8000);
+    } catch (e) { est.erro = e.message; grava(); desenha(); aviso('Google: ' + e.message, 'erro', 8000); }
+  };
+  N.desliga = function () {
+    if (est.tok && window.google && google.accounts && google.accounts.oauth2) { try { google.accounts.oauth2.revoke(est.tok, () => { }); } catch (e) { } }
+    est.on = 0; est.tok = null; est.texp = 0; grava(); desenha();
+    aviso('Google Drive desligado neste aparelho. Os arquivos continuam no seu Drive.', 'ok');
+  };
+  N.baixaSubstituidas = async function () {
+    const kv = (await DB.get('kv', 'nuvem-subst')) || {};
+    const ud = {}, outros = {};
+    Object.entries(kv).sort((a, b) => a[1].em - b[1].em).forEach(([ch, x]) => { const c = ch.replace(/@\d+$/, ''); if (c.startsWith('ud/')) ud[c.slice(3)] = Object.assign(ud[c.slice(3)] || {}, x.v); else outros[ch] = x.v; });   // "juntar" devolve o que foi substituído
+    if (!Object.keys(ud).length && !Object.keys(outros).length) { aviso('Nenhuma versão substituída guardada.', 'ok'); return; }
+    const b = new Blob([JSON.stringify({ app: 'leis-em-tabelas', v: 1, em: new Date().toISOString(), ud, substituidas: outros })], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `leis-em-tabelas-versoes-substituidas-${hoje()}.json`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  const textoErro = () => est.erro === 'reconectar' ? 'clique para reconectar a conta Google (o acesso vale 1 hora)' : est.erro === 'offline' ? 'sem conexão; envia quando a internet voltar' : est.erro;
+
+  /* ================= indicador no alto ================= */
+  const hora = t => t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  function estado() {
+    const local = S.erro ? 'erro' : (S.sujoT || S.pend) ? 'grava' : 'ok';
+    let nuvem = '';
+    if (N.ligado()) nuvem = rodando ? 'envia' : est.erro === 'reconectar' ? 'reconecta' : est.erro === 'offline' ? 'offline' : est.erro ? 'erro' : pendentes() ? 'pend' : 'ok';
+    return { local, nuvem };
+  }
+  function desenha() {
+    const b = document.getElementById('bSalvo'); if (!b) return;
+    const e = estado();
+    b.dataset.local = e.local; b.dataset.nuvem = e.nuvem;
+    const tx = e.local === 'erro' ? 'Erro ao salvar' : e.local === 'grava' ? 'Salvando…' : 'Salvo';
+    b.querySelector('.sv-tx').textContent = tx;
+    const nv = b.querySelector('.sv-nv'); nv.hidden = !e.nuvem;
+    nv.textContent = e.nuvem === 'envia' ? '☁' + (N.prog ? ' ' + N.prog : '') : '☁';
+    let tit = e.local === 'erro' ? 'Não foi possível gravar neste aparelho: ' + S.erro : e.local === 'grava' ? 'Gravando o que você escreveu…' : 'Tudo salvo neste aparelho' + (S.okT ? ' (última gravação às ' + hora(S.okT) + ')' : '');
+    if (e.nuvem) tit += '\nGoogle Drive: ' + ({ envia: 'sincronizando…', reconecta: 'clique para reconectar', offline: 'sem conexão — envia quando voltar', erro: est.erro, pend: pendentes() + ' item(ns) a enviar', ok: 'em dia' + (est.ult ? ' (às ' + hora(est.ult) + ')' : '') })[e.nuvem];
+    b.title = tit + '\nCtrl+S grava na hora.';
+    if (document.getElementById('svPop') && document.getElementById('svPop').classList.contains('on')) painel();
+  }
+  N.desenha = desenha;
+  function painel() {
+    const p = document.getElementById('svPop'); const e = estado();
+    const per = N.persistente;
+    p.innerHTML = `<div class="sv-l ${e.local}"><b>${e.local === 'erro' ? '⚠ Erro ao salvar neste aparelho' : e.local === 'grava' ? '… Gravando o que você escreveu' : '✓ Tudo salvo neste aparelho'}</b>
+      <span class="mini">${e.local === 'erro' ? esc(S.erro) : S.okT ? 'Última gravação às ' + new Date(S.okT).toLocaleTimeString('pt-BR') + '.' : 'Nada novo desde que a página abriu.'} ${per === true ? 'Armazenamento permanente: o navegador não apaga estes dados sozinho.' : per === false ? 'O navegador pode apagar estes dados se faltar espaço — guarde no Google ou baixe a cópia.' : ''}</span></div>
+      <div class="sv-l ${e.nuvem || 'off'}"><b>${!N.ligado() ? '☁ Google Drive: não conectado' : e.nuvem === 'ok' ? '☁ Google Drive: em dia' : e.nuvem === 'envia' ? '☁ Google Drive: sincronizando' + (N.prog ? ' (' + N.prog + ')' : '') + '…' : e.nuvem === 'pend' ? '☁ Google Drive: ' + pendentes() + ' item(ns) a enviar' : '☁ Google Drive: ' + esc(textoErro())}</b>
+      <span class="mini">${N.ligado() ? (est.email ? esc(est.email) + ' · ' : '') + (est.ult ? 'última sincronização às ' + new Date(est.ult).toLocaleTimeString('pt-BR') + '.' : 'ainda não sincronizou.') : est.cid ? 'Conecte para guardar tudo no seu Drive e ver no PC e no tablet.' : 'Para guardar tudo no seu Drive e ver no PC e no tablet, informe o ID de cliente do Google nas Configurações.'}</span></div>
+      <div class="sv-bts"><button class="bt pri" data-sv="salvar">Salvar agora <kbd>Ctrl+S</kbd></button>
+      ${!N.ligado() ? `<button class="bt" data-sv="conectar">☁ ${est.cid ? 'Conectar Google Drive' : 'Configurar Google Drive…'}</button>` : e.nuvem === 'reconecta' ? '<button class="bt pri" data-sv="conectar">☁ Reconectar</button>' : '<button class="bt" data-sv="sinc">☁ Sincronizar agora</button>'}
+      <button class="bt" data-sv="copia">⤓ Baixar cópia</button>${N.ligado() ? '<button class="bt" data-sv="cfg">Configurar…</button>' : ''}</div>`;
+  }
+  N.liga = function () {
+    const b = document.getElementById('bSalvo'); if (!b) return;
+    const p = document.createElement('div'); p.id = 'svPop'; p.className = 'vidro'; p.setAttribute('role', 'dialog'); document.body.appendChild(p);
+    b.onclick = e => {
+      e.stopPropagation();
+      if (N.ligado() && est.erro === 'reconectar' && !p.classList.contains('on')) { N.conecta(); return; }     // um clique reconecta
+      if (p.classList.toggle('on')) { painel(); const r = b.getBoundingClientRect(); p.style.top = (r.bottom + 6) + 'px'; p.style.right = Math.max(8, innerWidth - r.right) + 'px'; }
+    };
+    p.onclick = e => {
+      const x = e.target.closest('[data-sv]'); if (!x) return;
+      const a = x.dataset.sv;
+      if (a === 'salvar') N.salvaJa(true);
+      else if (a === 'conectar') { p.classList.remove('on'); N.conecta(); }
+      else if (a === 'sinc') { N.sincroniza('manual').then(() => { if (est.erro) aviso('Google Drive: ' + textoErro(), 'erro'); else aviso('Sincronizado com o Google Drive.', 'ok'); }); }
+      else if (a === 'copia') APP.backup();
+      else if (a === 'cfg') { p.classList.remove('on'); Config.abre('nuvem'); }
+    };
+    document.addEventListener('click', e => { if (p.classList.contains('on') && !e.target.closest('#svPop, #bSalvo')) p.classList.remove('on'); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') p.classList.remove('on'); });
+    desenha();
+  };
+
+  /* ================= Configurações ================= */
+  N.configHTML = function () {
+    const origem = location.origin;
+    return `<section id="cfg-nuvem"><h4>Salvar no Google (PC e tablet)</h4>
+   <p class="mini">Com a sua conta Google ligada, as anotações, tabelas e configurações ficam também no seu Google Drive (pasta “${esc(PASTA)}”). No outro aparelho, abra o site, faça o mesmo aqui com a mesma conta e tudo aparece; depois disso, cada um envia o que mudou nele e recebe o que mudou no outro, sozinho. Vale a versão mais nova de cada lei; a substituída fica guardada (“Baixar versões substituídas”).</p>
+   <label class="lin">ID de cliente OAuth <input type="text" id="nvCid" value="${esc(est.cid || '')}" placeholder="000000000000-xxxx.apps.googleusercontent.com" style="flex:1;min-width:240px" autocomplete="off" spellcheck="false"></label>
+   <p class="mini">O ID fica só neste navegador (não vai para a cópia de segurança nem para o site); informe-o uma vez em cada aparelho. Ele vem do Google Cloud Console › APIs e serviços › Credenciais › “ID do cliente OAuth” do tipo Aplicativo da Web, com <b>${esc(origem)}</b> em “Origens JavaScript autorizadas”, a Google Drive API ativada e, se o app estiver em teste, o seu e-mail entre os usuários de teste. Pode ser o mesmo ID que você já usa no Códex, se tiver essas permissões.</p>
+   <div style="display:flex;gap:8px;flex-wrap:wrap">${N.ligado() ? `<button class="bt" id="nvSinc">☁ Sincronizar agora</button><button class="bt" id="nvSai">Desligar neste aparelho</button>` : `<button class="bt pri" id="nvLiga">☁ Conectar Google Drive</button>`}<button class="bt" id="nvSubst">⤓ Baixar versões substituídas</button></div>
+   <p class="st" id="nvSt">${N.ligado() ? 'Conectado' + (est.email ? ' como ' + esc(est.email) : '') + '. ' + (est.ult ? 'Última sincronização: ' + new Date(est.ult).toLocaleString('pt-BR') + '.' : '') + (est.erro ? ' ' + esc(textoErro()) : '') : ''}</p>
+  </section>`;
+  };
+  N.ligaConfig = function () {
+    const cid = document.getElementById('nvCid'); if (!cid) return;
+    cid.onchange = () => { const v = cid.value.trim(); if (v && !/\.apps\.googleusercontent\.com$/.test(v)) { $('#nvSt').textContent = 'Isso não parece um ID de cliente do Google (termina em .apps.googleusercontent.com).'; return; } if (v !== est.cid) { est.cid = v; est.tok = null; est.texp = 0; est.email = ''; grava(); } $('#nvSt').textContent = v ? 'ID guardado neste navegador.' : ''; };
+    const liga = document.getElementById('nvLiga'); if (liga) liga.onclick = () => { cid.onchange(); if (!est.cid) { $('#nvSt').textContent = 'Informe o ID de cliente primeiro.'; return; } Dlg.fecha(); N.conecta(); };
+    const sinc = document.getElementById('nvSinc'); if (sinc) sinc.onclick = () => { Dlg.fecha(); if (est.erro === 'reconectar' || !(est.tok && est.texp > Date.now() + 60000)) N.conecta(); else N.sincroniza('manual').then(() => aviso(est.erro ? 'Google Drive: ' + textoErro() : 'Sincronizado com o Google Drive.', est.erro ? 'erro' : 'ok')); };
+    const sai = document.getElementById('nvSai'); if (sai) sai.onclick = () => { N.desliga(); Dlg.fecha(); };
+    document.getElementById('nvSubst').onclick = () => N.baixaSubstituidas();
+  };
+
+  /* ================= início ================= */
+  N.inicia = async function () {
+    N.liga();
+    try { if (navigator.storage && navigator.storage.persist) N.persistente = (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch (e) { }
+    if (!N.ligado()) return;
+    carregaGIS().catch(() => { });
+    if (est.tok && est.texp > Date.now() + 60000) N.sincroniza('inicio');
+    else { est.erro = 'reconectar'; grava(); desenha(); aviso('Google Drive: clique em “☁” no alto para sincronizar (o acesso do Google vale 1 hora).', '', 7000); }
+  };
+  /* acesso perto de vencer com coisa a enviar: avisa no indicador */
+  setInterval(() => { if (N.ligado() && !rodando && est.tok && est.texp < Date.now() + 60000) { est.erro = 'reconectar'; desenha(); } }, 30000);
+  /* a cada 5 minutos com a página à vista: busca o que mudou no outro aparelho */
+  setInterval(() => { if (N.ligado() && document.visibilityState === 'visible' && est.tok && est.texp > Date.now() + 60000) N.sincroniza('auto'); }, 300000);
+  return N;
+})();

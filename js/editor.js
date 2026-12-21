@@ -23,7 +23,7 @@ Editor.limpaHTML = function (el, textoLei) {
       } else if (n === 'href' && t.tagName === 'A') {
         if (/^\s*javascript:/i.test(a.value)) t.removeAttribute('href');
       } else if (['class', 'colspan', 'rowspan', 'color', 'data-pk', 'data-src', 'data-pkg', 'data-h'].includes(n)) {
-        if (n === 'class' && !/^(r|nt|pk|pk-h|hl m[1-4]|hl f[1-3]|hl u1|vinc|rec|sb|sb sb-[a-z]+|sb sb-[a-z]+ selo)$/.test(a.value)) t.removeAttribute('class');
+        if (n === 'class' && !/^(r|nt|pk|pk-h|hl (?:m[1-8]|f[1-8]|u[12]|n1|i1)|vinc|rec|sb|sb sb-[a-z]+|sb sb-[a-z]+ selo)$/.test(a.value)) t.removeAttribute('class');
       } else t.removeAttribute(a.name);
     });
     if (t.tagName === 'A' && t.getAttribute('href') && !/^#\/lei\//.test(t.getAttribute('href'))) { t.setAttribute('target', '_blank'); t.setAttribute('rel', 'noopener'); }
@@ -104,7 +104,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest) return;
   const cel = e.target.closest('#tab .ln:not(.cab) .c.ed');
   if (cel && document.body.classList.contains('anotando') && !cel.isContentEditable) { Editor.edita(cel); return; }
-  if (Editor.cel && !Editor.cel.contains(e.target) && !e.target.closest('#edbar,#menu,#dlg,#selpop,#sbPop')) Editor.conclui();
+  if (Editor.cel && !Editor.cel.contains(e.target) && !e.target.closest('#edbar,#menu,#dlg,#selpop,#sbPop,#edPal')) Editor.conclui();
   const a = e.target.closest('#tab .c.ed[contenteditable=true] a');
   if (a && (e.ctrlKey || e.metaKey)) { location.hash = a.getAttribute('href'); }
 });
@@ -147,6 +147,29 @@ $$('#edbar [data-cmd]').forEach(b => b.addEventListener('click', () => {
   else document.execCommand(c, false, null);
   salvaDepois();
 }));
+/* paleta de cores da barra (sem preto): ▾ ao lado do A (letra) e do marca-texto */
+Editor.cor = function (tipo, cor) {
+  const inp = $(tipo === 'f' ? '#edCor' : '#edFundo'); inp.value = cor;
+  if (tipo === 'f') $('#edCorBt').style.color = cor; else $('#edFundoBt .ed-mt').style.background = cor;
+  $(tipo === 'f' ? '#edCorBt' : '#edFundoBt').click();
+};
+(function () {
+  const pal = document.createElement('div'); pal.id = 'edPal'; pal.className = 'vidro'; pal.setAttribute('role', 'menu'); document.body.appendChild(pal);
+  const fecha = () => pal.classList.remove('on');
+  $$('#edbar .ed-seta').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();
+    const tipo = b.dataset.pal, P = (window.Canetas && Canetas.PALETA) || { m: [], f: [] };
+    if (pal.classList.contains('on') && pal.dataset.tipo === tipo) { fecha(); return; }
+    pal.dataset.tipo = tipo;
+    pal.innerHTML = `<div class="ep-t">${tipo === 'f' ? 'Cor da letra' : 'Marca-texto'}</div><div class="ep-g">${P[tipo].map(([c, cor, n]) => `<button type="button" class="pal-${c}" data-cor="${cor}" title="${tipo === 'f' ? 'Letra ' : 'Marca-texto '}${n}">${tipo === 'f' ? 'A' : ''}</button>`).join('')}</div>`;
+    const r = b.getBoundingClientRect(); pal.classList.add('on');
+    pal.style.left = Math.max(8, Math.min(innerWidth - pal.offsetWidth - 8, r.left - 40)) + 'px'; pal.style.top = (r.bottom + 6) + 'px';
+  }));
+  pal.addEventListener('pointerdown', e => e.preventDefault());
+  pal.addEventListener('mousedown', e => e.preventDefault());
+  pal.addEventListener('click', e => { const x = e.target.closest('[data-cor]'); if (!x) return; Editor.cor(pal.dataset.tipo, x.dataset.cor); fecha(); });
+  document.addEventListener('click', e => { if (pal.classList.contains('on') && !e.target.closest('#edPal, .ed-seta')) fecha(); });
+})();
 $('#edTam').addEventListener('change', () => { const v = $('#edTam').value; if (!v) return; devolveSelecao(); document.execCommand('fontSize', false, v); $('#edTam').value = ''; salvaDepois(); });
 $('#edOk').addEventListener('click', () => Editor.conclui());
 $('#edTabela').addEventListener('click', () => {
