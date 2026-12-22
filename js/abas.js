@@ -13,6 +13,7 @@ const Abas = window.Abas = (() => {
   B.conflito = id => id in lida && (vers()[id] || 0) !== lida[id];
   const put0 = DB.put.bind(DB);
   DB.put = async function (st, k, v) {
+    if (st === 'ud' && window.Vinc) Vinc.marca();
     await put0(st, k, v);
     if (st !== 'ud' && st !== 'leis') return;
     if (st === 'ud') { const m = vers(); m[k] = (m[k] || 0) + 1; lida[k] = m[k]; try { localStorage.setItem(LS, JSON.stringify(m)); } catch (e) { } }

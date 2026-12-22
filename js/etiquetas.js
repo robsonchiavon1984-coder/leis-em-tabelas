@@ -26,20 +26,29 @@ Etq.indice = async function () {
   return x;
 };
 Etq.reconstroi = async function () {
-  const tudo = await DB.tudo('ud'), m = {};
-  Object.entries(tudo).forEach(([lei, ud]) => {
-    Object.entries((ud && ud.tg) || {}).forEach(([k, ts]) => { if (ts && ts.length) (m[lei] = m[lei] || {})[k] = ts.slice(); });
-  });
+  let m;
+  try { m = (await Fundo.chama('indices')).etq; }
+  catch (e) { m = {}; for (const lei of await DB.chaves('ud')) { const o = Partes.etiquetas(await DB.get('ud', lei)); if (Object.keys(o).length) m[lei] = o; } }
   const x = { v: 1, m };
   await DB.put('kv', 'etiquetas', x); Etq.idx = x; Etq.rev++;
   if (window.Assuntos) Assuntos.mudouEtq();
   return x;
 };
+/* muda só o que é preciso no índice gravado (outra aba pode ter mudado o resto) */
+const gravaM = async fn => { Etq.idx = await DB.muda('kv', 'etiquetas', x => { x = x && x.m ? x : { v: 1, m: {} }; fn(x); return x; }); Etq.rev++; };
+/* as etiquetas de uma lei que chegou de outro aparelho */
+Etq.atualizaLei = async function (lei, ud) {
+  const x = await Etq.indice(), o = Partes.etiquetas(ud);
+  if (JSON.stringify(x.m[lei] || {}) === JSON.stringify(o)) return;
+  await gravaM(y => { if (Object.keys(o).length) y.m[lei] = o; else delete y.m[lei]; });
+  if (window.Assuntos) Assuntos.mudouEtq();
+};
 Etq.gravaIndice = async function (lei, k, ts) {
-  const x = await Etq.indice();
-  if (ts && ts.length) (x.m[lei] = x.m[lei] || {})[k] = ts.slice();
-  else if (x.m[lei]) { delete x.m[lei][k]; if (!Object.keys(x.m[lei]).length) delete x.m[lei]; }
-  await DB.put('kv', 'etiquetas', x); Etq.idx = x; Etq.rev++;
+  await Etq.indice();
+  await gravaM(x => {
+    if (ts && ts.length) (x.m[lei] = x.m[lei] || {})[k] = ts.slice();
+    else if (x.m[lei]) { delete x.m[lei][k]; if (!Object.keys(x.m[lei]).length) delete x.m[lei]; }
+  });
   if (window.Assuntos) Assuntos.mudouEtq();
 };
 /* na tabela "Julgados por assunto", a etiqueta é da linha da tabela de origem */
@@ -72,9 +81,8 @@ Etq.poe = async function (k, ts) {
   const ud = APP.ud, lei = APP.lei && APP.lei.id; if (!ud || !lei) return;
   ud.tg = ud.tg || {};
   if (ts.length) ud.tg[k] = ts; else delete ud.tg[k];
-  await APP.salvaUDJa();
   const [li, ki] = chaveIdx(lei, k);
-  await Etq.gravaIndice(li, ki, ts);
+  await Vinc.durante(async () => { await APP.salvaUDJa(); await Etq.gravaIndice(li, ki, ts); });
   Etq.pinta(k);
   if (window.PainelLei) PainelLei.mudouEtq();
 };

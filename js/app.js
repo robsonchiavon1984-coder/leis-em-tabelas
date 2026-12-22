@@ -55,6 +55,8 @@ const DB = {
   async get(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const q = d.transaction(st).objectStore(st).get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
   async put(st, k, v) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
   async del(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).delete(k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  /* lê, muda e grava num passo só: duas abas não apagam uma o que a outra pôs */
+  async muda(st, k, fn) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'), s = t.objectStore(st), q = s.get(k); let v; q.onsuccess = () => { v = fn(q.result); if (v !== undefined) s.put(v, k); }; t.oncomplete = () => res(v); t.onerror = t.onabort = () => rej(t.error); }); },
   async chaves(st) { const d = await this.abre(); return new Promise((res, rej) => { const q = d.transaction(st).objectStore(st).getAllKeys(); q.onsuccess = () => res(q.result || []); q.onerror = () => rej(q.error); }); },
   async tudo(st) {
     const d = await this.abre();
@@ -135,7 +137,7 @@ APP.flushUD = async function (lanca) {
     }
     p.ud.t = Date.now();
     await DB.put('ud', p.id, p.ud);
-    APP.atualizaResumo(p.lei, p.ud); marcaMudanca(); if (window.Vinc) Vinc.atualiza(p.id, p.ud);
+    APP.atualizaResumo(p.lei, p.ud); marcaMudanca(); if (window.Vinc) await Vinc.atualiza(p.id, p.ud);
   } catch (e) {
     if (!pendUD) pendUD = p;                                  // continua por gravar: a próxima gravação leva
     if (lanca) throw e;
@@ -248,6 +250,23 @@ window.addEventListener('storage', e => {
   if (APP.cat && reg(CFG) !== antes) { APP.montaLeis(); if (!APP.lei) APP.paginaAtual(); }
 });
 APP.corLei = id => { const l = APP.leis[id]; const d = l && APP.discDe(l.d); return d ? d.cor : '#2e6f73'; };
+/* espécie e número de cada norma, para listas em ordem: Constituição, códigos, emendas, leis complementares, leis, decretos-leis,
+   medidas provisórias, decretos, resoluções e provimentos e, por fim, as tabelas; dentro de cada espécie, pelo número */
+APP.ESPECIES = ['Constituição', 'Códigos e leis principais', 'Emendas constitucionais', 'Leis complementares', 'Leis ordinárias', 'Decretos-leis', 'Medidas provisórias', 'Decretos', 'Resoluções, provimentos e recomendações', 'Outras normas', 'Tabelas'];
+APP.especie = function (l) {
+  if (l.rotulo || l.virtual || (l.custom && l.pk)) return [10, 0];
+  const n = semAcento(l.nomeOrig || l.nome), m = n.match(/(\d[\d.]*)\s*\/\s*\d{4}/), num = m ? +m[1].replace(/\./g, '') : 0;
+  if (l.id === 'cf' || l.id === 'cesc' || /^constituicao/.test(n)) return [0, l.id === 'cf' ? 0 : 1];
+  const t = n.replace(/\b(?:sc|rs|cnj|tse|anatel|aneel|normativa)\b\s*/g, '');
+  const e = /^ec\b|^emenda/.test(t) ? 2 : /^lc\b|^lei complementar/.test(t) ? 3 : /^lei\b/.test(t) ? 4 : /^dl\b|^decreto-lei/.test(t) ? 5 : /^mp\b|^medida/.test(t) ? 6 : /^decreto\b/.test(t) ? 7 : /^(resolucao|provimento|recomendacao|portaria|instrucao|regimento)/.test(t) ? 8 : 9;
+  /* "Código Civil — Lei 10.406/2002", "Lei 9.503/1997 — Código de Trânsito Brasileiro" */
+  if (e === 9 && / — (?:lei|dl|lc|decreto)\b/.test(n)) return [1, num];
+  if (e !== 8 && / — codigo (?!estadual)/.test(n)) return [1, num];
+  return [e, num];
+};
+const ORDEM_NOME = new Intl.Collator('pt', { numeric: true, sensitivity: 'base' });
+/* k: a disciplina da lista (o código dela vem antes dos códigos das outras) */
+APP.ordenaLeis = (ls, k) => ls.map(l => [l, APP.especie(l)]).sort((a, b) => a[1][0] - b[1][0] || (k && a[1][0] === 1 ? (a[0].d === k ? 0 : 1) - (b[0].d === k ? 0 : 1) : 0) || a[1][1] - b[1][1] || ORDEM_NOME.compare(a[0].nome, b[0].nome)).map(x => x[0]);
 APP.leisDaDisc = k => Object.values(APP.leis).filter(l => l.d === k || (l.tb || []).includes(k));
 
 /* ---------------- resumo (progresso e anotações por lei) ---------------- */
@@ -255,7 +274,7 @@ APP.carregaResumo = async () => { APP.resumo = (await DB.get('kv', 'resumo')) ||
 APP.resumoDe = function (id, doc, ud) {
   const arts = doc.linhas.filter(l => l.t === 'a' && !l.rv);
   const e = arts.filter(a => ud.est[a.id]).length;
-  const an = Object.values(ud.c).filter(c => c && Object.values(c).some(v => v && String(v).replace(/<[^>]+>/g, '').trim())).length;
+  const an = Object.values(ud.c).filter(c => c && Object.values(c).some(v => v && (String(v).length > 600 || String(v).replace(/<[^>]+>/g, '').trim()))).length;
   APP.resumo[id] = { e, n: arts.length, a: an, t: Date.now() };
 };
 APP.atualizaResumo = deb(async (lei, ud) => {
@@ -674,7 +693,7 @@ APP.desenhaLei = function () {
   APP.linhas = lei.linhas;
   if (window.Canetas) Canetas.pintaTudo();
   if (window.Vinc) Vinc.pinta();
-  Lugar.estima();
+  Lugar.estimaDepois();
   APP.sumario();
   APP.observa();
   APP.mostraProgresso();
@@ -781,18 +800,16 @@ APP.marcaSumario = function (id, rolar) {
     if (r.top < rl.top + 20 || r.bottom > rl.bottom - 20) lista.scrollTop += (r.top - rl.top) - rl.height / 2;
   }
 };
-let obs = null;
+/* o artigo que está no alto da tela: procurado ao rolar, em poucas contas (um observador em cada uma das milhares de linhas pesava em todo quadro) */
+let tObs = 0;
 APP.observa = function () {
-  if (obs) obs.disconnect();
-  const vis = new Map();
-  obs = new IntersectionObserver(ents => {
-    ents.forEach(e => { if (e.isIntersecting) vis.set(e.target, e.boundingClientRect.top); else vis.delete(e.target); });
-    let melhor = null, top = Infinity;
-    vis.forEach((t, el) => { const y = el.getBoundingClientRect().top; if (y < top) { top = y; melhor = el; } });
-    if (melhor) { const id = melhor.dataset.k; if (id !== APP.artAtual) { APP.artAtual = id; APP.marcaSumario(id); APP.lembra(); } }
-  }, { rootMargin: `-${parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 54}px 0px -55% 0px` });
-  $$('#tab .ln.a').forEach(el => obs.observe(el));
+  if (tObs) return;
+  tObs = setTimeout(() => {
+    tObs = 0; if (!APP.lei || !$('#tab')) return;
+    const id = Lugar.artigoNoAlto(); if (id && id !== APP.artAtual) { APP.artAtual = id; APP.marcaSumario(id); APP.lembra(); }
+  }, 110);
 };
+window.addEventListener('scroll', () => { if (APP.lei) APP.observa(); }, { passive: true });
 APP.lembra = deb(() => { if (APP.lei) { const l = APP.artAtual && APP.lei.linhas.find(x => x.id === APP.artAtual); CFG.ultima = { lei: APP.lei.id, art: APP.artAtual, r: l && l.r ? String(l.r).replace(/<[^>]+>/g, '').trim().slice(0, 40) : '' }; salvaCfg(true); } }, 1200);
 APP.vaiPara = function (id, inicial) {
   let el = document.getElementById(domId(id));

@@ -24,27 +24,39 @@ const Lugar = window.Lugar = (() => {
     return document.querySelector(`#tab > .ln[data-k="${CSS.escape(nome)}"]`);
   };
 
+  /* linhas que aparecem (sem as escondidas pelo filtro ou por serem revogadas) e a primeira que passa de y: busca binária,
+     para não medir milhares de linhas */
+  const aparecem = () => { const semRev = document.body.classList.contains('sem-revogados'); return linhas().filter(r => { const c = r.classList; return !c.contains('fora') && !(semRev && c.contains('rv') && c.contains('a')); }); };
+  const primeira = (rs, y) => { let a = 0, b = rs.length; while (a < b) { const m = (a + b) >> 1; if (rs[m].getBoundingClientRect().bottom > y) b = m; else a = m + 1; } return a; };
+  L.artigoNoAlto = function () {
+    const rs = aparecem(), t = topo() + 54, lim = window.innerHeight * .45;
+    for (let i = primeira(rs, t); i < rs.length; i++) { const r = rs[i].getBoundingClientRect(); if (r.top >= lim) return null; if (rs[i].classList.contains('a')) return rs[i].dataset.k; }
+    return null;
+  };
   /* o que está à vista agora: primeiro a linha em que você mexeu, depois as que estão na tela, e as vizinhas (se elas sumirem) */
   L.captura = function () {
     if (!APP.lei || !$('#tab')) return null;
-    const rs = linhas(); if (!rs.length) return null;
-    const t = L.teto(), h = window.innerHeight; const ks = chaves(); const cx = rs.map(r => r.getBoundingClientRect());
-    let i0 = cx.findIndex(r => alto(r) && r.bottom > t + 4); if (i0 < 0) i0 = cx.length - 1;
-    const alvos = []; const poe = (row, r) => { if (alto(r)) alvos.push({ k: nomeDe(row, ks), y: r.top }); };
-    if (acao && acao.isConnected) { const r = acao.getBoundingClientRect(); if (alto(r) && r.bottom > t && r.top < h) poe(acao, r); }
+    const rs = aparecem(); if (!rs.length) return null;
+    const t = L.teto(), h = window.innerHeight; const ks = chaves();
+    const i0 = Math.min(primeira(rs, t + 4), rs.length - 1), r0 = rs[i0].getBoundingClientRect();
+    const alvos = []; const poe = row => { const r = row.getBoundingClientRect(); if (alto(r)) alvos.push({ k: nomeDe(row, ks), y: r.top }); return r; };
+    if (acao && acao.isConnected) { const r = acao.getBoundingClientRect(); if (alto(r) && r.bottom > t && r.top < h) poe(acao); }
     const prim = alvos.length;
-    for (let i = i0; i < rs.length && alvos.length < 60; i++) { if (alto(cx[i]) && cx[i].top > h + 1500) break; poe(rs[i], cx[i]); }
-    for (let i = i0 - 1, n = 0; i >= 0 && n < 12; i--) { if (alto(cx[i])) { poe(rs[i], cx[i]); n++; } }
+    for (let i = i0; i < rs.length && alvos.length < 60; i++) if (poe(rs[i]).top > h + 1500) break;
+    for (let i = i0 - 1, n = 0; i >= 0 && n < 12; i--, n++) poe(rs[i]);
     /* no alto da página (o cartão da lei à vista), basta voltar ao alto */
-    return { lei: APP.lei.id, y: window.scrollY, noAlto: cx[i0].top > t + 40 && i0 === cx.findIndex(alto), alvos, prim };
+    return { lei: APP.lei.id, y: window.scrollY, noAlto: i0 === 0 && r0.top > t + 40, alvos, prim };
   };
   /* põe el a y pixels do alto da tela e corrige por meio segundo; para se você rolar, tocar ou digitar */
   L.fixa = function (el, y, umaVez) {
     const minha = ++vez; const alvo = () => typeof y === 'function' ? y() : y;
+    /* a linha é desenhada já: enquanto só tem a altura provável, uma linha comprida lida pelo meio ficaria fora da tela */
+    const linha = el.classList.contains('ln'), larga = () => { if (linha) el.style.contentVisibility = ''; };
+    if (linha) el.style.contentVisibility = 'visible';
     const vai = () => { const d = el.getBoundingClientRect().top - alvo(); if (Math.abs(d) > 1) window.scrollBy({ top: d, left: 0, behavior: 'instant' }); };
-    vai(); if (umaVez) return;
+    vai(); if (umaVez) { requestAnimationFrame(() => setTimeout(larga, 60)); return; }
     const fim = performance.now() + 520;
-    const passo = () => { if (minha !== vez || !el.isConnected) return; vai(); if (performance.now() < fim) requestAnimationFrame(() => setTimeout(passo, 30)); };
+    const passo = () => { if (minha !== vez || !el.isConnected) { larga(); return; } vai(); if (performance.now() < fim) requestAnimationFrame(() => setTimeout(passo, 30)); else larga(); };
     requestAnimationFrame(passo);
   };
   L.solta = () => { vez++; };
@@ -76,29 +88,44 @@ const Lugar = window.Lugar = (() => {
     const h = new Map(); linhas().forEach(r => { if (!r.classList.contains('h')) { const x = r.getBoundingClientRect().height; if (x) h.set(r.dataset.k, Math.round(x)); } });
     mem.clear(); mem.set(APP.lei.id + '|' + (APP.lei.k || ''), { sinal: sinal(), h });
   };
-  L.estima = function () {
-    const tab = $('#tab'); if (!tab || !APP.lei) return;
-    const cab = $$('.ln.cab > .c', tab).map(c => c.clientWidth); if (!cab.length || !cab[0]) return;
-    const m = mem.get(APP.lei.id + '|' + (APP.lei.k || '')); const vale = m && m.sinal === sinal() ? m.h : null;
-    const fs = CFG.fs || 15, lh = fs * 1.55, porLetra = fs * 0.48;
-    const alts = [];
-    const rs = linhas().filter(r => !r.classList.contains('h') && !r.classList.contains('m'));
-    rs.forEach(r => {
-      const g = vale && vale.get(r.dataset.k); if (g) { alts.push(g); return; }
-      let max = 74, j = 0;
-      for (const c of r.children) {
-        const span = +((c.className.match(/\bsp(\d+)\b/) || [])[1]) || 1;
-        let w = 0; for (let q = 0; q < span; q++) w += cab[j + q] || 0; j += span;
-        if (!w || c.classList.contains('art')) continue;
-        let n = c.textContent.length; if (n < 60) continue;
-        const ds = c.querySelectorAll('details:not([open])'); ds.forEach(d => { if (!d.parentElement.closest('details:not([open])')) { const s = d.firstElementChild; n -= d.textContent.length - (s ? s.textContent.length : 0); } });
-        const ps = c.querySelectorAll('p,li,br,tr').length;
-        max = Math.max(max, (n * porLetra / Math.max(40, w - 20) + ps * .7) * lh + 18);
-      }
-      alts.push(Math.round(max));
-    });
-    rs.forEach((r, i) => { r.style.containIntrinsicSize = `auto ${alts[i]}px`; });
+  /* altura provável de uma linha, pela quantidade de texto de cada célula */
+  const provavel = (r, cab) => {
+    const fs = CFG.fs || 15, lh = fs * 1.55, porLetra = fs * 0.48; let max = 74, j = 0;
+    for (const c of r.children) {
+      const span = +((c.className.match(/\bsp(\d+)\b/) || [])[1]) || 1;
+      let w = 0; for (let q = 0; q < span; q++) w += cab[j + q] || 0; j += span;
+      if (!w || c.classList.contains('art')) continue;
+      let n = c.textContent.length; if (n < 60) continue;
+      c.querySelectorAll('details:not([open])').forEach(d => { if (!d.parentElement.closest('details:not([open])')) { const s = d.firstElementChild; n -= d.textContent.length - (s ? s.textContent.length : 0); } });
+      const ps = c.querySelectorAll('p,li,br,tr').length;
+      max = Math.max(max, (n * porLetra / Math.max(40, w - 20) + ps * .7) * lh + 18);
+    }
+    return Math.round(max);
   };
+  const poeAlturas = pares => pares.forEach(([r, h]) => { r.style.containIntrinsicSize = `auto ${h}px`; });
+  let vezE = 0, rolou = 0;
+  window.addEventListener('scroll', () => { rolou = performance.now(); }, { passive: true });
+  /* as já medidas entram na hora; as outras são calculadas aos poucos, sem travar a página */
+  L.estimaDepois = function () {
+    const minha = ++vezE, tab = $('#tab'); if (!tab || !APP.lei) return;
+    const m = mem.get(APP.lei.id + '|' + (APP.lei.k || '')); const vale = m && m.sinal === sinal() ? m.h : null;
+    const rs = linhas().filter(r => !r.classList.contains('h') && !r.classList.contains('m')), faltam = [], prontas = [];
+    rs.forEach(r => { const g = vale && vale.get(r.dataset.k); if (g) prontas.push([r, g]); else faltam.push(r); });
+    poeAlturas(prontas); if (!faltam.length) return;
+    const feitas = []; let i = 0, cab = null;
+    const passo = () => {
+      if (minha !== vezE || !tab.isConnected) return;
+      cab = cab || $$('.ln.cab > .c', tab).map(c => c.clientWidth); if (!cab[0]) return;
+      const fim = performance.now() + 7;
+      while (i < faltam.length && performance.now() < fim) { feitas.push([faltam[i], provavel(faltam[i], cab)]); i++; }
+      if (i < faltam.length) { setTimeout(passo, 16); return; }
+      const poe = () => { if (minha !== vezE || !tab.isConnected) return; if (performance.now() - rolou < 250) { setTimeout(poe, 200); return; } L.mantendo(() => poeAlturas(feitas)); };
+      poe();
+    };
+    setTimeout(passo, 350);
+  };
+  /* mudou a letra ou a largura das colunas: recalcula */
+  L.estima = function () { mem.clear(); L.estimaDepois(); };
 
   /* ---------- voltar e recarregar no mesmo ponto ---------- */
   try { history.scrollRestoration = 'manual'; } catch (e) { }

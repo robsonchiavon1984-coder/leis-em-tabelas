@@ -8,27 +8,11 @@
 'use strict';
 (function () {
 const Vinc = { de: {}, idx: {}, pronto: false };
-const RX_LINK = /<a\b[^>]*?href="#\/lei\/([^"\/?#]+)(?:\/([^"]*))?"[^>]*>([\s\S]*?)<\/a>/gi;
-const chave = (lei, art) => lei + '\u0001' + (art || '');
-function decod(s) { try { return decodeURIComponent(s || ''); } catch (e) { return s || ''; } }
+const chave = Partes.chave, decod = Partes.decod;
 
-/* links de um registro de dados do usuário (uma lei ou uma tabela por tema) */
-Vinc.extrai = function (lei, ud) {
-  const out = [];
-  Object.entries((ud && ud.c) || {}).forEach(([k, cols]) => {
-    Object.entries(cols || {}).forEach(([col, h]) => {
-      if (typeof h !== 'string' || h.indexOf('#/lei/') < 0) return;
-      RX_LINK.lastIndex = 0; let m; const vistos = new Set();
-      while ((m = RX_LINK.exec(h))) {
-        const alvo = m[1], art = decod(m[2]);
-        if (alvo === lei && art === k) continue;           // link para o próprio artigo
-        const ch = chave(alvo, art); if (vistos.has(ch)) continue; vistos.add(ch);
-        out.push([k, col, alvo, art, m[3].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)]);
-      }
-    });
-  });
-  return out;
-};
+/* links de um registro de dados do usuário: js/partes.js; a lei aberta guarda o que já leu (só relê a célula que mudou) */
+let lido = { lei: null, m: null };
+Vinc.extrai = (lei, ud) => { if (lido.lei !== lei) lido = { lei, m: new Map() }; return Partes.vinculos(lei, ud, lido.m); };
 function indexa() {
   const idx = {};
   Object.entries(Vinc.de).forEach(([lei, lista]) => (lista || []).forEach(([k, col, alvo, art, txt]) => {
@@ -36,8 +20,17 @@ function indexa() {
   }));
   Vinc.idx = idx;
 }
+/* marca posta antes de gravar anotações e tirada quando os índices (vínculos e etiquetas) já estão em dia */
+const SUJO = 'lt-idx-sujo'; let ficha = 0, esperas = 0;
+Vinc.marca = () => { ficha++; try { localStorage.setItem(SUJO, '1'); } catch (e) { } };
+const limpa = f => { if (f === ficha && !esperas) try { localStorage.removeItem(SUJO); } catch (e) { } };
+Vinc.durante = async function (fn) { esperas++; Vinc.marca(); try { return await fn(); } finally { esperas--; limpa(ficha); } };
 /* grava na hora: se a página for recarregada logo depois de salvar, o índice não fica para trás */
-const grava = () => DB.put('kv', 'vinculos', { v: 1, de: Vinc.de }).catch(() => { });
+const grava = lei => DB.muda('kv', 'vinculos', x => {
+  if (!x || x.v !== 1 || !x.de) return { v: 1, de: Vinc.de };
+  if (Vinc.de[lei]) x.de[lei] = Vinc.de[lei]; else delete x.de[lei];      // só esta lei: as outras podem ter mudado noutra aba
+  return x;
+}).catch(() => { });
 
 /* remissões no texto oficial: as da lei aberta (APP.remAtual) e as que vêm de outras leis (dados/remissoes.json) */
 Vinc.rem = { idx: {} };
@@ -58,27 +51,29 @@ Vinc.carrega = async function () {
   let v = null; try { v = await DB.get('kv', 'vinculos'); } catch (e) { }
   if (v && v.v === 1 && v.de) {
     Vinc.de = v.de; indexa(); Vinc.pronto = true;
-    /* conferência em segundo plano (dados restaurados, importados ou gravados por outra aba) */
-    setTimeout(() => { const f = () => Vinc.reconstroi(); if (window.requestIdleCallback) requestIdleCallback(f, { timeout: 8000 }); else f(); }, 6000);
+    /* conferência em segundo plano: uma vez por dia (dados restaurados, importados) e sempre que a página foi fechada
+       entre gravar uma anotação e atualizar os índices */
+    let dia = '', falta = false; try { dia = localStorage.getItem('lt-vinc-conf') || ''; falta = !!localStorage.getItem(SUJO); } catch (e) { }
+    if (falta || dia !== hoje()) setTimeout(async () => {
+      const f = ficha; await Vinc.reconstroi(); if (window.Etq) await Etq.reconstroi();
+      try { localStorage.setItem('lt-vinc-conf', hoje()); } catch (e) { } limpa(f);
+    }, falta ? 2500 : 9000);
     return;
   }
   Vinc.reconstroi();
 };
 /* varre todos os dados do usuário, um registro por vez (sem carregar tudo na memória) */
-let reconstruindo = null;
+let reconstruindo = null; const tocadas = new Set();
 Vinc.reconstroi = function () {
   if (reconstruindo) { reconstruindo.denovo = true; return reconstruindo.p; }
   const estado = { denovo: false };
   estado.p = (async () => {
     do {
       estado.denovo = false;
-      const de = {};
-      const d = await DB.abre();
-      await new Promise((res, rej) => {
-        const q = d.transaction('ud').objectStore('ud').openCursor();
-        q.onsuccess = () => { const c = q.result; if (!c) { res(); return; } const l = Vinc.extrai(c.key, c.value); if (l.length) de[c.key] = l; c.continue(); };
-        q.onerror = () => rej(q.error);
-      });
+      let de; tocadas.clear();
+      try { de = (await Fundo.chama('indices')).vinc; }
+      catch (e) { de = {}; for (const k of await DB.chaves('ud')) { const l = Partes.vinculos(k, await DB.get('ud', k)); if (l.length) de[k] = l; await new Promise(r => setTimeout(r, 0)); } }
+      tocadas.forEach(l => { if (Vinc.de[l]) de[l] = Vinc.de[l]; else delete de[l]; });      // o que mudou enquanto lia
       if (APP.lei && APP.ud && !APP.lei.virtual) { const l = Vinc.extrai(APP.lei.id, APP.ud); if (l.length) de[APP.lei.id] = l; else delete de[APP.lei.id]; }
       const mudou = JSON.stringify(de) !== JSON.stringify(Vinc.de);
       Vinc.de = de; indexa(); Vinc.pronto = true;
@@ -93,11 +88,12 @@ Vinc.reconstroi = function () {
 };
 /* depois de salvar a lei aberta */
 Vinc.atualiza = function (lei, ud) {
-  const novo = Vinc.extrai(lei, ud);
-  const antigo = Vinc.de[lei] || [];
-  if (JSON.stringify(novo) === JSON.stringify(antigo)) return;
+  const novo = APP.lei && APP.lei.id === lei ? Vinc.extrai(lei, ud) : Partes.vinculos(lei, ud); tocadas.add(lei);
+  const antigo = Vinc.de[lei] || [], f = ficha;
+  if (JSON.stringify(novo) === JSON.stringify(antigo)) { limpa(f); return; }
   if (novo.length) Vinc.de[lei] = novo; else delete Vinc.de[lei];
-  indexa(); grava(); Vinc.pinta();
+  indexa(); Vinc.pinta();
+  if (Vinc.pronto) return grava(lei).then(() => limpa(f)); return Vinc.reconstroi();      // índice ainda não lido: refaz inteiro
 };
 Vinc.para = (lei, art) => Vinc.idx[chave(lei, art)] || [];
 

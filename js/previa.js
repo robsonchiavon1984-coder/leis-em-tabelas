@@ -47,7 +47,7 @@ async function conteudo(alvo) {
   const k = alvo.art === '_geral' ? '_geral' : APP.achaArt(d.linhas, alvo.art);
   const l = k && k !== '_geral' ? d.linhas.find(x => x.id === k) : null;
   const ir = '#/lei/' + alvo.lei + '/' + encodeURIComponent(k || alvo.art);
-  if (!k || (k !== '_geral' && !l)) return { tit: `${curto} · ${alvo.art}`, ir, corpo: '<p class="mini">Não achei este ponto na lei (o texto pode ter mudado). “Abrir” leva à lei.</p>' };
+  if (!k || (k !== '_geral' && !l)) return { falta: true, tit: `${curto} · ${alvo.art}`, ir, corpo: '<p class="mini">Não achei este ponto na lei (o texto pode ter mudado). “Abrir” leva à lei.</p>' };
   const c = (d.ud.c || {})[k] || {};
   const txt = k === '_geral' ? '' : (c.txt != null ? c.txt : ((d.aberta && APP.remAtual && APP.remAtual.html[k]) || l.h || ''));
   const cols = ((d.ud.cols) || CFG.cols || []).filter(x => x.k !== 'art' && x.k !== 'txt' && !vazio(c[x.k]));
@@ -87,7 +87,7 @@ async function mostra(alvo, empilha) {
 }
 function abre(a, fix) { de = a; fixo = !!fix; clearTimeout(tFecha); mostra(alvoDe(a), false); }
 function fecha() { pop.classList.remove('on'); de = null; fixo = false; pilha = []; vez++; }
-const Previa = { fecha, aberta: () => pop.classList.contains('on'), esquece: () => cache.clear() };
+const Previa = { conteudo, fecha, aberta: () => pop.classList.contains('on'), esquece: () => cache.clear() };
 window.Previa = Previa;
 
 document.addEventListener('pointerdown', e => { ultPonteiro = e.pointerType || 'mouse'; }, true);

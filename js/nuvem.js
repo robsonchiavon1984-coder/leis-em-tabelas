@@ -14,7 +14,7 @@ const Nuvem = window.Nuvem = (() => {
   const ESCOPO = 'https://www.googleapis.com/auth/drive.file';
   const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
   const PASTA = 'Leis em Tabelas — dados (não apague)';
-  const SO_AQUI = ['fs', 'sumW', 'voz', 'tema', 'bk', 'mudou', 'regT'];      // configurações deste aparelho (não vão para o Drive)
+  const SO_AQUI = Partes.SO_AQUI;
   let est = {}; try { est = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { est = {}; }
   est.base = est.base || {}; est.loc = est.loc || {}; est.apaga = est.apaga || {};
   const grava = () => { try { localStorage.setItem(LS, JSON.stringify(est)); } catch (e) { } };
@@ -35,7 +35,7 @@ const Nuvem = window.Nuvem = (() => {
   const chaveDe = (st, k) => st === 'ud' ? 'ud/' + k : st === 'leis' && sincLei(k) ? 'lei/' + k : null;
   let tVigia = 0;
   N.marcaSujo = function () {
-    S.sujoT = Date.now(); desenha();
+    const ja = S.sujoT && !S.erro; S.sujoT = Date.now(); if (!ja) desenha();
     clearTimeout(tVigia);
     tVigia = setTimeout(async () => { if (S.sujoT && !S.pend) { try { if (window.Editor && Editor.cel) Editor.salva(); await APP.salvaUDJa(); } catch (e) { } S.sujoT = 0; desenha(); } }, 6000);
   };
@@ -125,8 +125,13 @@ const Nuvem = window.Nuvem = (() => {
     if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) { } throw Object.assign(new Error('Google Drive: ' + (m || 'erro ' + r.status)), { status: r.status }); }
     return r;
   }
-  const gz = async obj => new Response(new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
-  const ungz = async blob => JSON.parse(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  /* compactar e abrir: em segundo plano; se não der, na página */
+  const compacta = async (ch, st, k) => {
+    try { return await Fundo.chama('compacta', { ch, st, k }); }
+    catch (e) { const v = await DB.get(st, k); return v ? { blob: await Partes.gz(v), v } : null; }
+  };
+  const abreArq = async (ch, blob, tipo) => { try { return await Fundo.chama('abreArquivo', { ch, blob, tipo }); } catch (e) { return Partes.ungz(blob); } };
+  const confirma = async (ch, tipo, v) => { try { if (await Fundo.chama('confirma', { ch })) return; } catch (e) { } if (v) await guardaBase(ch, unidades(tipo, v)); };
   const q = s => encodeURIComponent(s);
   async function pasta() {
     if (est.pasta) {
@@ -151,8 +156,8 @@ const Nuvem = window.Nuvem = (() => {
     } while (tk);
     return out;
   }
-  async function sobe(ch, valor, t, id) {
-    const blob = await gz(valor);
+  const sobe = async (ch, valor, t, id) => envia(ch, await Partes.gz(valor), t, id);
+  async function envia(ch, blob, t, id) {
     const meta = { name: ch.replace('/', '-') + '.json.gz', mimeType: 'application/gzip', appProperties: { lt: ch, t: String(t) } };
     if (!id) meta.parents = [est.pasta];
     if (blob.size < 4.5e6) {
@@ -167,81 +172,26 @@ const Nuvem = window.Nuvem = (() => {
     if (!r2.ok) throw new Error('Google Drive: erro ' + r2.status + ' ao enviar arquivo grande');
     return (await r2.json()).id;
   }
-  const baixa = async id => ungz(await (await api(`${API}/files/${id}?alt=media`)).blob());
+  const baixa = async (id, ch, tipo) => abreArq(ch, await (await api(`${API}/files/${id}?alt=media`)).blob(), tipo);
   /* índice local (quando foi a última mudança de cada lei); na primeira vez, lido do aparelho */
   async function indiceLocal() {
     if (est.locPronto) {
       /* uma vez por dia, confere o registro com o que está gravado: nada fica sem ir para o Drive */
       if (est.conf === hoje()) return;
-      let i = 0; for (const k of await DB.chaves('ud')) { const v = await DB.get('ud', k); if (v && (v.t || 1) > (est.loc['ud/' + k] || 0)) est.loc['ud/' + k] = v.t || 1; if (++i % 8 === 0) await new Promise(r => setTimeout(r, 0)); }
-      est.conf = hoje(); grava(); return;
+      try { const { t } = await Fundo.chama('indices'); Object.entries(t).forEach(([k, x]) => { if (x > (est.loc['ud/' + k] || 0)) est.loc['ud/' + k] = x; }); est.conf = hoje(); grava(); } catch (e) { }
+      return;
     }
-    const ud = await DB.chaves('ud');
-    for (const k of ud) { const v = await DB.get('ud', k); if (v) est.loc['ud/' + k] = v.t || 1; }
+    try { const { t } = await Fundo.chama('indices'); Object.entries(t).forEach(([k, x]) => { est.loc['ud/' + k] = x; }); }
+    catch (e) { for (const k of await DB.chaves('ud')) { const v = await DB.get('ud', k); if (v) est.loc['ud/' + k] = v.t || 1; } }
     for (const k of await DB.chaves('leis')) { if (sincLei(k)) { const v = await DB.get('leis', k); if (v) est.loc['lei/' + k] = v.st || 1; } }
     est.locPronto = 1; grava();
   }
   const cfgParaDrive = () => { const c = JSON.parse(JSON.stringify(CFG)); SO_AQUI.forEach(k => delete c[k]); return c; };
 
-  /* ---------- juntar as mudanças dos dois aparelhos ----------
-     Cada registro vira pedaços pequenos (uma célula, uma estrela, uma etiqueta, um título...). Comparando com a
-     última versão sincronizada (guardada como "impressões" de cada pedaço), cada pedaço fica com quem o mudou;
-     se os dois mudaram o mesmo pedaço, fica o mais novo e o outro vai para "versões substituídas". */
-  const SEP = '\u0001';
-  const MAPAS_UD = ['est', 'hl', 'mapas', 'alt', 'sp', 'st', 'orf', 'pk', 'hd', 'rt', 'tg'];
-  const CFG_MAPAS = ['disc', 'leiDisc', 'leiEd', 'gNome', 'pacotes'];
-  function unidades(tipo, u) {
-    const m = new Map(); if (!u) return m;
-    if (tipo === 'ud') {
-      Object.entries(u.c || {}).forEach(([k, cols]) => Object.entries(cols || {}).forEach(([col, v]) => m.set('c' + SEP + k + SEP + col, v)));
-      MAPAS_UD.forEach(f => Object.entries(u[f] || {}).forEach(([k, v]) => m.set(f + SEP + k, v)));
-      (u.ins || []).forEach(x => m.set('ins' + SEP + x.id, x));
-      (u.hn || []).forEach(x => m.set('hn' + SEP + x.id, x));
-      Object.keys(u).forEach(f => { if (!['c', 'ins', 'hn', 't'].includes(f) && !MAPAS_UD.includes(f)) m.set('$' + f, u[f]); });
-    } else {
-      Object.entries(u).forEach(([k, v]) => {
-        if (SO_AQUI.includes(k)) return;
-        if (CFG_MAPAS.includes(k) && v && typeof v === 'object' && !Array.isArray(v)) Object.entries(v).forEach(([kk, vv]) => m.set(k + SEP + kk, vv));
-        else if (k === 'custom' && Array.isArray(v)) v.forEach(x => m.set('custom' + SEP + x.id, x));
-        else m.set('$' + k, v);
-      });
-    }
-    return m;
-  }
-  function deUnidades(tipo, m) {
-    if (tipo === 'ud') {
-      const u = udNovo();
-      for (const [ch, v] of m) {
-        const p = ch.split(SEP);
-        if (p[0] === 'c') (u.c[p[1]] = u.c[p[1]] || {})[p[2]] = v;
-        else if (MAPAS_UD.includes(p[0])) (u[p[0]] = u[p[0]] || {})[p[1]] = v;
-        else if (p[0] === 'ins') u.ins.push(v);
-        else if (p[0] === 'hn') u.hn.push(v);
-        else if (ch[0] === '$') u[ch.slice(1)] = v;
-      }
-      return u;
-    }
-    const c = { custom: [] }; CFG_MAPAS.forEach(k => { c[k] = {}; });
-    for (const [ch, v] of m) { const p = ch.split(SEP); if (p.length > 1) { if (p[0] === 'custom') c.custom.push(v); else c[p[0]][p[1]] = v; } else c[ch.slice(1)] = v; }
-    return c;
-  }
-  const H = v => hashTexto(JSON.stringify(v === undefined ? null : v));
-  const impressoes = m => { const o = {}; m.forEach((v, k) => { o[k] = H(v); }); return o; };
-  const guardaBase = (ch, m) => put0('kv', 'nh:' + ch, impressoes(m)).catch(() => { });
-  function junta(mL, mR, base, localMaisNovo, perdidos) {
-    const out = new Map();
-    for (const k of new Set([...mL.keys(), ...mR.keys()])) {
-      const l = mL.get(k), r = mR.get(k);
-      const hl = l === undefined ? null : H(l), hr = r === undefined ? null : H(r), hb = base[k] === undefined ? null : base[k];
-      let v;
-      if (hl === hr) v = l;
-      else if (hl === hb) v = r;                       // só o outro aparelho mudou
-      else if (hr === hb) v = l;                       // só este mudou
-      else { v = localMaisNovo ? l : r; perdidos.push([k, localMaisNovo ? r : l]); }   // os dois mudaram: fica o mais novo
-      if (v !== undefined) out.set(k, v);
-    }
-    return out;
-  }
+  /* juntar as mudanças dos dois aparelhos, pedaço a pedaço: js/partes.js */
+  const { unidades, junta } = Partes;
+  const deUnidades = (tipo, m) => Partes.deUnidades(tipo, m, tipo === 'ud' ? udNovo() : null);
+  const guardaBase = (ch, m) => put0('kv', 'nh:' + ch, Partes.impressoes(m)).catch(() => { });
   async function guardaSubstituida(ch, v) {
     try { const kv = (await DB.get('kv', 'nuvem-subst')) || {}; kv[ch + '@' + Date.now()] = { em: Date.now(), v }; const ks = Object.keys(kv).sort((a, b) => kv[b].em - kv[a].em); ks.slice(40).forEach(k => delete kv[k]); await put0('kv', 'nuvem-subst', kv); } catch (e) { }
   }
@@ -269,7 +219,7 @@ const Nuvem = window.Nuvem = (() => {
   N.agenda = function (ms) {
     desenha();
     if (!N.ligado()) return;
-    clearTimeout(tAg); tAg = setTimeout(() => N.sincroniza('auto'), ms || 25000);
+    clearTimeout(tAg); tAg = setTimeout(() => N.sincroniza('auto'), ms || 45000);
   };
   N.sincroniza = async function (motivo) {
     if (!N.ligado()) return;
@@ -279,7 +229,7 @@ const Nuvem = window.Nuvem = (() => {
       return navigator.locks.request('lt-nuvem', { ifAvailable: true }, async t => { if (!t) { N.agenda(20000); return; } mescla(); N.comTrava = true; try { await N.sincroniza(motivo); } finally { N.comTrava = false; } });
     }
     rodando = true; est.erro = ''; N.prog = ''; desenha();
-    let recebidos = 0; if (motivo !== 'saida') levaLeves();
+    let recebidos = 0; const indexar = []; if (motivo !== 'saida') levaLeves();
     try {
       await indiceLocal();
       await pasta();
@@ -314,6 +264,12 @@ const Nuvem = window.Nuvem = (() => {
         if (d !== 'sobe' && tipo !== 'cfg' && editandoAqui(k)) { denovo = true; return; }      // você está escrevendo nela: fica para a próxima
         const local = () => tipo === 'cfg' ? cfgParaDrive() : DB.get(st, k);
         const tipoU = tipo === 'cfg' ? 'cfg' : 'ud';
+        if (d === 'sobe' && tipo !== 'cfg') {
+          const r = await compacta(ch, st, k); if (!r) { delete est.loc[ch]; grava(); return; }
+          const id = await envia(ch, r.blob, lt, rem[ch] && rem[ch].id); rem[ch] = { id, t: lt }; est.base[ch] = lt; grava();
+          if (tipo === 'ud') await confirma(ch, 'ud', r.v);
+          return;
+        }
         if (d === 'sobe') {
           const v = await local(); if (!v) { delete est.loc[ch]; grava(); return; }
           const t = lt || Date.now();
@@ -321,14 +277,15 @@ const Nuvem = window.Nuvem = (() => {
           if (tipo !== 'lei') guardaBase(ch, unidades(tipoU, v));
           return;
         }
-        const vr = await baixa(rem[ch].id);
+        const vr = await baixa(rem[ch].id, ch, tipo === 'lei' ? '' : tipoU);
         if (mudouAqui()) { denovo = true; return; }
         if (d === 'baixa') {
           await aplicaLocal(st, k, vr);
           if (tipo === 'cfg') { est.cfgT = CFG.regT; est.cfgR = rem[ch].t; } else naTela(tipo, k, vr);
           if (tipo !== 'cfg') est.loc[ch] = rem[ch].t;
           est.base[ch] = tipo === 'cfg' ? CFG.regT : rem[ch].t; grava(); recebidos++;
-          if (tipo !== 'lei') guardaBase(ch, unidades(tipoU, vr));
+          if (tipo !== 'lei') await confirma(ch, tipoU, vr);
+          if (tipo === 'ud') indexar.push([k, vr]); else if (tipo === 'lei') indexar.push([k, null]);
           return;
         }
         /* junta: os dois aparelhos mudaram desde a última vez */
@@ -356,6 +313,7 @@ const Nuvem = window.Nuvem = (() => {
         if (tipo !== 'cfg') est.loc[ch] = tl;
         const id = await sobe(ch, tipo === 'cfg' ? cfgParaDrive() : vj, tl, rem[ch].id); rem[ch] = { id, t: tl }; est.base[ch] = tl; grava();
         guardaBase(ch, unidades(tipoU, tipo === 'cfg' ? cfgParaDrive() : vj));
+        if (tipo === 'ud') indexar.push([k, vj]);
         recebidos++;
       };
       /* configurações primeiro (o registro das tabelas vem nelas), depois tabelas, depois anotações */
@@ -372,8 +330,10 @@ const Nuvem = window.Nuvem = (() => {
         APP.montaLeis();
         if (APP.lei && APP.lei.virtual) { if (!editandoAqui(APP.lei.id)) await APP.recarregaUD(); }
         else if (!APP.lei && ![...document.querySelectorAll('#main input[type=search]')].some(i => i.value || i === document.activeElement)) { const y = window.scrollY; APP.paginaAtual(); window.scrollTo(0, y); }      // não refaz a página enquanto você procura
-        if (window.Vinc) Vinc.reconstroi();
-        if (window.Etq) Etq.reconstroi();
+        /* índices: só das leis que chegaram (antes, todas as anotações eram relidas a cada sincronização) */
+        const uds = indexar.filter(x => x[1]);
+        if (uds.length > 12) { if (window.Vinc) Vinc.reconstroi(); if (window.Etq) Etq.reconstroi(); }
+        else for (const [k, v] of uds) { if (window.Vinc) Vinc.atualiza(k, v); if (window.Etq) await Etq.atualizaLei(k, v); }
         if (motivo !== 'auto') aviso(`Google Drive: ${recebidos} ${recebidos > 1 ? 'itens atualizados' : 'item atualizado'} com o outro aparelho.`, 'ok');
       }
       APP.pontoBackup();
@@ -412,7 +372,7 @@ const Nuvem = window.Nuvem = (() => {
   const textoErro = () => est.erro === 'reconectar' ? 'clique para reconectar a conta Google (o acesso vale 1 hora)' : est.erro === 'offline' ? 'sem conexão; envia quando a internet voltar' : est.erro;
 
   /* ================= indicador no alto ================= */
-  const hora = t => t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  let fmtH = null; const hora = t => t ? (fmtH = fmtH || new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' })).format(new Date(t)) : '';
   function estado() {
     const local = S.erro ? 'erro' : (S.sujoT || S.pend) ? 'grava' : 'ok';
     let nuvem = '';

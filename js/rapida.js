@@ -51,7 +51,7 @@ const Rapida = window.Rapida = (() => {
   const NUM = '(\\d[\\d.]*(?:-[a-z]{1,2})?)\\s*[ºo°ª]?';
   const irPara = q => {
     const t = semAcento(q).replace(/\s+/g, ' ').trim(); const out = [];
-    const ir = (id, num, rot) => { if (existe(id)) out.push({ tipo: 'ir', ico: '→', t: `${rot} — ${APP.leis[id].nome}`, d: 'ir direto', fn: () => vai(id, num) }); };
+    const ir = (id, num, rot) => { if (existe(id)) out.push({ tipo: 'ir', ico: '→', lei: id, art: APP.leis[id].rotulo ? num.replace(/\./g, '') : num, t: `${rot} — ${APP.leis[id].nome}`, d: 'ir direto', fn: () => vai(id, num) }); };
     let m;
     if ((m = t.match(new RegExp('^(?:sumula\\s+vinculante|sv)\\s*n?\\.?\\s*' + NUM + '$')))) ir(TAB.sv, m[1], 'Súmula vinculante ' + m[1]);
     else if ((m = t.match(new RegExp('^(?:sumula|sum\\.?)\\s*n?\\.?\\s*' + NUM + '(?:\\s+(?:d[oa]\\s+)?(stj|stf|tjsc))?$')))) {
@@ -70,13 +70,17 @@ const Rapida = window.Rapida = (() => {
         num = m[3]; art = !!m[2];
         const sig = SIGLAS[m[1].replace(/\s+/g, '')];
         lei = sig ? APP.leis[existe(sig)] : art ? leiDe(m[1]) : null;
+        /* "código civil 186", "lei 8.245 5": o nome (ou o número) da lei e, depois, o artigo — se a frase inteira não for o nome de uma lei */
+        const outras = palavrasBusca(m[1]).filter(w => !/^(lei|lc|ec|dl|mp|decreto|decreto-lei|complementar|emenda|medida|provisoria|resolucao|provimento|recomendacao|normativa|cnj|tse|sc|rs|n|no|anatel|aneel|tema|sumula|enunciado|codigo|estatuto)$/.test(w));
+        if (!sig && !art && /\d{2}/.test(m[1])) { lei = leiDe(m[1]); if (lei && semAcento(lei.nome).includes('/' + num)) lei = null; }      // "lei 8.245 1991": é o ano
+        else if (!sig && !art && outras.length && !achaLeis(palavrasBusca(t), 1).length) lei = leiDe(m[1]);
         if (/^adct$/.test(m[1])) num = 'adct ' + num;
       }
       if (lei && num) ir(lei.id, num, /^adct /.test(num) ? 'ADCT, art. ' + num.slice(5) : (lei.rotulo ? (lei.rotulo === 'temas' ? 'Tema ' : lei.rotulo === 'súmulas' ? 'Súmula ' : lei.rotulo === 'enunciados' ? 'Enunciado ' : '') : 'Art. ') + num);
     }
     /* número sozinho, com uma lei aberta: ir nela */
-    if (!out.length && APP.lei && !APP.lei.virtual && (m = t.match(new RegExp('^(?:art(?:igo)?\\.?\\s*|tema\\s*|sumula\\s*|enunciado\\s*)?' + NUM + '$')))) {
-      out.push({ tipo: 'ir', ico: '→', t: `Ir para ${/^\d/.test(t) && !APP.lei.rotulo ? 'o art. ' : ''}${m[1]} nesta ${APP.lei.rotulo ? 'tabela' : 'lei'}`, d: APP.leis[APP.lei.id].nome, fn: () => APP.vaiPara(APP.lei.rotulo ? m[1].replace(/\./g, '') : m[1]) });
+    if (!out.length && APP.lei && !APP.lei.virtual && (m = t.match(new RegExp('^(?:art(?:igo)?\\.?\\s*|tema\\s*|sumula\\s*|enunciado\\s*)?' + NUM + '$'))) && APP.achaArt(APP.lei.linhas, APP.lei.rotulo ? m[1].replace(/\./g, '') : m[1])) {
+      out.push({ tipo: 'ir', ico: '→', lei: APP.lei.id, art: APP.lei.rotulo ? m[1].replace(/\./g, '') : m[1], t: `Ir para ${/^\d/.test(t) && !APP.lei.rotulo ? 'o art. ' : ''}${m[1]} nesta ${APP.lei.rotulo ? 'tabela' : 'lei'}`, d: APP.leis[APP.lei.id].nome, fn: () => APP.vaiPara(APP.lei.rotulo ? m[1].replace(/\./g, '') : m[1]) });
     }
     return out;
   };
@@ -206,6 +210,9 @@ const Rapida = window.Rapida = (() => {
     caixa.classList.add('on'); document.body.classList.add('rp-aberta');
     const q = $('.rp-q', caixa); q.value = texto || ''; monta(q.value); q.focus(); q.select();
   };
+  /* para a janela de vincular: leis por nome, número ou sigla; e lei + artigo, súmula ou tema */
+  R.achaLeis = (t, max) => achaLeis(palavrasBusca(t), max || 60);
+  R.destinos = t => irPara(t).filter(x => x.lei);
   R.fecha = function () { if (caixa) caixa.classList.remove('on'); document.body.classList.remove('rp-aberta'); vez++; };
   R.aberta = () => !!(caixa && caixa.classList.contains('on'));
 
