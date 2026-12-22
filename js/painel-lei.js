@@ -69,7 +69,7 @@ P.filtraEtq = function (c) {
 P.solta = function (semDesenhar) {
   const tinha = !!P.filtro; P.filtro = null;
   if (semDesenhar) return;
-  if (tinha) { $$('#tab > .ln.fora').forEach(el => el.classList.remove('fora')); if (typeof Busca !== 'undefined') Busca.sumarioFiltro(); }
+  if (tinha) { Lugar.mantendo(() => { $$('#tab > .ln.fora').forEach(el => el.classList.remove('fora')); }); if (typeof Busca !== 'undefined') Busca.sumarioFiltro(); }
   if (abaAtual() === 'etq') P.desenha('etq');
 };
 P.aplica = function () {

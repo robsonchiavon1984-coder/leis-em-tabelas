@@ -54,8 +54,18 @@ Editor.edita = function (cel, textoLei) {
   if (vazia) { const r = document.createRange(); r.setStart(cel.firstChild, 0); r.collapse(true); s.removeAllRanges(); s.addRange(r); }
   else if (!cel.contains(s.anchorNode)) { const r = document.createRange(); r.selectNodeContents(cel); r.collapse(false); s.removeAllRanges(); s.addRange(r); }
   try { document.execCommand('styleWithCSS', false, false); document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) { }
+  Editor.descobre();
   Editor.estadoTabela();
   Editor.estadoRec();
+};
+/* a barra de edição não cobre o ponto em que se escreve: a página desce o que faltar */
+Editor.descobre = function () {
+  const cel = Editor.cel, bar = $('#edbar').getBoundingClientRect(); if (!cel || !bar.height || bar.top > window.innerHeight / 2) return;
+  const c = cel.getBoundingClientRect(); if (c.right < bar.left || c.left > bar.right) return;
+  const s = getSelection(); let y = c.top;
+  if (c.top < bar.top && s.rangeCount && cel.contains(s.anchorNode)) { const r = s.getRangeAt(0).cloneRange(); const q = r.getClientRects()[0] || (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement).getBoundingClientRect(); y = q.top; }
+  const falta = bar.bottom + 8 - y;
+  if (falta > 0 && falta < window.innerHeight / 2) { const row = APP.linhaDe(cel); Lugar.fixa(row, row.getBoundingClientRect().top + falta); }
 };
 Editor.salva = function () {
   const cel = Editor.cel; if (!cel) return;

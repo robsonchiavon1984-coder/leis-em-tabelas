@@ -247,8 +247,8 @@ function tituloDe(m){const r=m&&m.nos&&m.nos[0];const t=r?(r.tit||[]).filter(x=>
 function poeNaLinha(id){const row=document.querySelector('#tab .ln.m[data-ins="'+CSS.escape(id)+'"]');if(!row){APP.redesenhaMantendo();return}
  const r=APP.ud.mapas[id];row.querySelector('.dwrap').innerHTML=r.svg||'<p class="mini">Mapa vazio — clique em “editar mapa”.</p>';const t=row.querySelector('.mtt span');if(t)t.textContent='🗺 '+(r.titulo||'Mapa mental');}
 const Mapas={
- cria(pos){const ud=APP.ud;if(!ud)return;const id=APP.novoId();const ins={id,k:'mapa'};if(pos.antes)ins.antes=pos.antes;else ins.depois=pos.depois;
-  if(pos.apos){const i=ud.ins.findIndex(x=>x.id===pos.apos);ud.ins.splice(i+1,0,ins)}else if(pos.antes)ud.ins.push(ins);else ud.ins.unshift(ins);
+ /* row: a linha (artigo, título, outra linha inserida) junto da qual entra; sem ela, no alto da tabela */
+ cria(row,lado){const ud=APP.ud;if(!ud)return;const id=APP.novoId();const ins={id,k:'mapa'};if(row)APP.poeJunto(ins,row,lado||'depois');else{ins.antes='_topo';ud.ins.push(ins)}
   ud.mapas[id]={m:modeloNovo(),svg:'',titulo:'Mapa mental'};APP.redesenhaMantendo();abreMapa(id);},
  abre:abreMapa,
 };

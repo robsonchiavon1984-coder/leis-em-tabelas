@@ -87,7 +87,7 @@ async function mostra(alvo, empilha) {
 }
 function abre(a, fix) { de = a; fixo = !!fix; clearTimeout(tFecha); mostra(alvoDe(a), false); }
 function fecha() { pop.classList.remove('on'); de = null; fixo = false; pilha = []; vez++; }
-const Previa = { fecha, aberta: () => pop.classList.contains('on') };
+const Previa = { fecha, aberta: () => pop.classList.contains('on'), esquece: () => cache.clear() };
 window.Previa = Previa;
 
 document.addEventListener('pointerdown', e => { ultPonteiro = e.pointerType || 'mouse'; }, true);

@@ -71,7 +71,7 @@ function salvaCfg() {
   try { CFG.regT = Date.now(); localStorage.setItem('lt-cfg', JSON.stringify(CFG)); } catch (e) { aviso('Não foi possível gravar a configuração neste navegador.', 'erro'); }
   if (typeof APP !== 'undefined' && APP.espelhaRegistro) APP.espelhaRegistro();
 }
-function marcaMudanca() { CFG.mudou = Date.now(); salvaCfg(); APP.pontoBackup(); }
+function marcaMudanca() { CFG.mudou = Date.now(); salvaCfg(true); APP.pontoBackup(); }
 
 function hashTexto(t) { let h = 2166136261; t = String(t || ''); for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 /* assinatura de um bloco de pacote: texto + links (não muda com a limpeza do editor; muda se você escrever, apagar ou vincular algo nele) */
@@ -96,16 +96,64 @@ const APP = {
 
 /* ---------------- dados do usuário (por lei) ---------------- */
 function udNovo() { return { c: {}, ins: [], est: {}, hl: {}, mapas: {}, alt: {}, sp: {}, st: {}, orf: {}, pk: {}, hd: {}, hn: [], rt: {}, cols: null, t: 0 }; }
-APP.udDe = async id => { const u = await DB.get('ud', id); return Object.assign(udNovo(), u || {}); };
-const salvaUDDepois = deb(async () => {
-  if (!APP.lei || !APP.ud || APP.lei.virtual) return;
-  APP.ud.t = Date.now();
-  try { await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); if (window.Vinc) Vinc.atualiza(APP.lei.id, APP.ud); }
-  catch (e) { aviso('Não foi possível salvar neste navegador: ' + e.message, 'erro'); }
-}, 350);
+APP.udDe = async id => { const u = await DB.get('ud', id); return APP.acertaUD(Object.assign(udNovo(), u || {})); };
+/* negrito, itálico, sublinhado... abertos e não fechados numa anotação (material importado) passavam para todas as linhas
+   seguintes da tabela. Cada um é fechado no fim do parágrafo em que foi aberto. */
+const FORMATOS = /<(\/?)(a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)(?=[\s>])[^>]*>/gi;
+const FORMATOS_E_BLOCOS = /<(\/?)(a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u|p|div|li|ul|ol|table|tbody|thead|tr|td|th|details|summary|blockquote|h[1-6])(?=[\s>])[^>]*>/gi;
+APP.fechaFormatos = function (h) {
+  if (!h || h.indexOf('<') < 0) return h;
+  const n = {}; let ruim = false, m; FORMATOS.lastIndex = 0;
+  while ((m = FORMATOS.exec(h))) { const t = m[2].toLowerCase(); n[t] = (n[t] || 0) + (m[1] ? -1 : 1); if (n[t] < 0) { ruim = true; break; } }
+  if (!ruim && !Object.values(n).some(v => v)) return h;
+  const pilha = []; let out = '', pos = 0; FORMATOS_E_BLOCOS.lastIndex = 0;
+  const fecha = () => { while (pilha.length) out += `</${pilha.pop()}>`; };
+  while ((m = FORMATOS_E_BLOCOS.exec(h))) {
+    out += h.slice(pos, m.index); pos = m.index + m[0].length;
+    const t = m[2].toLowerCase();
+    if (/^(p|div|li|ul|ol|table|tbody|thead|tr|td|th|details|summary|blockquote|h[1-6])$/.test(t)) { fecha(); out += m[0]; continue; }
+    if (!m[1]) { pilha.push(t); out += m[0]; continue; }
+    const i = pilha.lastIndexOf(t); if (i < 0) continue;               // fechamento sem abertura: sai
+    const dentro = pilha.splice(i); out += dentro.reverse().map(x => `</${x}>`).join(''); dentro.reverse().slice(1).forEach(x => { pilha.push(x); out += `<${x}>`; });
+  }
+  out += h.slice(pos); fecha(); return out;
+};
+APP.acertaUD = function (ud) {
+  Object.values(ud.c || {}).forEach(c => { if (c) Object.keys(c).forEach(k => { if (typeof c[k] === 'string') { const h = APP.fechaFormatos(c[k]); if (h !== c[k]) c[k] = h; } }); });
+  return ud;
+};
+/* gravação das anotações: 350 ms depois da última mudança. O que falta gravar guarda a lei e as anotações a que pertence;
+   trocar de lei ou de página grava antes de trocar (antes, a gravação usava a lei que estivesse aberta naquela hora). */
+let pendUD = null, tUD = 0;
+APP.temPendente = () => !!pendUD;
+APP.flushUD = async function (lanca) {
+  clearTimeout(tUD); const p = pendUD; pendUD = null; if (!p) return;
+  try {
+    if (window.Abas && Abas.conflito(p.id)) {                 // outra aba gravou esta lei: junta em vez de gravar por cima
+      Abas.leu(p.id); const fresco = await DB.get('ud', p.id);
+      if (fresco && window.Nuvem) { const v = await Nuvem.juntaAbas(p.id, p.ud, fresco); Object.keys(p.ud).forEach(k => { delete p.ud[k]; }); Object.assign(p.ud, v); if (APP.ud === p.ud) setTimeout(() => Abas.renova(true), 300); }
+    }
+    p.ud.t = Date.now();
+    await DB.put('ud', p.id, p.ud);
+    APP.atualizaResumo(p.lei, p.ud); marcaMudanca(); if (window.Vinc) Vinc.atualiza(p.id, p.ud);
+  } catch (e) {
+    if (!pendUD) pendUD = p;                                  // continua por gravar: a próxima gravação leva
+    if (lanca) throw e;
+    aviso('Não foi possível salvar neste navegador: ' + e.message, 'erro');
+  }
+};
 /* na tabela "Julgados por assunto", cada linha é gravada na tabela de origem */
-APP.salvaUD = () => { if (APP.lei && APP.lei.virtual && window.Assuntos) { Assuntos.salvaDepois(); return; } salvaUDDepois(); };
-APP.salvaUDJa = async () => { if (!APP.lei || !APP.ud) return; if (APP.lei.virtual && window.Assuntos) return Assuntos.salva(); APP.ud.t = Date.now(); await DB.put('ud', APP.lei.id, APP.ud); APP.atualizaResumo(); marcaMudanca(); if (window.Vinc) Vinc.atualiza(APP.lei.id, APP.ud); };
+APP.salvaUD = () => {
+  if (APP.lei && APP.lei.virtual && window.Assuntos) { Assuntos.salvaDepois(); return; }
+  if (!APP.lei || !APP.ud) return;
+  pendUD = { id: APP.lei.id, lei: APP.lei, ud: APP.ud }; clearTimeout(tUD); tUD = setTimeout(APP.flushUD, 350);
+};
+APP.salvaUDJa = async () => {
+  if (!APP.lei || !APP.ud) return APP.flushUD(true);
+  if (APP.lei.virtual && window.Assuntos) return Assuntos.salva();
+  if (pendUD && pendUD.id !== APP.lei.id) await APP.flushUD(true);
+  pendUD = { id: APP.lei.id, lei: APP.lei, ud: APP.ud }; return APP.flushUD(true);
+};
 
 /* ---------------- catálogo e disciplinas ---------------- */
 APP.carregaCatalogo = async function (fresco) {
@@ -145,7 +193,7 @@ APP.montaLeis = function () {
 };
 APP.discDe = k => APP.disc.find(d => d.k === k);
 /* depois de restaurar dados ou importar pacote com uma tabela aberta */
-APP.recarregaUD = async () => { if (!APP.lei) return; if (APP.lei.virtual && window.Assuntos) { await Assuntos.recarrega(); return; } APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); };
+APP.recarregaUD = async () => { if (!APP.lei) return; if (APP.lei.virtual && window.Assuntos) { await Assuntos.recarrega(); return; } if (window.Abas) Abas.leu(APP.lei.id); APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); };
 
 /* ---------------- registro das tabelas de pacote (várias abas abertas) ----------------
    A configuração fica no navegador (localStorage), compartilhada pelas abas. Uma aba aberta há tempo, com
@@ -210,27 +258,32 @@ APP.resumoDe = function (id, doc, ud) {
   const an = Object.values(ud.c).filter(c => c && Object.values(c).some(v => v && String(v).replace(/<[^>]+>/g, '').trim())).length;
   APP.resumo[id] = { e, n: arts.length, a: an, t: Date.now() };
 };
-APP.atualizaResumo = deb(async () => {
-  if (!APP.lei || !APP.ud) return;
-  if (APP.lei.virtual) { APP.mostraProgresso(); return; }
-  APP.resumoDe(APP.lei.id, APP.lei, APP.ud);
+APP.atualizaResumo = deb(async (lei, ud) => {
+  lei = lei || APP.lei; ud = ud || APP.ud;
+  if (!lei || !ud) return;
+  if (lei.virtual) { APP.mostraProgresso(); return; }
+  APP.resumoDe(lei.id, lei, ud);
   await DB.put('kv', 'resumo', APP.resumo);
   APP.mostraProgresso();
 }, 500);
 
 /* ---------------- rotas ---------------- */
+let vezRota = 0;
 APP.rota = async function () {
   const h = decodeURIComponent(location.hash || '#/');
   const m = h.match(/^#\/lei\/([^/]+)(?:\/(.+))?$/);
   if (window.Voz) Voz.parar && Voz.parar(false);
   Dlg.fecha(); Menu.fecha(); if (window.Editor && Editor.cel) Editor.conclui();
+  const minha = ++vezRota;
   if (window.Assuntos) await Assuntos.flush();
+  await APP.flushUD();                              // o que se escreveu na lei que está aberta é gravado antes de sair dela
+  if (minha !== vezRota) return;
   if (m) { await APP.abreLei(m[1], m[2]); return; }
   /* #/etiquetas, #/etiquetas/<termo>, #/etiquetas/:<disciplina> e #/etiquetas/:<disciplina>/<termo> */
   const me = h.match(/^#\/etiquetas(?:\/:([\w-]+))?(?:\/(.*))?$/);
   if (me) { APP.inicio({ etq: me[2] || '', disc: me[1] || '' }); return; }
   const mg = h.match(/^#\/g\/([\w-]+)$/);
-  if (mg) { APP.grupo(mg[1]); return; }
+  if (mg) { APP.grupo(mg[1]); Lugar.volta(Lugar.doHistorico()); return; }
   if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
   if (/^#\/receber-stf/.test(h)) { APP.inicio(); Prec.receber('STF'); return; }
   if (/^#\/receber-sv/.test(h)) { APP.inicio(); Prec.receber('SV'); return; }
@@ -478,19 +531,22 @@ APP.docDe = async function (id) {
 APP.abreLei = async function (id, art) {
   if (!APP.leis[id]) { aviso('Lei não encontrada: ' + id, 'erro'); location.hash = '#/'; return; }
   /* as leis abertas por último (as 8 mais recentes), para voltar a elas da página inicial */
-  if (!(CFG.recentes || [])[0] || CFG.recentes[0] !== id) { CFG.recentes = [id, ...(CFG.recentes || []).filter(x => x !== id && APP.leis[x])].slice(0, 8); salvaCfg(); }
-  if (APP.leis[id].virtual && window.Assuntos) { await Assuntos.rota(art); return; }
+  if (!(CFG.recentes || [])[0] || CFG.recentes[0] !== id) { CFG.recentes = [id, ...(CFG.recentes || []).filter(x => x !== id && APP.leis[x])].slice(0, 8); salvaCfg(true); }
+  if (APP.leis[id].virtual && window.Assuntos) { await Assuntos.rota(art); Lugar.volta(Lugar.doHistorico()); return; }
   const mesma = APP.lei && APP.lei.id === id;
   if (!mesma) {
     carregando('Abrindo ' + APP.leis[id].nome + '…');
     try {
-      const doc = await APP.docDe(id);
-      APP.lei = Object.assign({}, doc, { id });
-      APP.ud = await APP.udDe(id);
+      const minha = vezRota;
+      const doc = await APP.docDe(id); if (window.Abas) Abas.leu(id);
+      const ud = await APP.udDe(id);
+      if (minha !== vezRota) return;                 // outro link foi aberto enquanto esta carregava
+      APP.lei = Object.assign({}, doc, { id }); APP.ud = ud; APP.artAtual = null;      // juntas: a lei e as anotações dela
       APP.desenhaLei();
     } catch (e) { carregando(); aviso('Não foi possível abrir a lei: ' + e.message, 'erro'); location.hash = '#/'; return; }
     carregando();
   }
+  if (Lugar.volta(Lugar.doHistorico())) return;       // ‹ voltar ou recarregar: o ponto exato em que estava
   if (art) APP.vaiPara(decodeURIComponent(art), !mesma); else if (!mesma) window.scrollTo(0, 0);
 };
 APP.cols = () => (APP.ud && APP.ud.cols) || CFG.cols;
@@ -611,31 +667,14 @@ APP.desenhaLei = function () {
     ${alterados.length ? `<p class="aviso-alt">O texto de ${alterados.length} ${alterados.length > 1 ? (lei.rotulo || 'artigos') : (lei.rotulo ? lei.rotulo.replace(/s$/, '') : 'artigo')} mudou na última atualização: ${alterados.slice(0, 30).map(k => `<a href="#/lei/${lei.id}/${encodeURIComponent(k)}">${esc((arts.find(a => a.id === k) || {}).r || k)}</a>`).join(', ')}${alterados.length > 30 ? '…' : ''}. A marca some quando você clica em “visto” no artigo. <button class="bt" id="bAltVisto">Marcar todos como vistos</button></p>` : ''}
   </section>`;
   h += `<div id="tab" style="--dc:${cor}"><div class="ln cab">${cols.map((c, i) => `<div class="c" data-ci="${i}"><span class="cn">${esc(APP.nomeCol(c))}</span><button class="cm" data-ci="${i}" title="Opções da coluna">⌄</button>${i < cols.length - 1 ? `<span class="rz" data-ci="${i}" title="Arraste para mudar a largura"></span>` : ''}</div>`).join('')}</div>`;
-  const ins = ud.ins || [];
-  const insDepois = {}, insAntes = {};
-  const idsLei = new Set(lei.linhas.filter(l => l.t !== 'h').map(l => l.id));
-  ins.forEach(x => {
-    const alvo = x.antes || x.depois;
-    if (alvo !== '_topo' && !idsLei.has(alvo)) { (insAntes['_topo'] = insAntes['_topo'] || []).push(x); return; } /* artigo que não existe mais: vai para o alto */
-    if (x.antes) (insAntes[x.antes] = insAntes[x.antes] || []).push(x); else (insDepois[x.depois] = insDepois[x.depois] || []).push(x);
-  });
-  const partes = [];
-  (insAntes['_topo'] || []).forEach(x => partes.push(APP.insHTML(x)));
-  if (ud.c._geral) partes.push(APP.linhaHTML({ t: 'x', id: '_geral', r: 'Visão geral' }, -1));
-  lei.linhas.forEach((l, i) => {
-    if (l.t !== 'h') (insAntes[l.id] || []).forEach(x => partes.push(APP.insHTML(x)));
-    partes.push(APP.linhaHTML(l, i));
-    if (l.t !== 'h') (insDepois[l.id] || []).forEach(x => partes.push(APP.insHTML(x)));
-  });
-  // anotações de artigos que deixaram de existir no texto atual
-  const ids = new Set(lei.linhas.map(l => l.id));
-  Object.keys(ud.orf || {}).forEach(k => { if (!ids.has(k)) partes.push(APP.linhaHTML({ t: 'x', id: k, r: ud.orf[k].r + ' (não existe mais no texto atual)', h: ud.orf[k].h || '' }, -1).replace('class="ln a', 'class="ln a orf')); });
+  const partes = APP.sequencia(lei, ud).map(x => x.ins ? APP.insHTML(x.ins) : x.orf ? APP.linhaHTML(x.l, -1).replace('class="ln a', 'class="ln a orf') : APP.linhaHTML(x.l, x.i));
   h += partes.join('') + '</div>';
   $('#main').innerHTML = h;
   const qL = $('#qLei'); if (qL) qL.placeholder = APP.ehTabelaPropria() ? 'Buscar nesta tabela' : 'Buscar nesta lei';
   APP.linhas = lei.linhas;
   if (window.Canetas) Canetas.pintaTudo();
   if (window.Vinc) Vinc.pinta();
+  Lugar.estima();
   APP.sumario();
   APP.observa();
   APP.mostraProgresso();
@@ -644,7 +683,7 @@ APP.desenhaLei = function () {
   const liga = (s, fn) => { const b = $(s); if (b) b.onclick = fn; };
   liga('#bLeiCols', () => Config.colunas(true));
   liga('#bLeiGeral', () => { if (!ud.c._geral) ud.c._geral = { an: '' }; APP.redesenhaMantendo(); setTimeout(() => { const c = $('#' + domId('_geral') + ' .c.ed'); if (c) Editor.edita(c); }, 60); });
-  liga('#bLeiMapa', () => Mapas.cria({ antes: '_topo' }));
+  liga('#bLeiMapa', () => Mapas.cria(null));
   liga('#bLeiImp', () => APP.imprimir());
   liga('#bPrecStj', () => Prec.abre(APP.lei.id));
   liga('#bNovoTema', () => APP.novoTema(APP.artAtual));
@@ -660,11 +699,35 @@ APP.desenhaLei = function () {
   if (lei.virtual && window.Assuntos) Assuntos.liga();
   if (window.PainelLei) PainelLei.reaplica();   // "só os artigos com a etiqueta" continua
 };
+/* tudo o que a tabela mostra, na ordem: títulos, artigos, linhas e mapas inseridos, visão geral e artigos que saíram do texto.
+   Uma linha inserida fica junto de um artigo (antes, depois) ou de um título (antesH, depoisH: a chave do título);
+   px é o artigo seguinte ao título, para ela não se perder se o título for excluído ou mudar no texto oficial. */
+APP.sequencia = function (lei, ud) {
+  const ls = lei.linhas, out = [], onde = {};
+  const poe = (k, x) => (onde[k] = onde[k] || []).push(x);
+  const ids = new Set(ls.filter(l => l.t !== 'h').map(l => l.id)); if (ud.c._geral) ids.add('_geral');
+  const ks = (ud.ins || []).some(x => x.antesH || x.depoisH) && window.Estr ? (ls.some(l => l.hk) ? ls.map(l => l.hk) : Estr.chaves(ls)) : [];
+  const hks = new Set(ks.filter(Boolean));
+  (ud.ins || []).forEach(x => {
+    if (x.antesH || x.depoisH) { const h = x.antesH || x.depoisH; if (hks.has(h)) poe((x.antesH ? 'aH ' : 'dH ') + h, x); else poe(x.px && ids.has(x.px) ? 'a ' + x.px : 'topo', x); return; }
+    const alvo = x.antes || x.depois;
+    poe(alvo === '_topo' || !ids.has(alvo) ? 'topo' : (x.antes ? 'a ' : 'd ') + alvo, x);      // artigo que não existe mais: vai para o alto
+  });
+  const tira = k => (onde[k] || []).forEach(x => out.push({ ins: x }));
+  tira('topo');
+  if (ud.c._geral) { tira('a _geral'); out.push({ l: { t: 'x', id: '_geral', r: 'Visão geral' }, i: -1 }); tira('d _geral'); }
+  ls.forEach((l, i) => { const [a, d] = l.t === 'h' ? ['aH ' + ks[i], 'dH ' + ks[i]] : ['a ' + l.id, 'd ' + l.id]; tira(a); out.push({ l, i }); tira(d); });
+  // anotações de artigos que deixaram de existir no texto atual
+  Object.keys(ud.orf || {}).forEach(k => { if (!ids.has(k)) out.push({ l: { t: 'x', id: k, r: ud.orf[k].r + ' (não existe mais no texto atual)', h: ud.orf[k].h || '' }, i: -1, orf: 1 }); });
+  return out;
+};
 APP.redesenhaMantendo = function () {
-  const y = window.scrollY; const at = APP.artAtual;
+  if (window.Editor && Editor.cel) Editor.conclui();            // o que se está escrevendo é gravado antes de a tabela ser refeita
+  const at = APP.artAtual, lug = Lugar.captura();
+  Lugar.guardaAlturas();
   APP.desenhaLei();
   if (CFG.qFiltra && Busca.termo && Busca.termo.length >= 2 && $('#qLei') && $('#qLei').value.trim() === Busca.termo) Busca.faz(Busca.termo, true); // filtro da busca continua
-  window.scrollTo(0, y); APP.artAtual = at; APP.marcaSumario(at);
+  Lugar.repoe(lug); APP.artAtual = at; APP.marcaSumario(at);
 };
 
 /* ---------------- sumário (como no Portal da Legislação) ---------------- */
@@ -730,7 +793,7 @@ APP.observa = function () {
   }, { rootMargin: `-${parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 54}px 0px -55% 0px` });
   $$('#tab .ln.a').forEach(el => obs.observe(el));
 };
-APP.lembra = deb(() => { if (APP.lei) { const l = APP.artAtual && APP.lei.linhas.find(x => x.id === APP.artAtual); CFG.ultima = { lei: APP.lei.id, art: APP.artAtual, r: l && l.r ? String(l.r).replace(/<[^>]+>/g, '').trim().slice(0, 40) : '' }; salvaCfg(); } }, 1200);
+APP.lembra = deb(() => { if (APP.lei) { const l = APP.artAtual && APP.lei.linhas.find(x => x.id === APP.artAtual); CFG.ultima = { lei: APP.lei.id, art: APP.artAtual, r: l && l.r ? String(l.r).replace(/<[^>]+>/g, '').trim().slice(0, 40) : '' }; salvaCfg(true); } }, 1200);
 APP.vaiPara = function (id, inicial) {
   let el = document.getElementById(domId(id));
   if (!el) {
@@ -741,14 +804,10 @@ APP.vaiPara = function (id, inicial) {
   if (!el) { aviso((APP.lei.rotulo === 'temas' ? 'Tema não encontrado nesta tabela: ' : APP.lei.rotulo === 'súmulas' ? 'Súmula não encontrada nesta tabela: ' : APP.lei.rotulo === 'enunciados' ? 'Enunciado não encontrado nesta tabela: ' : APP.lei.rotulo ? 'Não encontrado nesta tabela: ' : 'Artigo não encontrado nesta lei: ') + id, 'aviso'); return false; }
   if (el.classList.contains('fora')) { if (window.PainelLei) PainelLei.solta(true); Busca.filtro(false, false); } // escondida pelo filtro da busca ou da etiqueta
   if (el.classList.contains('rv') && !CFG.revogados) { document.body.classList.remove('sem-revogados'); }
-  const alvoY = () => el.getBoundingClientRect().top + window.scrollY - parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) - 46;
-  window.scrollTo(0, alvoY());
+  Lugar.fixa(el, () => parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 46);   // corrige enquanto as linhas de cima ganham a altura real
   el.classList.remove('alvo'); void el.offsetWidth; el.classList.add('alvo');
-  APP.artAtual = el.dataset.k; APP.marcaSumario(el.dataset.k);
+  APP.artAtual = el.dataset.k; APP.marcaSumario(el.dataset.k); APP.lembra();
   if (window.matchMedia('(max-width:1020px)').matches) document.body.classList.remove('sum-aberto');
-  // as linhas acima só ganham a altura real quando são desenhadas: corrige a posição algumas vezes
-  let n = 0; const corrige = () => { const y2 = alvoY(); if (Math.abs(y2 - window.scrollY) > 3) window.scrollTo(0, y2); if (++n < 6) requestAnimationFrame(() => setTimeout(corrige, 40)); };
-  requestAnimationFrame(corrige);
   void inicial;
   return true;
 };
@@ -804,7 +863,7 @@ document.addEventListener('pointerdown', e => {
   const ci = +rz.dataset.ci; const cols = JSON.parse(JSON.stringify(APP.cols()));
   const cab = $('#tab .ln.cab'); const cels = $$('.c', cab);
   const larg = cels.map(c => c.getBoundingClientRect().width);
-  const x0 = e.clientX;
+  const x0 = e.clientX, lug = Lugar.captura();
   const mover = ev => {
     const dx = ev.clientX - x0;
     const a = Math.max(48, larg[ci] + dx), b = Math.max(48, larg[ci + 1] - dx);
@@ -814,10 +873,10 @@ document.addEventListener('pointerdown', e => {
     cols.forEach((c, i) => { c.w = c.k === 'art' ? Math.round(novos[i]) : +(novos[i] / frTot * (cols.length - 1) * 2).toFixed(2); });
     void tot;
     const tpl = cols.map(c => c.k === 'art' ? Math.max(56, c.w) + 'px' : Math.max(0.3, c.w) + 'fr').join(' ');
-    document.documentElement.style.setProperty('--cols', tpl);
+    document.documentElement.style.setProperty('--cols', tpl); Lugar.repoe(lug, true);
   };
   const solta = () => {
-    window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', solta);
+    window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', solta); Lugar.estima(); Lugar.repoe(lug);
     if (APP.ud.cols) { APP.ud.cols = cols; APP.salvaUD(); } else { CFG.cols = cols; salvaCfg(); }
   };
   window.addEventListener('pointermove', mover); window.addEventListener('pointerup', solta);
@@ -858,9 +917,17 @@ APP.menuLinha = function (row, ancora) {
     itens.push({ ico: '🏷', t: l && l.og ? `Etiquetas desta linha (${nt}) — o assunto vem delas…` : nt ? `Etiquetas desta linha (${nt})…` : 'Pôr etiquetas nesta linha (palavras para achá-la depois)…', fn: () => Etq.edita(k) });
     itens.push('-');
   }
-  itens.push({ ico: '＋', t: 'Inserir linha de anotação abaixo', fn: () => APP.insereLinha(row, 'depois') });
-  itens.push({ ico: '＋', t: 'Inserir linha de anotação acima', fn: () => APP.insereLinha(row, 'antes') });
-  itens.push({ ico: '🗺', t: 'Inserir mapa mental abaixo', fn: () => Mapas.cria(APP.posicaoDe(row, 'depois')) });
+  if (!row.classList.contains('orf')) {
+    itens.push({ ico: '＋', t: 'Inserir linha de anotação acima', fn: () => APP.insereLinha(row, 'antes') });
+    itens.push({ ico: '＋', t: 'Inserir linha de anotação abaixo', fn: () => APP.insereLinha(row, 'depois') });
+    itens.push({ ico: '🗺', t: 'Inserir mapa mental abaixo', fn: () => Mapas.cria(row, 'depois') });
+  }
+  if (ehIns) {
+    itens.push('-');
+    itens.push({ ico: '↑', t: ehMapa ? 'Subir este mapa' : 'Subir esta linha', fn: () => APP.moveLinha(row, -1) });
+    itens.push({ ico: '↓', t: ehMapa ? 'Descer este mapa' : 'Descer esta linha', fn: () => APP.moveLinha(row, 1) });
+    itens.push({ ico: '↕', t: `Levar ${ehMapa ? 'este mapa' : 'esta linha'} para antes de outro artigo…`, fn: () => APP.moveMapa(k.slice(2)) });
+  }
   if (!ehMapa) {
     itens.push('-');
     const sp = ud.sp[k] || {};
@@ -894,7 +961,6 @@ APP.menuLinha = function (row, ancora) {
   if (ehIns || row.classList.contains('orf') || k === '_geral') {
     itens.push('-');
     if (ehIns && !ehMapa) itens.push({ ico: '✎', t: 'Dar um rótulo a esta linha', fn: () => { const v = prompt('Rótulo da linha (aparece na coluna do artigo):', (ud.c[k] || {}).rot || 'nota'); if (v != null) { ud.c[k] = ud.c[k] || {}; ud.c[k].rot = v.trim() || 'nota'; APP.salvaUD(); APP.redesenhaMantendo(); } } });
-    if (ehMapa) itens.push({ ico: '↕', t: 'Mudar este mapa de lugar (antes de outro artigo)…', fn: () => APP.moveMapa(k.slice(2)) });
     itens.push({ ico: '✕', t: ehMapa ? 'Excluir este mapa mental' : 'Excluir esta linha', fn: () => APP.excluiLinha(row) });
   }
   Menu.abre(itens, ancora);
@@ -1023,33 +1089,57 @@ APP.excluiTema = async function (k) {
   APP.lei = Object.assign({}, doc, { id: lei.id }); APP.redesenhaMantendo(); APP.sumario();
   aviso('Linha excluída.', 'ok');
 };
-APP.posicaoDe = function (row, lado) {
-  const k = row.dataset.k;
-  if (k.startsWith('u:')) { const x = APP.ud.ins.find(i => 'u:' + i.id === k); if (x) return x.antes ? { antes: x.antes, apos: x.id } : { depois: x.depois, apos: x.id }; }
-  if (k === '_geral') return { antes: '_topo' };
-  return lado === 'antes' ? { antes: k } : { depois: k };
+/* põe a linha ou o mapa inserido (ins) logo antes ou logo depois de uma linha da tabela (artigo, título, outra linha inserida ou visão geral) */
+APP.poeJunto = function (ins, row, lado) {
+  const ud = APP.ud, k = row.dataset.k, antes = lado === 'antes';
+  ud.ins = ud.ins.filter(x => x !== ins);
+  ['antes', 'depois', 'antesH', 'depoisH', 'px'].forEach(f => { delete ins[f]; });
+  if (ins.pk) ins.movido = 1;                       // mapa de pacote mudado de lugar: reimportar não o devolve
+  if (k.startsWith('u:')) {
+    const i = ud.ins.findIndex(x => 'u:' + x.id === k), x = ud.ins[i];
+    ['antes', 'depois', 'antesH', 'depoisH', 'px'].forEach(f => { if (x[f]) ins[f] = x[f]; });
+    ud.ins.splice(antes ? i : i + 1, 0, ins); return;
+  }
+  if (k.startsWith('h:')) {
+    const i = +k.slice(2), ls = APP.lei.linhas; const prox = ls.slice(i).find(l => l.t !== 'h');
+    ins[antes ? 'antesH' : 'depoisH'] = Estr.chave(i); if (prox) ins.px = prox.id;
+  } else ins[antes ? 'antes' : 'depois'] = k;
+  if (antes) ud.ins.push(ins); else ud.ins.unshift(ins);      // a mais próxima da linha: a última das de cima, a primeira das de baixo
 };
 APP.novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 APP.insereLinha = function (row, lado) {
-  const p = APP.posicaoDe(row, lado);
+  if (window.Editor && Editor.cel) Editor.conclui();
   const ins = { id: APP.novoId(), k: 'nota' };
-  if (p.antes) ins.antes = p.antes; else ins.depois = p.depois;
-  const ud = APP.ud;
-  if (p.apos) { const i = ud.ins.findIndex(x => x.id === p.apos); ud.ins.splice(lado === 'antes' ? i : i + 1, 0, ins); }
-  else if (lado === 'antes') ud.ins.push(ins); else { let j = -1; ud.ins.forEach((x, i) => { if (x.depois === p.depois) j = i; }); ud.ins.splice(j < 0 ? ud.ins.length : 0, 0, ins); }
-  APP.salvaUD(); APP.redesenhaMantendo();
-  setTimeout(() => { const r = $(`#tab .ln[data-k="u:${ins.id}"] .c.ed`); if (r) Editor.edita(r); }, 60);
+  APP.poeJunto(ins, row, lado); APP.salvaUD();
+  const nova = APP.elDe(APP.insHTML(ins));
+  Lugar.mantendo(() => { row[lado === 'antes' ? 'before' : 'after'](nova); });
+  Lugar.mostra(nova);
+  const cel = $('.c.ed', nova); if (cel) Editor.edita(cel);
+};
+APP.elDe = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+/* sobe ou desce uma linha ou um mapa inserido, passando por artigos e títulos */
+APP.moveLinha = function (row, d) {
+  const ins = APP.ud.ins.find(x => 'u:' + x.id === row.dataset.k); if (!ins) return;
+  if (window.Editor && Editor.cel) Editor.conclui();
+  let v = row; do v = d < 0 ? v.previousElementSibling : v.nextElementSibling; while (v && !v.classList.contains('cab') && !v.offsetParent);
+  if (!v || v.classList.contains('cab') || v.classList.contains('orf')) { aviso(d < 0 ? 'A linha já está no alto da tabela.' : 'A linha já está no fim da tabela.', 'aviso'); return; }
+  APP.poeJunto(ins, v, d < 0 ? 'antes' : 'depois'); APP.salvaUD();
+  const y = row.getBoundingClientRect().top;
+  v[d < 0 ? 'before' : 'after'](row);
+  Lugar.fixa(row, Math.min(Math.max(y, Lugar.teto() + 10), window.innerHeight - 160));
+  row.classList.remove('alvo'); void row.offsetWidth; row.classList.add('alvo');
 };
 APP.moveMapa = function (iid) {
   const ud = APP.ud; const ins = ud.ins.find(x => x.id === iid); if (!ins) return;
-  const v = prompt('Colocar o mapa antes de qual artigo? (ex.: 5, 1.358-A; deixe em branco para o alto da tabela)', '');
+  const v = prompt(`Colocar ${ins.k === 'mapa' ? 'o mapa' : 'esta linha'} antes de qual artigo? (ex.: 5, 1.358-A; deixe em branco para o alto da tabela)`, '');
   if (v == null) return;
   const alvo = APP.idDoArtigo(v);
   if (v.trim() && !alvo) { aviso('Artigo não encontrado nesta lei: ' + v, 'aviso'); return; }
-  delete ins.depois; ins.antes = alvo || '_topo'; ins.movido = 1;
+  ['depois', 'antesH', 'depoisH', 'px'].forEach(f => { delete ins[f]; }); ins.antes = alvo || '_topo'; if (ins.pk) ins.movido = 1;
   ud.ins = ud.ins.filter(x => x !== ins); ud.ins.push(ins);
   APP.salvaUD(); APP.redesenhaMantendo();
-  setTimeout(() => { const r = document.querySelector(`#tab .ln[data-k="u:${CSS.escape(iid)}"]`); if (r) r.scrollIntoView({ block: 'center' }); }, 80);
+  const r = document.querySelector(`#tab .ln[data-k="u:${CSS.escape(iid)}"]`);
+  if (r) { Lugar.fixa(r, () => Lugar.teto() + 60); r.classList.add('alvo'); }
 };
 /* "1,794", "1.794", "art. 1.358-A", "1358a", "5º, X", "ADCT 3" -> id do artigo ("1794", "1358-A", "5", "ADCT-3") */
 APP.normArt = function (v) {
@@ -1113,7 +1203,10 @@ APP.excluiLinha = function (row) {
   if (k.startsWith('u:')) { const id = k.slice(2); ud.ins = ud.ins.filter(x => x.id !== id); delete ud.mapas[id]; }
   delete ud.c[k]; delete ud.sp[k]; delete ud.orf[k];
   if (ud.tg && ud.tg[k] && window.Etq) Etq.esquece(APP.lei.id, k);
-  APP.salvaUD(); APP.redesenhaMantendo();
+  APP.salvaUD();
+  if (window.Editor && Editor.cel && row.contains(Editor.cel)) { Editor.cel.textContent = ''; Editor.conclui(); delete ud.c[k]; }
+  if (k.startsWith('u:')) { Lugar.mantendo(() => row.remove()); return; }
+  APP.redesenhaMantendo();
 };
 APP.mescla = function (k, a, b) {
   const ud = APP.ud; const c = ud.c[k] = ud.c[k] || {};
@@ -1163,7 +1256,8 @@ APP.copiaArtigo = function (id) {
 const Busca = { marcas: [], i: -1, termo: '' };
 Busca.limpa = function () {
   $$('#tab mark.bs').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
-  $$('#tab > .ln.fora, #sumLista a.fora').forEach(el => el.classList.remove('fora'));
+  if ($('#tab > .ln.fora')) Lugar.mantendo(() => { $$('#tab > .ln.fora').forEach(el => el.classList.remove('fora')); });
+  $$('#sumLista a.fora').forEach(el => el.classList.remove('fora'));
   Busca.marcas = []; Busca.i = -1; $('#qCont').textContent = '';
 };
 /* filtro: só as linhas em que o termo aparece (e os títulos delas) */
@@ -1230,8 +1324,7 @@ Busca.vai = function (d) {
   for (let d = m.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
   const row = APP.linhaDe(m);
   if (row && row.classList.contains('rv') && !CFG.revogados) document.body.classList.remove('sem-revogados');
-  const y = m.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3;
-  window.scrollTo({ top: y, behavior: 'smooth' });
+  Lugar.fixa(m, () => window.innerHeight / 3);
   const nl = CFG.qFiltra ? Busca.contaLinhas() : 0;
   $('#qCont').textContent = `${Busca.i + 1} de ${Busca.marcas.length}${CFG.qFiltra ? ` · ${nl} linha${nl === 1 ? '' : 's'}` : ''}`;
 };
@@ -1279,10 +1372,12 @@ APP.exportaWord = function () {
     });
     return d.innerHTML;
   };
-  lei.linhas.forEach(l => {
+  APP.sequencia(lei, ud).forEach(({ l, ins }) => {
+    if (ins && ins.k === 'mapa') { h += `<tr class="h"><td colspan="${cols.length}"><i>Mapa mental: ${esc((ud.mapas[ins.id] || {}).titulo || 'sem título')} (veja na plataforma)</i></td></tr>`; return; }
+    if (ins) { const c = ud.c['u:' + ins.id] || {}, sp = ud.sp['u:' + ins.id] || {}; let pula = 0; h += '<tr>' + cols.map((col, ci) => { if (pula) { pula--; return ''; } const n = sp[col.k] ? Math.min(sp[col.k], cols.length - ci) : 1; pula = n - 1; return `<td${n > 1 ? ` colspan="${n}"` : ''}>${col.k === 'art' ? `<i>${esc(c.rot || 'nota')}</i>` : semRec(c[col.k])}</td>`; }).join('') + '</tr>'; return; }
     if (l.t === 'h') { h += `<tr class="h"><td colspan="${cols.length}">${esc(l.x)}</td></tr>`; return; }
     const c = ud.c[l.id] || {};
-    h += '<tr>' + cols.map(col => col.k === 'art' ? `<td><b>${esc(l.r)}</b>${l.rb ? '<br><i>' + esc(l.rb) + '</i>' : ''}</td>` : col.k === 'txt' ? `<td>${c.txt != null ? c.txt : l.h}</td>` : `<td>${semRec(c[col.k])}</td>`).join('') + '</tr>';
+    h += '<tr>' + cols.map(col => col.k === 'art' ? `<td><b>${esc(l.r)}</b>${l.rb ? '<br><i>' + esc(l.rb) + '</i>' : ''}</td>` : col.k === 'txt' ? `<td>${c.txt != null ? c.txt : l.h || ''}</td>` : `<td>${semRec(c[col.k])}</td>`).join('') + '</tr>';
   });
   h += '</table></body></html>';
   const b = new Blob(['\ufeff' + h], { type: 'application/msword' });
@@ -1601,7 +1696,7 @@ APP.removePacote = async function (pid) {
 APP.ligaTopo = function () {
   $('#bSum').onclick = () => {
     if (window.matchMedia('(max-width:1020px)').matches) document.body.classList.toggle('sum-aberto');
-    else document.body.classList.toggle('sum-fechado');
+    else Lugar.mantendo(() => { document.body.classList.toggle('sum-fechado'); });
   };
   const rz = $('#sumRz');
   if (rz) {
@@ -1609,14 +1704,15 @@ APP.ligaTopo = function () {
       if (window.matchMedia('(max-width:1020px)').matches && !document.body.classList.contains('sum-aberto')) return;
       e.preventDefault(); rz.setPointerCapture(e.pointerId); document.body.classList.add('redim-sum');
       const x0 = e.clientX, w0 = $('#sum').getBoundingClientRect().width;
+      const lug = Lugar.captura();
       const max = () => Math.max(220, Math.min(620, Math.round(window.innerWidth * 0.5)));
-      const mover = ev => { const w = Math.max(170, Math.min(max(), Math.round(w0 + ev.clientX - x0))); document.documentElement.style.setProperty('--side', w + 'px'); CFG.sumW = w; };
+      const mover = ev => { const w = Math.max(170, Math.min(max(), Math.round(w0 + ev.clientX - x0))); document.documentElement.style.setProperty('--side', w + 'px'); CFG.sumW = w; Lugar.repoe(lug, true); };
       const solta = () => { rz.removeEventListener('pointermove', mover); rz.removeEventListener('pointerup', solta); rz.removeEventListener('pointercancel', solta); document.body.classList.remove('redim-sum'); salvaCfg(); };
       rz.addEventListener('pointermove', mover); rz.addEventListener('pointerup', solta); rz.addEventListener('pointercancel', solta);
     });
     rz.addEventListener('dblclick', () => { delete CFG.sumW; document.documentElement.style.removeProperty('--side'); salvaCfg(); aviso('Largura do sumário de volta ao padrão.', 'ok'); });
   }
-  $('#bSumX').onclick = () => { document.body.classList.remove('sum-aberto'); if (!window.matchMedia('(max-width:1020px)').matches) document.body.classList.add('sum-fechado'); };
+  $('#bSumX').onclick = () => { document.body.classList.remove('sum-aberto'); if (!window.matchMedia('(max-width:1020px)').matches) Lugar.mantendo(() => { document.body.classList.add('sum-fechado'); }); };
   $('#bAnt').onclick = () => APP.vizinho(-1);
   $('#bProx').onclick = () => APP.vizinho(1);
   $$('#sum .abas button').forEach(b => b.onclick = () => { abaSum = b.dataset.aba; $$('#sum .abas button').forEach(x => x.classList.toggle('on', x === b)); APP.sumario(); });
@@ -1631,9 +1727,7 @@ APP.ligaTopo = function () {
   const fonte = d => {
     const antes = CFG.fs || 15; CFG.fs = Math.max(12, Math.min(24, antes + d));
     if (CFG.fs === antes) { aviso(d > 0 ? 'A letra já está no tamanho máximo (24).' : 'A letra já está no tamanho mínimo (12).', 'aviso', 2200, 'fs'); return; }
-    const y = APP.artAtual && document.getElementById(domId(APP.artAtual));
-    document.documentElement.style.setProperty('--fs', CFG.fs + 'px'); salvaCfg();
-    if (y) requestAnimationFrame(() => y.scrollIntoView({ block: 'start' }) || window.scrollBy(0, -(parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 46)));
+    Lugar.mantendo(() => { document.documentElement.style.setProperty('--fs', CFG.fs + 'px'); Lugar.estima(); }); salvaCfg();
     aviso('Tamanho da letra: ' + CFG.fs, 'ok', 1800, 'fs');
   };
   $('#bFonteMenos').onclick = () => fonte(-1); $('#bFonteMais').onclick = () => fonte(1);

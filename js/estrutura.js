@@ -69,6 +69,12 @@ const Estr = window.Estr = (() => {
     itens.push({ ico: '✎', t: 'Editar este título (texto e nível)…', fn: () => E.edita(i) });
     itens.push({ ico: '＋', t: 'Inserir título acima…', fn: () => E.insere({ antesH: E.chave(i) }, l.n) });
     itens.push({ ico: '＋', t: 'Inserir título abaixo (dentro deste)…', fn: () => E.insere({ depoisH: E.chave(i) }, Math.min(6, l.n + 1)) });
+    const row = document.getElementById('h-' + i);
+    if (row) {
+      itens.push('-');
+      itens.push({ ico: '✎', t: 'Inserir linha de anotação abaixo deste título', fn: () => APP.insereLinha(row, 'depois') });
+      itens.push({ ico: '🗺', t: 'Inserir mapa mental abaixo deste título', fn: () => Mapas.cria(row, 'depois') });
+    }
     itens.push('-');
     if (mudou && !l.nova) itens.push({ ico: '↺', t: 'Voltar ao título original', fn: () => { const u = ud(); delete u.hd[E.chave(i)]; grava('Título original de volta.'); } });
     itens.push({ ico: '✕', t: l.nova ? 'Excluir este título (incluído por você)' : 'Excluir este título (os artigos ficam no título de cima)', fn: () => E.exclui(i) });

@@ -172,11 +172,15 @@ A.monta = async function (k) {
 A.salva = async function (v) {
   v = v || A.vista; if (!v) return;
   clearTimeout(v.t); v.t = 0;
-  const sujas = new Set();
+  const sujas = new Set(), mudadas = [];
   for (const l of v.linhas) {
     if (l.t !== 'a' || !l.og) continue;
     const s = snapLinha(v.ud, l.id); if (s === v.snap[l.id]) continue;
-    v.snap[l.id] = s; sujas.add(l.og);
+    v.snap[l.id] = s; sujas.add(l.og); mudadas.push(l);
+  }
+  /* cada linha mudada entra na versão que está gravada agora (outra aba ou o Google podem ter mudado a tabela) */
+  for (const id of sujas) A.uds[id] = await APP.udDe(id);
+  for (const l of mudadas) {
     const u = A.uds[l.og]; if (!u) continue;
     CAMPOS.forEach(F => {
       const x = v.ud[F] ? v.ud[F][l.id] : undefined;
@@ -222,7 +226,7 @@ A.abre = async function (k) {
   A.vista = v;
   APP.lei = { id: ID, virtual: true, k: v.k, linhas: v.linhas, rotulo: 'julgados', colNomes: A.colNomes, fonte: 'assuntos', epi: v.a ? v.a.disc + ' › ' + A.nomeCurto(v.a) : '', ementa: '', col: hoje() };
   APP.ud = v.ud; APP.artAtual = null;
-  if (v.a) { CFG.assAtual = v.k; CFG.assNome = v.a.nome; CFG.ultima = { lei: ID, art: '@' + v.a.nome }; salvaCfg(); }
+  if (v.a) { CFG.assAtual = v.k; CFG.assNome = v.a.nome; CFG.ultima = { lei: ID, art: '@' + v.a.nome }; salvaCfg(true); }
   APP.desenhaLei();
   if (window.matchMedia('(max-width:1020px)').matches) document.body.classList.remove('sum-aberto');
 };
@@ -258,9 +262,9 @@ A.rota = async function (art) {
 /* dados restaurados ou pacote importado com a tabela aberta: relê tudo, sem regravar o que estava na memória */
 A.recarrega = async function () {
   if (A.vista) clearTimeout(A.vista.t);
-  const k = APP.lei && APP.lei.k; const y = window.scrollY;
+  const k = APP.lei && APP.lei.k; const lug = Lugar.captura();
   A.uds = {}; A.vista = null; await A.indice(); A.own = await APP.udDe(ID);
-  await A.abre(k && A.idx.ass.has(k) ? k : null); window.scrollTo(0, y);
+  await A.abre(k && A.idx.ass.has(k) ? k : null); Lugar.repoe(lug);
 };
 /* índice das etiquetas: a linha daqui é a linha da tabela de origem */
 A.chaveIdx = function (k) {

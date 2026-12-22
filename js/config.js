@@ -47,7 +47,7 @@ Atualiza.comparaEMarca = async function (id, antigo, novo, fonte) {
     const une = (x, y) => { const v = (x || []).slice(); (y || []).forEach(t => { if (!v.some(z => semAcento(z) === semAcento(t))) v.push(t); }); return v; };
     if (ud.tg && ud.tg[k]) { ud.tg[b] = une(ud.tg[b], ud.tg[k]); delete ud.tg[k]; }
     Object.values(ud.tgPk || {}).forEach(o => { if (o[k]) { o[b] = une(o[b], o[k]); delete o[k]; } });
-    (ud.ins || []).forEach(x => { if (x.antes === k) x.antes = b; if (x.depois === k) x.depois = b; });
+    (ud.ins || []).forEach(x => { if (x.antes === k) x.antes = b; if (x.depois === k) x.depois = b; if (x.px === k) x.px = b; });
     migrou = true;
   });
   Object.keys(N).forEach(k => { if (!A[k]) nov.push(k); else if (semNotas(A[k].h) !== semNotas(N[k].h)) { alt.push(k); if (!corr) ud.alt[k] = hoje(); } });
@@ -332,9 +332,9 @@ ${window.Nuvem ? Nuvem.configHTML() : ''}
 };
 Config.ligaAparencia = function () {
   $('#cfTema').onchange = e => { CFG.tema = e.target.checked ? 'dark' : 'light'; document.documentElement.dataset.theme = CFG.tema; salvaCfg(); };
-  $('#cfFs').oninput = e => { CFG.fs = +e.target.value; $('#cfFsV').textContent = CFG.fs; document.documentElement.style.setProperty('--fs', CFG.fs + 'px'); salvaCfg(); };
+  $('#cfFs').oninput = e => { CFG.fs = +e.target.value; $('#cfFsV').textContent = CFG.fs; Lugar.mantendo(() => { document.documentElement.style.setProperty('--fs', CFG.fs + 'px'); if (APP.lei) Lugar.estima(); }); salvaCfg(); };
   $('#cfNotas').onchange = e => { CFG.notas = e.target.checked; document.body.classList.toggle('sem-notas', !CFG.notas); salvaCfg(); };
-  $('#cfRev').onchange = e => { CFG.revogados = e.target.checked; document.body.classList.toggle('sem-revogados', !CFG.revogados); salvaCfg(); };
+  $('#cfRev').onchange = e => { CFG.revogados = e.target.checked; Lugar.mantendo(() => { document.body.classList.toggle('sem-revogados', !CFG.revogados); }); salvaCfg(); };
 };
 Config.desenhaCols = function (daLei) {
   const box = $('#cfColsBox'); if (!box) return;

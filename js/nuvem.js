@@ -19,6 +19,14 @@ const Nuvem = window.Nuvem = (() => {
   est.base = est.base || {}; est.loc = est.loc || {}; est.apaga = est.apaga || {};
   const grava = () => { try { localStorage.setItem(LS, JSON.stringify(est)); } catch (e) { } };
   N.est = est;
+  /* o que outra aba registrou (o que mudou, o que já foi enviado, o acesso) */
+  const mescla = () => {
+    let o; try { o = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { return; }
+    ['loc', 'base'].forEach(f => Object.entries(o[f] || {}).forEach(([k, t]) => { if (t > (est[f][k] || 0)) est[f][k] = t; }));
+    Object.keys(o.apaga || {}).forEach(k => { if (!est.loc[k] || est.loc[k] <= (est.base[k] || 0)) { est.apaga[k] = 1; delete est.loc[k]; } });
+    Object.keys(o).forEach(f => { if (!['loc', 'base', 'apaga'].includes(f)) est[f] = o[f]; });
+  };
+  window.addEventListener('storage', e => { if (e.key === LS && e.newValue) { mescla(); if (N.desenha) N.desenha(); } });
 
   /* ================= salvamento local ================= */
   const S = { pend: 0, sujoT: 0, okT: 0, erro: '' };
@@ -31,16 +39,17 @@ const Nuvem = window.Nuvem = (() => {
     clearTimeout(tVigia);
     tVigia = setTimeout(async () => { if (S.sujoT && !S.pend) { try { if (window.Editor && Editor.cel) Editor.salva(); await APP.salvaUDJa(); } catch (e) { } S.sujoT = 0; desenha(); } }, 6000);
   };
-  const put0 = DB.put.bind(DB), del0 = DB.del.bind(DB);
+  const put0 = DB.put.bind(DB), del0 = DB.del.bind(DB), doDrive = new WeakSet();
   DB.put = async function (st, k, v) {
     const ch = chaveDe(st, k);
-    if (ch && !N.aplicando && v && typeof v === 'object') { if (st === 'ud') v.t = Date.now(); else v.st = Date.now(); }
+    const daqui = !(v && typeof v === 'object' && doDrive.has(v));      // falso quando é o que acabou de vir do Drive
+    if (ch && daqui && v && typeof v === 'object') { if (st === 'ud') v.t = Date.now(); else v.st = Date.now(); }
     if (st === 'kv' || (st === 'leis' && !ch)) return put0(st, k, v);     // índices e textos oficiais guardados: não são anotações suas
     const t0 = Date.now(); S.pend++; desenha();
     try { await put0(st, k, v); }
     catch (e) { S.pend--; S.erro = (e && e.message) || String(e); desenha(); throw e; }
     S.pend--; S.okT = Date.now(); S.erro = ''; if (t0 >= S.sujoT) S.sujoT = 0;
-    if (ch && !N.aplicando) { est.loc[ch] = st === 'ud' ? v.t : v.st; delete est.apaga[ch]; grava(); N.agenda(); }
+    if (ch && daqui) { est.loc[ch] = st === 'ud' ? v.t : v.st; delete est.apaga[ch]; grava(); N.agenda(); }
     desenha();
   };
   DB.del = async function (st, k) {
@@ -49,7 +58,10 @@ const Nuvem = window.Nuvem = (() => {
     if (ch && !N.aplicando) { delete est.loc[ch]; if (est.base[ch]) est.apaga[ch] = 1; grava(); N.agenda(); }
   };
   const salvaCfg0 = window.salvaCfg;
-  window.salvaCfg = function () { salvaCfg0(); if (!N.aplicando) N.agenda(); };
+  /* leve: só o lugar da leitura e coisas assim (última lei, abertas há pouco); vai junto na próxima sincronização, não provoca uma */
+  window.salvaCfg = function (leve) { salvaCfg0(); if (N.aplicando || leve === true) return; est.cfgT = CFG.regT; grava(); N.agenda(); };
+  const cfgT = () => est.cfgT != null ? est.cfgT : (CFG.regT || 0);
+  const levaLeves = () => { if ((CFG.regT || 0) > cfgT()) est.cfgT = CFG.regT; };
   document.addEventListener('input', e => { const t = e.target; if (t && t.closest && t.closest('[contenteditable="true"]')) N.marcaSujo(); }, true);
   const salvaUD0 = APP.salvaUD;
   APP.salvaUD = (...a) => { N.marcaSujo(); return salvaUD0(...a); };
@@ -69,7 +81,7 @@ const Nuvem = window.Nuvem = (() => {
     if (S.sujoT || S.pend) { try { if (window.Editor && Editor.cel) Editor.salva(); APP.salvaUDJa(); } catch (er) { } e.preventDefault(); e.returnValue = ''; }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { if (S.sujoT) { try { if (window.Editor && Editor.cel) Editor.salva(); APP.salvaUDJa(); } catch (e) { } } if (N.ligado() && pendentes()) N.sincroniza('saida'); }
+    if (document.visibilityState === 'hidden') { if (S.sujoT) { try { if (window.Editor && Editor.cel) Editor.salva(); APP.salvaUDJa(); } catch (e) { } } if (N.ligado()) { if (Date.now() - (est.ult || 0) > 60000) levaLeves(); if (pendentes()) N.sincroniza('saida'); } }
     else if (N.ligado() && Date.now() - (est.ult || 0) > 60000) N.sincroniza('volta');
   });
 
@@ -78,7 +90,7 @@ const Nuvem = window.Nuvem = (() => {
   const pendentes = () => {
     let n = Object.keys(est.apaga).length;
     Object.entries(est.loc).forEach(([ch, t]) => { if (t > (est.base[ch] || 0)) n++; });
-    if ((CFG.regT || 0) > (est.base.cfg || 0)) n++;
+    if (cfgT() > (est.base.cfg || 0)) n++;
     return n;
   };
   N.pendentes = pendentes;
@@ -158,7 +170,12 @@ const Nuvem = window.Nuvem = (() => {
   const baixa = async id => ungz(await (await api(`${API}/files/${id}?alt=media`)).blob());
   /* índice local (quando foi a última mudança de cada lei); na primeira vez, lido do aparelho */
   async function indiceLocal() {
-    if (est.locPronto) return;
+    if (est.locPronto) {
+      /* uma vez por dia, confere o registro com o que está gravado: nada fica sem ir para o Drive */
+      if (est.conf === hoje()) return;
+      let i = 0; for (const k of await DB.chaves('ud')) { const v = await DB.get('ud', k); if (v && (v.t || 1) > (est.loc['ud/' + k] || 0)) est.loc['ud/' + k] = v.t || 1; if (++i % 8 === 0) await new Promise(r => setTimeout(r, 0)); }
+      est.conf = hoje(); grava(); return;
+    }
     const ud = await DB.chaves('ud');
     for (const k of ud) { const v = await DB.get('ud', k); if (v) est.loc['ud/' + k] = v.t || 1; }
     for (const k of await DB.chaves('leis')) { if (sincLei(k)) { const v = await DB.get('leis', k); if (v) est.loc['lei/' + k] = v.st || 1; } }
@@ -228,8 +245,25 @@ const Nuvem = window.Nuvem = (() => {
   async function guardaSubstituida(ch, v) {
     try { const kv = (await DB.get('kv', 'nuvem-subst')) || {}; kv[ch + '@' + Date.now()] = { em: Date.now(), v }; const ks = Object.keys(kv).sort((a, b) => kv[b].em - kv[a].em); ks.slice(40).forEach(k => delete kv[k]); await put0('kv', 'nuvem-subst', kv); } catch (e) { }
   }
-  const editandoAqui = k => APP.lei && APP.lei.id === k && ((window.Editor && Editor.cel) || S.sujoT);
-  async function aplicaLocal(st, k, v) { N.aplicando = true; try { if (st === 'cfg') { const manter = {}; SO_AQUI.forEach(x => { if (x in CFG) manter[x] = CFG[x]; }); Object.assign(CFG, v, manter); salvaCfg0(); } else await DB.put(st, k, v); } finally { N.aplicando = false; } }
+  const editandoAqui = k => { const l = APP.lei; if (!l || !(l.id === k || (l.virtual && window.Assuntos && (k === Assuntos.ID || Assuntos.uds[k])))) return false; return (window.Editor && Editor.cel) || S.sujoT || APP.temPendente() || document.querySelector('#mapa-ed.on'); };
+  /* a lei aberta recebeu a versão nova: já na tela, para a próxima gravação partir dela */
+  const naTela = (tipo, k, v) => {
+    if (!APP.lei || APP.lei.virtual || APP.lei.id !== k) return;
+    if (tipo === 'lei') APP.lei = Object.assign({}, v.doc, { id: k }); else APP.ud = APP.acertaUD(Object.assign(udNovo(), v));
+    APP.redesenhaMantendo();
+  };
+  /* duas abas mudaram a mesma lei: junta as duas versões (sem saber quem mudou o quê: o que só uma tem, fica) */
+  N.juntaAbas = async function (id, daqui, fresco) {
+    const perdidos = []; const m = junta(unidades('ud', daqui), unidades('ud', fresco), {}, true, perdidos);
+    if (perdidos.length) await guardaSubstituida('ud/' + id, deUnidades('ud', new Map(perdidos)));
+    return deUnidades('ud', m);
+  };
+  const VOLATEIS = new Set(['$ultima', '$recentes', '$assAtual', '$assNome', '$qFiltra', '$mudou', '$assN']);
+  async function aplicaLocal(st, k, v) {
+    if (st !== 'cfg') { doDrive.add(v); await DB.put(st, k, v); return; }
+    N.aplicando = true;
+    try { const manter = {}; SO_AQUI.forEach(x => { if (x in CFG) manter[x] = CFG[x]; }); Object.assign(CFG, v, manter); salvaCfg0(); } finally { N.aplicando = false; }
+  }
 
   let rodando = false, denovo = false, tAg = 0;
   N.agenda = function (ms) {
@@ -241,8 +275,11 @@ const Nuvem = window.Nuvem = (() => {
     if (!N.ligado()) return;
     if (rodando) { denovo = true; return; }
     if (!(est.tok && est.texp > Date.now() + 60000)) { est.erro = 'reconectar'; desenha(); return; }
+    if (navigator.locks && !N.comTrava) {       // com várias abas abertas, uma sincroniza de cada vez
+      return navigator.locks.request('lt-nuvem', { ifAvailable: true }, async t => { if (!t) { N.agenda(20000); return; } mescla(); N.comTrava = true; try { await N.sincroniza(motivo); } finally { N.comTrava = false; } });
+    }
     rodando = true; est.erro = ''; N.prog = ''; desenha();
-    let recebidos = 0; const atual = {};
+    let recebidos = 0; if (motivo !== 'saida') levaLeves();
     try {
       await indiceLocal();
       await pasta();
@@ -253,19 +290,20 @@ const Nuvem = window.Nuvem = (() => {
         delete est.apaga[ch]; delete est.base[ch]; grava();
       }
       const decide = (ch, lt) => {
-        const r = rem[ch], bt = est.base[ch] || 0, rt = r ? r.t : 0;
+        const r = rem[ch], bt = est.base[ch] || 0, rt = r ? r.t : 0, br = ch === 'cfg' && est.cfgR != null ? est.cfgR : bt;
         if (r && !lt) return 'baixa';
         if (!r) return lt ? 'sobe' : '';
-        if (rt > bt && lt <= bt) return 'baixa';
-        if (lt > bt && rt <= bt) return 'sobe';
-        if (rt > bt && lt > bt) return 'junta';
+        if (rt > br && lt <= bt) return 'baixa';
+        if (lt > bt && rt <= br) return 'sobe';
+        if (rt > br && lt > bt) return 'junta';
         return '';
       };
       /* um registro: configurações ('cfg'), tabela sua ('lei/...') ou anotações de uma lei ('ud/...') */
       const um = async (ch) => {
         const tipo = ch === 'cfg' ? 'cfg' : ch.split('/')[0], k = ch === 'cfg' ? 'cfg' : ch.slice(ch.indexOf('/') + 1);
         const st = tipo === 'ud' ? 'ud' : tipo === 'lei' ? 'leis' : 'cfg';
-        const lt = tipo === 'cfg' ? (CFG.regT || 0) : (est.loc[ch] || 0);
+        const lt = tipo === 'cfg' ? cfgT() : (est.loc[ch] || 0);
+        const mudouAqui = () => tipo !== 'cfg' && (editandoAqui(k) || (est.loc[ch] || 0) !== lt);      // você escreveu nela enquanto baixava
         if (tipo === 'lei' && !rem[ch] && est.base[ch] && !(CFG.custom || []).some(x => x.id === k)) {      // tabela apagada no outro aparelho
           N.aplicando = true; try { await del0('leis', k); } finally { N.aplicando = false; }
           delete est.loc[ch]; delete est.base[ch]; grava(); return;
@@ -279,17 +317,18 @@ const Nuvem = window.Nuvem = (() => {
         if (d === 'sobe') {
           const v = await local(); if (!v) { delete est.loc[ch]; grava(); return; }
           const t = lt || Date.now();
-          const id = await sobe(ch, v, t, rem[ch] && rem[ch].id); rem[ch] = { id, t }; est.base[ch] = t; grava();
+          const id = await sobe(ch, v, t, rem[ch] && rem[ch].id); rem[ch] = { id, t }; est.base[ch] = t; if (tipo === 'cfg') { est.cfgR = t; if (est.cfgT == null) est.cfgT = t; } grava();
           if (tipo !== 'lei') guardaBase(ch, unidades(tipoU, v));
           return;
         }
         const vr = await baixa(rem[ch].id);
+        if (mudouAqui()) { denovo = true; return; }
         if (d === 'baixa') {
           await aplicaLocal(st, k, vr);
+          if (tipo === 'cfg') { est.cfgT = CFG.regT; est.cfgR = rem[ch].t; } else naTela(tipo, k, vr);
           if (tipo !== 'cfg') est.loc[ch] = rem[ch].t;
           est.base[ch] = tipo === 'cfg' ? CFG.regT : rem[ch].t; grava(); recebidos++;
           if (tipo !== 'lei') guardaBase(ch, unidades(tipoU, vr));
-          if (tipo !== 'cfg' && APP.lei && APP.lei.id === k) atual[tipo] = vr;
           return;
         }
         /* junta: os dois aparelhos mudaram desde a última vez */
@@ -298,23 +337,26 @@ const Nuvem = window.Nuvem = (() => {
           const localNovo = (vl && vl.st || 0) >= rem[ch].t;
           await guardaSubstituida(ch, localNovo ? vr : vl);
           if (localNovo) { const id = await sobe(ch, vl, lt, rem[ch].id); rem[ch] = { id, t: lt }; est.base[ch] = lt; }
-          else { await aplicaLocal(st, k, vr); est.loc[ch] = rem[ch].t; est.base[ch] = rem[ch].t; recebidos++; if (APP.lei && APP.lei.id === k) atual.lei = vr; }
+          else { await aplicaLocal(st, k, vr); est.loc[ch] = rem[ch].t; est.base[ch] = rem[ch].t; naTela('lei', k, vr); recebidos++; }
           grava(); return;
         }
         const base = (await DB.get('kv', 'nh:' + ch)) || {};
         const perdidos = [];
         const m = junta(unidades(tipoU, vl), unidades(tipoU, vr), base, lt >= rem[ch].t, perdidos);
         const vj = deUnidades(tipoU, m);
-        if (perdidos.length) await guardaSubstituida(ch, deUnidades(tipoU, new Map(perdidos)));
         const t = Date.now();
         if (tipo === 'ud') vj.t = t;
+        if (mudouAqui()) { denovo = true; return; }
         await aplicaLocal(st, k, vj);
+        if (tipo === 'ud') naTela('ud', k, vj);
+        const guardar = perdidos.filter(x => !VOLATEIS.has(x[0]));
+        if (guardar.length) await guardaSubstituida(ch, deUnidades(tipoU, new Map(guardar)));
         const tl = tipo === 'cfg' ? CFG.regT : t;
+        if (tipo === 'cfg') { est.cfgT = tl; est.cfgR = tl; }
         if (tipo !== 'cfg') est.loc[ch] = tl;
         const id = await sobe(ch, tipo === 'cfg' ? cfgParaDrive() : vj, tl, rem[ch].id); rem[ch] = { id, t: tl }; est.base[ch] = tl; grava();
         guardaBase(ch, unidades(tipoU, tipo === 'cfg' ? cfgParaDrive() : vj));
         recebidos++;
-        if (tipo === 'ud' && APP.lei && APP.lei.id === k) atual.ud = vj;
       };
       /* configurações primeiro (o registro das tabelas vem nelas), depois tabelas, depois anotações */
       await um('cfg');
@@ -328,11 +370,8 @@ const Nuvem = window.Nuvem = (() => {
       est.ult = Date.now(); est.erro = ''; N.prog = ''; grava();
       if (recebidos) {
         APP.montaLeis();
-        if (APP.lei && !APP.lei.virtual && (atual.ud || atual.lei)) {
-          if (atual.lei) APP.lei = Object.assign({}, atual.lei.doc, { id: APP.lei.id });
-          if (atual.ud) APP.ud = Object.assign(udNovo(), atual.ud);
-          APP.redesenhaMantendo();
-        } else if (!APP.lei) APP.paginaAtual();
+        if (APP.lei && APP.lei.virtual) { if (!editandoAqui(APP.lei.id)) await APP.recarregaUD(); }
+        else if (!APP.lei && ![...document.querySelectorAll('#main input[type=search]')].some(i => i.value || i === document.activeElement)) { const y = window.scrollY; APP.paginaAtual(); window.scrollTo(0, y); }      // não refaz a página enquanto você procura
         if (window.Vinc) Vinc.reconstroi();
         if (window.Etq) Etq.reconstroi();
         if (motivo !== 'auto') aviso(`Google Drive: ${recebidos} ${recebidos > 1 ? 'itens atualizados' : 'item atualizado'} com o outro aparelho.`, 'ok');
