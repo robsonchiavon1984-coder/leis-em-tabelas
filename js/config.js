@@ -10,7 +10,7 @@ const SITE = 'https://robsonchiavon1984-coder.github.io/leis-em-tabelas/';
 const Atualiza = {};
 /* converte o texto; se a norma inteira estiver riscada (revogada), mantém o texto e avisa */
 Atualiza.converte = function (html, id, op) {
-  const o = Object.assign({ adct: id === 'cf' }, op || {});
+  const o = Object.assign({ adct: id === 'cf', emenda: /^ecr?\d+$/.test(id || '') }, op || {});
   let linhas = Parser.parse(html, o); let aviso = '';
   if (!linhas.some(l => l.t === 'a')) { const l2 = Parser.parse(html, Object.assign({}, o, { manterDel: true })); if (l2.some(l => l.t === 'a')) { linhas = l2; aviso = 'No site oficial, todo o texto desta norma aparece riscado, o que costuma indicar revogação. Conferir a vigência antes de estudar.'; } }
   return { linhas, aviso };

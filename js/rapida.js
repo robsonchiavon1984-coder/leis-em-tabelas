@@ -38,10 +38,13 @@ const Rapida = window.Rapida = (() => {
     });
     return out.sort((a, b) => a.p - b.p).slice(0, max).map(x => x.e.l);
   };
+  /* "ec 45", "emenda constitucional nº 45", "ec 45/2004", "ecr 3" → a emenda */
+  const emenda = t => { const m = t.match(/^(?:(ecr|emenda(?:\s+constitucional)?\s+de\s+revisao)|ec|emenda(?:\s+constitucional)?)\s*(?:n[º°o.]*)?\s*(\d{1,3})(?:\s*\/\s*(?:\d{4}|\d{2})|\s+\d{4})?$/); return m ? existe((m[1] ? 'ecr' : 'ec') + +m[2]) : null; };
   /* "cc", "código civil", "lei 8.078", "súmulas do stj" → a lei (ou nada, se ambíguo) */
   const leiDe = (txt, filtro) => {
     const t = semAcento(txt).replace(/[.,;:]+$/, '').trim();
     if (!t) return null;
+    const ec = emenda(t); if (ec && (!filtro || filtro(APP.leis[ec]))) return APP.leis[ec];
     const sg = SIGLAS[t.replace(/\s+/g, '')];
     if (sg && existe(sg) && (!filtro || filtro(APP.leis[sg]))) return APP.leis[sg];
     return achaLeis(palavrasBusca(t), filtro ? 60 : 2).filter(l => !filtro || filtro(l))[0] || null;
@@ -52,8 +55,9 @@ const Rapida = window.Rapida = (() => {
   const irPara = q => {
     const t = semAcento(q).replace(/\s+/g, ' ').trim(); const out = [];
     const ir = (id, num, rot) => { if (existe(id)) out.push({ tipo: 'ir', ico: '→', lei: id, art: APP.leis[id].rotulo ? num.replace(/\./g, '') : num, t: `${rot} — ${APP.leis[id].nome}`, d: 'ir direto', fn: () => vai(id, num) }); };
-    let m;
-    if ((m = t.match(new RegExp('^(?:sumula\\s+vinculante|sv)\\s*n?\\.?\\s*' + NUM + '$')))) ir(TAB.sv, m[1], 'Súmula vinculante ' + m[1]);
+    let m; const ec = emenda(t);
+    if (ec) out.push({ tipo: 'ir', ico: '→', lei: ec, art: '', t: APP.leis[ec].nome, d: 'ir direto', fn: () => { location.hash = '#/lei/' + ec; } });
+    else if ((m = t.match(new RegExp('^(?:sumula\\s+vinculante|sv)\\s*n?\\.?\\s*' + NUM + '$')))) ir(TAB.sv, m[1], 'Súmula vinculante ' + m[1]);
     else if ((m = t.match(new RegExp('^(?:sumula|sum\\.?)\\s*n?\\.?\\s*' + NUM + '(?:\\s+(?:d[oa]\\s+)?(stj|stf|tjsc))?$')))) {
       const tb = { stj: TAB.sumSTJ, stf: TAB.sumSTF, tjsc: TAB.sumTJSC }[m[2]];
       if (tb) ir(tb, m[1], 'Súmula ' + m[1]); else { ir(TAB.sumSTJ, m[1], 'Súmula ' + m[1]); ir(TAB.sumSTF, m[1], 'Súmula ' + m[1]); }
@@ -68,6 +72,7 @@ const Rapida = window.Rapida = (() => {
       if ((m = t.match(new RegExp('^(?:art(?:igo)?s?\\.?\\s*)' + NUM + '\\s*,?\\s+(?:d[aoe]s?\\s+)?(.+)$')))) { num = m[1]; lei = leiDe(m[2]); }
       else if ((m = t.match(new RegExp('^(.+?)\\s*,?\\s+(art(?:igo)?s?\\.?\\s*)?' + NUM + '$')))) {
         num = m[3]; art = !!m[2];
+        const eca = !art && emenda(m[1]); if (eca) art = true;      // "ec 45 2": o art. 2º da EC 45
         const sig = SIGLAS[m[1].replace(/\s+/g, '')];
         lei = sig ? APP.leis[existe(sig)] : art ? leiDe(m[1]) : null;
         /* "código civil 186", "lei 8.245 5": o nome (ou o número) da lei e, depois, o artigo — se a frase inteira não for o nome de uma lei */
@@ -95,6 +100,7 @@ const Rapida = window.Rapida = (() => {
     const a = [
       { t: 'Página inicial', k: 'inicio home', ico: '⌂', fn: () => { location.hash = '#/'; } },
       { t: 'Todas as etiquetas, de A a Z', k: 'etiquetas tags', ico: '🏷', fn: () => { location.hash = '#/etiquetas'; } },
+      { t: 'Emendas constitucionais', k: 'emendas constitucionais ec reforma', ico: '📁', fn: () => { location.hash = '#/emendas'; } },
       { t: 'Configurações', k: 'configuracoes preferencias ajustes', ico: '⚙', fn: () => Config.abre() },
       { t: 'Importar anotações (pacote)', k: 'importar pacote anotacoes', ico: '⇪', fn: () => Config.abre('pacotes') },
       { t: 'Verificar atualizações do texto das leis', k: 'verificar atualizacoes atualizar', ico: '⟳', fn: () => Atualiza.verifica(true) },

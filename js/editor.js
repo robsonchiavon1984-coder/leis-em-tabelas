@@ -10,7 +10,7 @@ const ESTILOS_OK = ['color', 'background-color', 'text-align', 'font-weight', 'f
 Editor.limpaHTML = function (el, textoLei) {
   const c = el.cloneNode(true);
   c.querySelectorAll('mark.bs').forEach(m => m.replaceWith(...m.childNodes));
-  c.querySelectorAll('a.rem').forEach(a => a.replaceWith(...a.childNodes));   // links de remissão: postos só na hora de mostrar
+  c.querySelectorAll('a.rem, span.pon').forEach(a => a.replaceWith(...a.childNodes));   // links de remissão: postos só na hora de mostrar
   if (textoLei) c.querySelectorAll('mark.hl').forEach(m => m.replaceWith(...m.childNodes));
   c.querySelectorAll('script,style,meta,link,iframe,object,embed,input,button,select,textarea,svg').forEach(x => x.remove());
   for (const t of [...c.querySelectorAll('*')].reverse()) {

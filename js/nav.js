@@ -13,8 +13,16 @@ const Nav = window.Nav = (() => {
   /* disciplinas de uma área que têm alguma lei ou tabela, cada uma com as leis (a principal primeiro) */
   N.discs = g => APP.disc.filter(d => d.g === g).map(d => [d, APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1))]).filter(([, ls]) => ls.length);
   const areas = () => APP.GRUPOS.filter(([g]) => N.discs(g).length);
-  const rot = (d, ls) => { const tab = d.g === 'prec' || ls.every(l => l.pk); return `${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}`; };
+  const rot = (d, ls) => { const ec = window.Emendas && Emendas.conta(ls); if (ec) return ec; const tab = d.g === 'prec' || ls.every(l => l.pk); return `${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}`; };
   const qtd = l => l.virtual && !l.n ? 'por assunto' : `${(l.n || 0).toLocaleString('pt-BR')} ${l.rotulo ? (l.n === 1 ? l.rotulo.replace(/s$/, '') : l.rotulo) : 'art.'}`;
+  /* as linhas de uma disciplina: as leis, a pasta das emendas (Direito Constitucional) e as emendas, que só aparecem quando procuradas */
+  const itens = ls0 => {
+    const { ls, em } = APP.comPasta(ls0), li = (l, x) => `<li data-nome="${esc(x ? Emendas.nomeBusca(l) : semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (APP.ALCUNHAS[l.id] || '')))}"${x ? ' class="emd oculta"' : ''}><a href="#/lei/${esc(l.id)}" class="${l.id === ctx.lei ? 'on' : ''}"><span>${esc(l.nome)}</span><small>${qtd(l)}</small></a></li>`;
+    const hs = ls.map(l => li(l));
+    if (em.length) hs.splice(Emendas.lugar(ls), 0, `<li class="emd-p" data-nome="emendas constitucionais ec ecr"><a href="#/emendas" class="${ctx.pag === 'emendas' || em.some(l => l.id === ctx.lei) ? 'on' : ''}"><span>📁 Emendas constitucionais</span><small>${em.length} emendas</small></a></li>`);
+    return hs.join('') + em.map(l => li(l, 1)).join('');
+  };
+  const filtraItens = (box, v) => { const ps = palavrasBusca(v); $$('li', box).forEach(li => li.classList.toggle('oculta', ps.length ? !casaPalavras(li.dataset.nome.replace(/\./g, ''), ps) : li.classList.contains('emd'))); };
   let ctx = { pag: 'inicio' };
 
   /* ---------- barra do alto ---------- */
@@ -25,10 +33,10 @@ const Nav = window.Nav = (() => {
     const emLei = ctx.pag === 'lei';
     const gAt = ctx.g || (ctx.lei && (APP.discDe((APP.leis[ctx.lei] || {}).d) || {}).g) || '';
     nav.innerHTML = `<div class="nav-abas">${areas().map(([g]) =>
-      `<a href="#/g/${g}" class="nav-aba${g === gAt && (ctx.pag === 'grupo' || emLei) ? ' on' : ''}" style="--gc:${corG(g)}" title="${esc(nomeG(g))}"${g === gAt && ctx.pag === 'grupo' ? ' aria-current="page"' : ''}>${esc(curto(g))}</a>`).join('')}</div>`;
+      `<a href="#/g/${g}" class="nav-aba${g === gAt && (ctx.pag === 'grupo' || ctx.pag === 'emendas' || emLei) ? ' on' : ''}" style="--gc:${corG(g)}" title="${esc(nomeG(g))}"${g === gAt && ctx.pag === 'grupo' ? ' aria-current="page"' : ''}>${esc(curto(g))}</a>`).join('')}</div>`;
     const bt = $('#bDiscs');
     if (bt) { bt.classList.toggle('so-icone', emLei); bt.setAttribute('aria-expanded', 'false'); }
-    if (emLei) N.trilha(ctx.lei);
+    if (emLei) N.trilha(ctx.lei); else if (ctx.pag === 'emendas') N.trilha('cf', true);
   };
 
   /* ---------- menu "Disciplinas" ---------- */
@@ -41,6 +49,7 @@ const Nav = window.Nav = (() => {
   };
   const discAtual = () => {
     if (ctx.lei && APP.leis[ctx.lei]) return APP.leis[ctx.lei].d;
+    if (ctx.pag === 'emendas') return 'constitucional';
     if (ctx.g) { const on = $('#grLado a.on'); if (on) return on.dataset.d; const ds = N.discs(ctx.g); return ds.length ? ds[0][0].k : ''; }
     const ult = CFG.ultima && APP.leis[CFG.ultima.lei];   // na página inicial: a disciplina da última lei aberta
     return ult && APP.discDe(ult.d) ? ult.d : '';
@@ -66,9 +75,9 @@ const Nav = window.Nav = (() => {
       box.innerHTML = `<header><div><b>${esc(d.nome)}</b><small>${esc(nomeG(d.g))} · ${rot(d, ls)}</small></div>
           ${ls.length > 8 ? `<input type="search" class="nm-q" placeholder="Filtrar ${ls.every(l => l.pk || l.virtual) ? 'tabelas' : 'leis'} de ${esc(d.nome)}" autocomplete="off">` : ''}
           <a class="nm-etq" href="#/etiquetas/:${esc(d.k)}" title="As etiquetas desta disciplina, de A a Z">🏷 Etiquetas</a></header>
-        <ul>${ls.map(l => `<li data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (APP.ALCUNHAS[l.id] || '')))}"><a href="#/lei/${esc(l.id)}" class="${l.id === ctx.lei ? 'on' : ''}"><span>${esc(l.nome)}</span><small>${qtd(l)}</small></a></li>`).join('')}</ul>`;
+        <ul>${itens(ls)}</ul>`;
       const q = $('.nm-q', box);
-      if (q) q.oninput = () => { const ps = palavrasBusca(q.value); $$('li', box).forEach(li => li.classList.toggle('oculta', ps.length > 0 && !casaPalavras(li.dataset.nome.replace(/\./g, ''), ps))); };
+      if (q) q.oninput = () => filtraItens(box, q.value);
       const on = $('a.on', box); if (on) on.scrollIntoView({ block: 'nearest' });
     };
     $$('.nm-d', m).forEach(x => {
@@ -81,11 +90,11 @@ const Nav = window.Nav = (() => {
   };
 
   /* ---------- trilha na página da lei ---------- */
-  N.trilha = function (id) {
+  N.trilha = function (id, naLista) {
     const meta = APP.leis[id]; const el = $('#tSub'); if (!meta || !el) return;
     const d = APP.discDe(meta.d);
     if (!d) { el.textContent = ''; return; }
-    el.innerHTML = `<nav class="trilha" aria-label="Você está em"><a href="#/g/${esc(d.g)}" title="${esc(nomeG(d.g))}: ver a área">${esc(curto(d.g))}</a><span aria-hidden="true">›</span><button type="button" class="tr-d" title="Outras ${d.g === 'prec' ? 'tabelas' : 'leis'} de ${esc(d.nome)}" aria-haspopup="true">${esc(d.nome)} <b aria-hidden="true">▾</b></button></nav>`;
+    el.innerHTML = `<nav class="trilha" aria-label="Você está em"><a href="#/g/${esc(d.g)}" title="${esc(nomeG(d.g))}: ver a área">${esc(curto(d.g))}</a><span aria-hidden="true">›</span><button type="button" class="tr-d" title="Outras ${d.g === 'prec' ? 'tabelas' : 'leis'} de ${esc(d.nome)}" aria-haspopup="true">${esc(d.nome)} <b aria-hidden="true">▾</b></button>${naLista ? '' : window.Emendas && Emendas.eh(id) ? '<span aria-hidden="true">›</span><a href="#/emendas" title="Todas as emendas constitucionais">Emendas</a>' : ''}</nav>`;
     $('.tr-d', el).onclick = e => { e.stopPropagation(); N.pop(d.k, e.currentTarget); };
   };
   N.pop = function (k, alvo) {
@@ -97,14 +106,14 @@ const Nav = window.Nav = (() => {
     p.id = 'navPop'; p.className = 'vidro'; p.style.setProperty('--dc', d.cor);
     p.innerHTML = `<header><b>${esc(d.nome)}</b><small>${rot(d, ls)}</small></header>
       ${ls.length > 10 ? `<input type="search" class="nm-q" placeholder="Filtrar" autocomplete="off">` : ''}
-      <ul>${ls.map(l => `<li data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (APP.ALCUNHAS[l.id] || '')))}"><a href="#/lei/${esc(l.id)}" class="${l.id === ctx.lei ? 'on' : ''}"><span>${esc(l.nome)}</span><small>${qtd(l)}</small></a></li>`).join('')}</ul>
+      <ul>${itens(ls)}</ul>
       <footer><a href="#/g/${esc(d.g)}">Ver ${esc(nomeG(d.g))}</a><button type="button" class="np-outras">Outras disciplinas…</button></footer>`;
     document.body.appendChild(p);
     const r = alvo.getBoundingClientRect();
     p.style.left = Math.max(8, Math.min(r.left - 10, innerWidth - p.offsetWidth - 8)) + 'px';
     aberto = 'pop';
     const q = $('.nm-q', p);
-    if (q) { q.oninput = () => { const ps = palavrasBusca(q.value); $$('li', p).forEach(li => li.classList.toggle('oculta', ps.length > 0 && !casaPalavras(li.dataset.nome.replace(/\./g, ''), ps))); }; q.focus(); }
+    if (q) { q.oninput = () => filtraItens(p, q.value); q.focus(); }
     $('.np-outras', p).onclick = () => N.menu(k);
     p.addEventListener('click', e => { if (e.target.closest('a[href]')) N.fecha(); });
     const on = $('a.on', p); if (on) on.scrollIntoView({ block: 'nearest' });

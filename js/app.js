@@ -280,7 +280,7 @@ APP.especie = function (l) {
   const n = semAcento(l.nomeOrig || l.nome), m = n.match(/(\d[\d.]*)\s*\/\s*\d{4}/), num = m ? +m[1].replace(/\./g, '') : 0;
   if (l.id === 'cf' || l.id === 'cesc' || /^constituicao/.test(n)) return [0, l.id === 'cf' ? 0 : 1];
   const t = n.replace(/\b(?:sc|rs|cnj|tse|anatel|aneel|normativa)\b\s*/g, '');
-  const e = /^ec\b|^emenda/.test(t) ? 2 : /^lc\b|^lei complementar/.test(t) ? 3 : /^lei\b/.test(t) ? 4 : /^dl\b|^decreto-lei/.test(t) ? 5 : /^mp\b|^medida/.test(t) ? 6 : /^decreto\b/.test(t) ? 7 : /^(resolucao|provimento|recomendacao|portaria|instrucao|regimento)/.test(t) ? 8 : 9;
+  const e = /^ecr?\b|^emenda/.test(t) ? 2 : /^lc\b|^lei complementar/.test(t) ? 3 : /^lei\b/.test(t) ? 4 : /^dl\b|^decreto-lei/.test(t) ? 5 : /^mp\b|^medida/.test(t) ? 6 : /^decreto\b/.test(t) ? 7 : /^(resolucao|provimento|recomendacao|portaria|instrucao|regimento)/.test(t) ? 8 : 9;
   /* "Código Civil — Lei 10.406/2002", "Lei 9.503/1997 — Código de Trânsito Brasileiro" */
   if (e === 9 && / — (?:lei|dl|lc|decreto)\b/.test(n)) return [1, num];
   if (e !== 8 && / — codigo (?!estadual)/.test(n)) return [1, num];
@@ -325,6 +325,8 @@ APP.rota = async function () {
   if (me) { APP.inicio({ etq: me[2] || '', disc: me[1] || '' }); return; }
   const mg = h.match(/^#\/g\/([\w-]+)$/);
   if (mg) { APP.grupo(mg[1]); Lugar.volta(Lugar.doHistorico()); return; }
+  const mec = h.match(/^#\/emendas(?:\/(.*))?$/);
+  if (mec && window.Emendas) { await Emendas.pagina(mec[1] || ''); return; }
   if (/^#\/receber-stj/.test(h)) { APP.inicio(); Prec.receber(); return; }
   if (/^#\/receber-stf/.test(h)) { APP.inicio(); Prec.receber('STF'); return; }
   if (/^#\/receber-sv/.test(h)) { APP.inicio(); Prec.receber('SV'); return; }
@@ -345,16 +347,21 @@ APP.discsHTML = function (gs) {
     const ds = APP.disc.filter(d => d.g === g);
     let cards = '';
     ds.forEach(d => {
-      const ls = APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1));
+      const { ls, em } = APP.comPasta(APP.leisDaDisc(d.k).sort((a, b) => (a.d === d.k ? 0 : 1) - (b.d === d.k ? 0 : 1)));
       if (!ls.length && (!d.nova || d.pk)) return; // disciplina do catálogo (ou de pacote) ainda sem normas
       const tab = g === 'prec' || ls.every(l => l.pk);
-      cards += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}</small><a class="d-etq oculto" href="#/etiquetas/:${d.k}" title="Etiquetas de ${esc(d.nome)}, em ordem alfabética, com busca">🏷</a></header><ul>`;
+      cards += `<article class="disc" style="--dc:${d.cor}" data-d="${d.k}"><header><b>${esc(d.nome)}</b><small>${ls.length} ${tab ? 'tabela' : 'norma'}${ls.length === 1 ? '' : 's'}${em.length ? ` e ${em.length} emendas` : ''}</small><a class="d-etq oculto" href="#/etiquetas/:${d.k}" title="Etiquetas de ${esc(d.nome)}, em ordem alfabética, com busca">🏷</a></header><ul>`;
+      const lgP = em.length ? Emendas.lugar(ls) : -1, linhaP = em.length ? `<li class="emd-p" data-nome="emendas constitucionais ec ecr emenda de revisao"><a href="#/emendas"><span class="nm">📁 Emendas constitucionais</span><span class="tb">${em.length} emendas</span></a></li>` : '';
+      if (lgP === 0) cards += linhaP;
       ls.forEach((l, i) => {
         const r = l.virtual && window.Assuntos ? Assuntos.resumo() : (APP.resumo[l.id] || {});
         const pct = r.n ? Math.round(100 * r.e / r.n) : 0;
         cards += `<li class="${i >= 12 ? 'oculta' : ''}" data-nome="${esc(semAcento(l.nome + ' ' + l.id + ' ' + (l.epi || '') + ' ' + (l.ementa || '') + ' ' + d.nome + ' ' + (APP.ALCUNHAS[l.id] || '')))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}${l.d !== d.k ? ' <span class="tb">(principal em ' + esc((APP.discDe(l.d) || {}).nome || '') + ')</span>' : ''}</span>
           <span class="tb">${l.virtual && !l.n ? 'todas as tabelas, juntas por assunto' : `${(l.n || 0).toLocaleString('pt-BR')} ${l.rotulo ? esc(l.n === 1 ? l.rotulo.replace(/s$/, '') : l.rotulo) : 'art.'}`}${r.a ? ' · ' + r.a + ' anotados' : ''}${pct ? ' · ' + pct + '% estudado' : ''}</span><span class="pg"><b style="width:${pct}%"></b></span></a></li>`;
+        if (lgP === i + 1) cards += linhaP;
       });
+      /* as emendas só aparecem aqui quando são procuradas pelo nome, número ou assunto */
+      em.forEach(l => { cards += `<li class="oculta emd" data-nome="${esc(Emendas.nomeBusca(l))}"><a href="#/lei/${l.id}" title="${esc(l.epi || '')}"><span class="nm">${esc(l.nome)}</span><span class="tb">${l.n || 0} art.</span></a></li>`; });
       cards += `</ul>${ls.length > 12 ? `<button class="mais" data-d="${d.k}">mostrar todas (${ls.length})</button>` : ''}</article>`;
     });
     if (cards) h += `<section class="grupo" data-g="${g}"><h2>${esc(nome)}</h2><div class="discs">${cards}</div></section>`;
@@ -375,8 +382,10 @@ APP.resumoGrupo = function (g) {
   let e = 0, n = 0; ids.forEach(id => { const r = APP.resumo[id] || {}; e += r.e || 0; n += r.n || 0; });
   return { ds, nLeis: ids.size, pct: n ? Math.round(100 * e / n) : 0, tab: g === 'prec' || [...ids].every(id => (APP.leis[id] || {}).pk) };
 };
+/* as leis de uma disciplina e, à parte, as emendas constitucionais, quando são muitas (js/emendas.js) */
+APP.comPasta = ls => window.Emendas ? Emendas.separa(ls) : { ls, em: [] };
 APP.ligaDiscs = function (raiz) {
-  $$('.disc .mais', raiz).forEach(b => b.onclick = () => { const art = b.closest('.disc'); const ab = !art.classList.contains('aberta'); art.classList.toggle('aberta', ab); $$('li', art).forEach((li, i) => li.classList.toggle('oculta', !ab && i >= 12)); b.textContent = ab ? 'mostrar menos' : `mostrar todas (${$$('li', art).length})`; });
+  $$('.disc .mais', raiz).forEach(b => b.onclick = () => { const art = b.closest('.disc'); const ab = !art.classList.contains('aberta'); art.classList.toggle('aberta', ab); const lis = $$('li:not(.emd):not(.emd-p)', art); lis.forEach((li, i) => li.classList.toggle('oculta', !ab && i >= 12)); b.textContent = ab ? 'mostrar menos' : `mostrar todas (${lis.length})`; });
 };
 /* nomes pelos quais as leis são conhecidas e que não estão no nome nem na ementa (para a procura de lei) */
 APP.ALCUNHAS = {
@@ -399,7 +408,17 @@ APP.filtraDiscs = function (raiz, valor) {
   let tot = 0;
   $$('.disc', raiz).forEach(art => {
     let n = 0;
-    $$('li', art).forEach((li, i) => { const ok = !t || casaPalavras(li.dataset.nome.replace(/\./g, ''), ps); li.classList.toggle('oculta', !ok || (!t && i >= 12 && !art.classList.contains('aberta'))); if (ok) n++; });
+    $$('li:not(.emd):not(.emd-p)', art).forEach((li, i) => { const ok = !t || casaPalavras(li.dataset.nome.replace(/\./g, ''), ps); li.classList.toggle('oculta', !ok || (!t && i >= 12 && !art.classList.contains('aberta'))); if (ok) n++; });
+    /* a pasta das emendas: as achadas aparecem aqui (até 12); a pasta leva às outras */
+    const pasta = $('li.emd-p', art);
+    if (pasta) {
+      const ach = $$('li.emd', art).filter(li => { const ok = t && casaPalavras(li.dataset.nome.replace(/\./g, ''), ps); li.classList.add('oculta'); return ok; });
+      ach.slice(0, 12).forEach(li => li.classList.remove('oculta')); n += ach.length;
+      const mais = ach.length > 12, ok = !t || mais || casaPalavras(pasta.dataset.nome, ps); if (t && ok && !mais) n++;
+      pasta.classList.toggle('oculta', !ok);
+      $('a', pasta).setAttribute('href', mais ? '#/emendas/' + encodeURIComponent(valor.trim()) : '#/emendas');
+      $('.tb', pasta).textContent = mais ? `ver as ${ach.length} emendas achadas` : `${$$('li.emd', art).length} emendas`;
+    }
     art.classList.toggle('oculto', !!t && !n); tot += n;
   });
   /* na busca, cada lei aparece uma vez só: na disciplina principal dela, se ela também foi achada lá */
@@ -409,7 +428,7 @@ APP.filtraDiscs = function (raiz, valor) {
     tot = 0;
     $$('.disc', raiz).forEach(art => {
       let n = 0;
-      $$('li:not(.oculta)', art).forEach(li => { const id = $('a', li).getAttribute('href').slice(6); if ((APP.leis[id] || {}).d !== art.dataset.d && naPrincipal.has(id)) li.classList.add('oculta'); else n++; });
+      $$('li:not(.oculta)', art).forEach(li => { if (li.classList.contains('emd-p')) { n++; return; } const id = $('a', li).getAttribute('href').slice(6); if ((APP.leis[id] || {}).d !== art.dataset.d && naPrincipal.has(id)) li.classList.add('oculta'); else n++; });
       art.classList.toggle('oculto', !n); tot += n;
     });
   }
@@ -421,6 +440,7 @@ APP.nomeCurto = function (id) {
   const n = String((APP.leis[id] || {}).nome || id);
   const [a, b] = n.split(/\s+—\s+/);
   if (!b) return n.length > 34 ? n.slice(0, 32) + '…' : n;
+  if (window.Emendas && Emendas.eh(id)) return a;      // "EC 19/1998": há várias reformas com o mesmo nome
   const curto = /^(Lei|Decreto|DL|LC|EC|Resolução|Provimento)\b/i.test(a) && b.length <= 26 ? b : a;   // "Lei 9.307/1996 — Arbitragem" → "Arbitragem"; "CPC — Lei 13.105/2015" → "CPC"
   return curto.length > 34 ? curto.slice(0, 32) + '…' : curto;
 };
@@ -483,7 +503,7 @@ APP.inicio = function (opt) {
   if (window.Nav) Nav.atualiza({ pag: opt && opt.etq !== undefined ? 'etq' : 'inicio' });
 };
 /* redesenha a página que está aberta (inicial ou de uma área) */
-APP.paginaAtual = function () { const m = (location.hash || '').match(/^#\/g\/([\w-]+)$/); if (m) APP.grupo(m[1]); else if (/^#\/etiquetas/.test(location.hash || '')) APP.rota(); else APP.inicio(); };
+APP.paginaAtual = function () { const m = (location.hash || '').match(/^#\/g\/([\w-]+)$/); if (m) APP.grupo(m[1]); else if (/^#\/(?:etiquetas|emendas)/.test(location.hash || '')) APP.rota(); else APP.inicio(); };
 /* página de uma área: as disciplinas e as leis (ou as tabelas de precedentes) */
 APP.grupo = function (g) {
   const G = APP.GRUPOS.find(x => x[0] === g);
@@ -580,6 +600,7 @@ APP.abreLei = async function (id, art) {
     try {
       const minha = vezRota;
       const doc = await APP.docDe(id); const ud = window.Abas ? await Abas.le(id) : await APP.udDe(id);
+      if (window.Emendas) await Emendas.carrega();
       if (minha !== vezRota) return;                 // outro link foi aberto enquanto esta carregava
       APP.lei = Object.assign({}, doc, { id }); APP.ud = ud; APP.artAtual = null;      // juntas: a lei e as anotações dela
       APP.desenhaLei();
@@ -600,6 +621,11 @@ APP.aplicaCols = function () {
   const tpl = cols.map(c => c.k === 'art' ? Math.max(56, c.w) + 'px' : Math.max(0.3, c.w) + 'fr').join(' ');
   document.documentElement.style.setProperty('--cols', tpl);
 };
+/* o texto de uma linha da lei aberta, com os links das remissões e das emendas (o texto guardado não muda) */
+APP.textoLinha = function (l) {
+  const h = (APP.remAtual && APP.remAtual.html[l.id]) || l.h || '';
+  return window.Emendas && !APP.lei.virtual && !APP.lei.pk ? Emendas.veste(APP.lei.id, APP.lei.linhas, l, h) : h;
+};
 APP.linhaHTML = function (l, i) {
   const ud = APP.ud, cols = APP.cols();
   if (l.t === 'h') return `<div class="ln h n${l.n}${l.nova ? ' hn' : ''}${l.xo != null || l.no ? ' hed' : ''}" data-k="h:${i}" id="h-${i}"${l.xo != null ? ` title="Título editado. Original: ${esc(l.xo)}"` : l.nova ? ' title="Título incluído por você"' : ''}><div class="c">${esc(l.x)}</div>${APP.lei && !APP.lei.virtual ? '<button class="bMnH" title="Editar, inserir ou excluir título (ou dois cliques no título)" aria-label="Opções do título"></button>' : ''}</div>`;
@@ -617,11 +643,11 @@ APP.linhaHTML = function (l, i) {
     const cl = span > 1 ? ' sp' + span : '';
     if (col.k === 'art') {
       const st = ud.st[l.id] || 0;
-      cel += `<div class="c art${cl}"><div class="rot">${esc(l.r || '')}</div>${l.rb ? `<div class="rub${/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(l.rb) ? ' dt' : ''}">${esc(l.rb)}</div>` : ''}${l.og && window.Assuntos ? Assuntos.origemHTML(l) : ''}${window.Etq ? Etq.html(l.id) : ''}
+      cel += `<div class="c art${cl}"><div class="rot">${esc(l.r || '')}</div>${l.rb ? `<div class="rub${/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(l.rb) ? ' dt' : ''}">${esc(l.rb)}</div>` : ''}${l.og && window.Assuntos ? Assuntos.origemHTML(l) : ''}${window.Etq ? Etq.html(l.id) : ''}${window.Emendas && l.t === 'a' ? Emendas.selo(l) : ''}
         <div class="estr" title="Relevância">${[1, 2, 3].map(n => `<button data-st="${n}" class="${st >= n ? '' : 'v'}" title="${n} estrela${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
         <div class="ops">${l.t === 'a' ? `<label title="Marcar como estudado"><input type="checkbox" class="cEst"${ud.est[l.id] ? ' checked' : ''}></label>` : ''}<button class="bLer" title="Ler em voz alta a partir daqui">▶</button><button class="bMn" title="Mais opções">⋮</button></div></div>`;
     } else if (col.k === 'txt') {
-      cel += `<div class="c txt${cl}" data-k="txt">${c.txt != null ? c.txt : ((APP.remAtual && APP.remAtual.html[l.id]) || l.h || '')}</div>`;
+      cel += `<div class="c txt${cl}" data-k="txt">${c.txt != null ? c.txt : APP.textoLinha(l)}</div>`;
     } else {
       cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(APP.nomeCol(col))}…">${c[col.k] || ''}</div>`;
     }
@@ -662,6 +688,7 @@ APP.remDe = function (id, doc) {
 APP.desenhaLei = function () {
   const lei = APP.lei, meta = APP.leis[lei.id], ud = APP.ud;
   /* a estrutura com as suas mudanças (títulos e rótulos), por cima do texto guardado */
+  if (window.Emendas) Emendas.rubricas(lei);
   if (!lei.virtual && window.Estr) { if (!lei._orig) lei._orig = lei.linhas; lei.linhas = Estr.aplica(lei._orig, ud); }
   APP.remAtual = lei.virtual ? null : APP.remDe(lei.id, lei);
   const cor = APP.corLei(lei.id);
@@ -678,7 +705,7 @@ APP.desenhaLei = function () {
   const alterados = Object.keys(ud.alt).filter(k => arts.some(a => a.id === k));
   const cab = window.Estr ? Estr.cab(lei.id) : { epi: lei.epi, ementa: lei.ementa };
   let h = lei.virtual && window.Assuntos ? Assuntos.cab(lei, cor) : `<section class="cartao lei-cab" style="--dc:${cor}"><h1>${esc(meta.nome)}<button class="bt ico lei-ed" id="bLeiNome" title="Editar o nome, a ${lei.rotulo || APP.ehTabelaPropria() ? 'descrição' : 'epígrafe e a ementa'}" aria-label="Editar o nome"></button></h1>
-    ${cab.epi ? `<p class="epi">${esc(cab.epi)}</p>` : ''}${cab.ementa ? `<p class="ementa">${esc(cab.ementa)}</p>` : ''}
+    ${cab.epi ? `<p class="epi">${esc(cab.epi)}</p>` : ''}${cab.ementa ? `<p class="ementa">${esc(cab.ementa)}</p>` : ''}${window.Emendas ? Emendas.cab(lei) : ''}
     <div class="meta"><span>${arts.length} ${lei.rotulo || 'artigos'}${arts.filter(a => a.rv).length ? ` (${arts.filter(a => a.rv).length} revogados ou vetados)` : ''}</span>
     <span>· ${lei.pk ? 'material importado em pacote, versão de ' + dataBR(lei.col || meta.col) : 'texto oficial de ' + dataBR(lei.col || meta.col) + (lei.local ? ' (atualizado neste aparelho)' : '') + (Atualiza.conferida(lei.id) > (lei.col || meta.col || '') ? '; conferido no Portal em ' + dataBR(Atualiza.conferida(lei.id)) + ', sem mudança' : '')}</span>
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
@@ -788,9 +815,10 @@ APP.sumario = function () {
   const ir = $('#irArt'), ex = !ord ? 0 : arts.some(l => Prec.temasDa(l.r).includes(701)) ? 701 : (Prec.temasDa((arts.find(l => Prec.temasDa(l.r).length) || {}).r)[0] || 1);
   if (ir) ir.placeholder = !lei.rotulo ? 'Ir para o art. (ex.: 5, 1.358-A)' : lei.rotulo === 'temas' ? `Ir para o tema (ex.: ${ex || 701})` : lei.rotulo === 'súmulas' ? `Ir para a súmula (ex.: ${arts.some(l => Prec.temasDa(l.r).includes(13)) ? 13 : ex || 1})` : lei.rotulo === 'enunciados' ? `Ir para o enunciado (ex.: ${arts.some(l => Prec.temasDa(l.r).includes(13)) ? 13 : ex || 1})` : `Ir para (número ou rótulo)`;
   if (abaSum === 'etq' || abaSum === 'prec') { PainelLei.desenha(abaSum); return; }
-  const lk = l => `<a href="#/lei/${lei.id}/${encodeURIComponent(l.id)}" data-id="${esc(l.id)}" class="${l.rv ? 'rv' : ''}">${esc(l.r || l.id)}${ud.c[l.id] && Object.values(ud.c[l.id]).some(v => v) ? '<span class="an" title="tem anotação"></span>' : ''}${ud.est[l.id] ? '<span class="ok">✓</span>' : ''}</a>`;
+  const lk = l => `<a href="#/lei/${lei.id}/${encodeURIComponent(l.id)}" data-id="${esc(l.id)}" class="${l.rv ? 'rv' : ''}">${l.rb && window.Emendas && Emendas.eh(lei.id) ? `<span class="s-r">${esc(l.r || l.id)}</span><small class="s-rb">${esc(l.rb)}</small>` : esc(l.r || l.id)}${ud.c[l.id] && Object.values(ud.c[l.id]).some(v => v) ? '<span class="an" title="tem anotação"></span>' : ''}${ud.est[l.id] ? '<span class="ok">✓</span>' : ''}</a>`;
   let h = '';
-  if (abaSum === 'art') h = (ord ? arts.slice().sort(Prec.cmpRot) : arts).map(lk).join('');
+  if (abaSum === 'est' && window.Emendas && Emendas.eh(lei.id) && !lei.linhas.some(l => l.t === 'h')) h = Emendas.estrutura(lei.id, arts, lk);
+  else if (abaSum === 'art') h = (ord ? arts.slice().sort(Prec.cmpRot) : arts).map(lk).join('');
   else {
     const pilha = [{ n: 0, html: '' }];
     const fecha = () => { const t = pilha.pop(); pilha[pilha.length - 1].html += t.abre + t.html + '</div></details>'; };
@@ -843,7 +871,7 @@ APP.vaiPara = function (id, inicial) {
   if (!el) { aviso((APP.lei.rotulo === 'temas' ? 'Tema não encontrado nesta tabela: ' : APP.lei.rotulo === 'súmulas' ? 'Súmula não encontrada nesta tabela: ' : APP.lei.rotulo === 'enunciados' ? 'Enunciado não encontrado nesta tabela: ' : APP.lei.rotulo ? 'Não encontrado nesta tabela: ' : 'Artigo não encontrado nesta lei: ') + id, 'aviso'); return false; }
   if (el.classList.contains('fora')) { if (window.PainelLei) PainelLei.solta(true); Busca.filtro(false, false); } // escondida pelo filtro da busca ou da etiqueta
   if (el.classList.contains('rv') && !CFG.revogados) { document.body.classList.remove('sem-revogados'); }
-  Lugar.fixa(el, () => parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 46);   // corrige enquanto as linhas de cima ganham a altura real
+  Lugar.fixa((window.Emendas && Emendas.mira(el)) || el, () => parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topo')) + 46);   // corrige enquanto as linhas de cima ganham a altura real
   el.classList.remove('alvo'); void el.offsetWidth; el.classList.add('alvo');
   APP.artAtual = el.dataset.k; APP.marcaSumario(el.dataset.k); APP.lembra();
   if (window.matchMedia('(max-width:1020px)').matches) document.body.classList.remove('sum-aberto');

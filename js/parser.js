@@ -211,6 +211,7 @@
     return h;
   }
   function artReal(b) {
+    if (b.getAttribute('data-cit')) return false;   // artigo transcrito numa emenda constitucional
     if (!/^art\d/.test(b.getAttribute('id') || '') || !b.querySelector('span.rotulo')) return false;
     const t = textoBloco(b).replace(/\u00a0/g, ' ').replace(/^\s+/, '');
     return !!t && !'“"‘«'.includes(t[0]) && RE_ART.test(t);
@@ -458,13 +459,51 @@
     return ws(bs).length >= txt.length - 2;
   }
 
+  /* emenda constitucional: quais "Art. N" são dela (1, 2, 3... na ordem, e o artigo com letra incluído depois, "Art. 6º-A" da EC 41) e
+     quais são dos dispositivos que ela muda, transcritos com ou sem aspas ("Art. 72.", ECR 1; "Art. 156", EC 3). Os transcritos ficam
+     no artigo da emenda; o "Artigo único" vira linha própria (id "unico") */
+  const RE_ART_UNICO = /^\s*Art(?:igo|\.)?\s+[úu]nico\s*[.:\-–]?\s*/i;
+  function preparaEmenda(doc) {
+    const cands = [];
+    doc.querySelectorAll('p:not(.lt-antigo)').forEach(p => {
+      const t = textoBloco(p).replace(/\u00a0/g, ' ').replace(/^\s+/, '');
+      if (!t || '“"‘«\''.includes(t[0])) return;
+      const m = RE_ART.exec(t); if (!m) return;
+      const r = rotuloDe(m); cands.push({ p, id: r.id, n: parseInt(r.id, 10), suf: /-/.test(r.id), alt: !!p.closest('div.alteracao') });
+    });
+    // o texto da própria emenda dentro de um bloco de "texto alterado" (a página toda, na EC 4): não é transcrição
+    const doTexto = p => { for (let d = p.closest('div.alteracao'); d; d = d.parentElement && d.parentElement.closest('div.alteracao')) d.classList.remove('alteracao'); };
+    const un = cands.length && cands[0].n === 1 ? null : [...doc.querySelectorAll('p')].find(p => RE_ART_UNICO.test(p.textContent.replace(/\u00a0/g, ' ')));
+    if (un) doTexto(un);
+    let ult = 0; const donos = new Set();
+    cands.forEach((c, i) => {
+      if (c.suf ? !(c.n === ult && !c.alt) : c.n !== ult + 1) return;
+      if (c.alt && cands.slice(i + 1).some(d => d.id === c.id && !d.alt)) return;   // transcrito com o número que a emenda ainda vai usar
+      donos.add(c); if (!c.suf) ult = c.n;
+    });
+    cands.forEach(c => {
+      if (donos.has(c)) { c.p.setAttribute('id', 'art' + c.n); doTexto(c.p); return; }
+      c.p.removeAttribute('id'); c.p.setAttribute('data-cit', '1');
+    });
+  }
+
+  /* rótulos partidos nas emendas: "§ 3.</span>º" (EC 3, ECR 1), "X-</span>A –" (EC 142 e 143) */
+  const rotulosEmenda = h => h.replace(/<span class="r">([^<]*?§\s*\d+)\.?<\/span>\s*[º°]\.?/g, '<span class="r">$1º</span>')
+    .replace(/<span class="r">([^<]*?\b[IVXLC]+-)<\/span>([A-Z])\s*([-–])/g, '<span class="r">$1$2 $3</span>');
+
   function parse(html, opt) {
     opt = opt || {};
     notaFora = !!opt.centroEstilo;
-    const adctAuto = opt.adct !== false;
+    const adctAuto = opt.adct !== false && !opt.emenda;
     const doc = new DOMParser().parseFromString('<!DOCTYPE html><html><body>' + preHtml(html) + '</body></html>', 'text/html');
     if (opt.manterDel) { doc.querySelectorAll('del,s,strike').forEach(x => x.replaceWith(...x.childNodes)); doc.querySelectorAll('[style]').forEach(x => { if (/line-through/i.test(x.getAttribute('style'))) x.replaceWith(...x.childNodes); }); }
     if (opt.centroEstilo) artigoRiscado(doc);
+    // (emendas) o texto riscado — revogado ou com redação posterior — fica guardado, para entrar recolhido no fim do artigo
+    if (opt.emenda) doc.querySelectorAll('p').forEach(p => {
+      const ds = [...p.querySelectorAll('del')].filter(d => ws(d.textContent).length > 3); if (!ds.length) return;
+      const q = doc.createElement('p'); q.className = 'lt-antigo'; ds.forEach(d => { const c = doc.createElement('span'); c.innerHTML = d.innerHTML; q.append(...c.childNodes, doc.createTextNode(' ')); });
+      p.before(q);
+    });
     // dispositivo revogado: o texto antigo vem riscado; fica só o rótulo e a nota
     doc.querySelectorAll('p').forEach(p => {
       const dels = p.querySelectorAll('del,s,strike');
@@ -489,6 +528,15 @@
         if (m && notas && !ws(fora).replace(RE_NOTA_I, '').replace(RE_NOTA_FORA, '').replace(/[\s.;:,–\-]/g, '') && /revogad|vetad|suprimid/i.test(notas.join(' '))) p.textContent = (rotuloDaNota(m[1], notas.join(' ')) + ' ' + notas.join(' ')).trim();
       }
     });
+    // (emendas) o parágrafo todo riscado e a nota de revogação sozinha no de baixo ("§ 4º ..." + "(Revogado pela ECR nº 1)", EC 3, art. 2º)
+    if (opt.emenda) doc.querySelectorAll('p').forEach(p => {
+      const d = p.querySelector('del'), sp = d && d.querySelector('span.rotulo'), nx = p.nextElementSibling;
+      if (!sp || !nx || nx.tagName !== 'P' || nx.querySelector('span.rotulo') || !/^\(Revogad[oa][^()]*\)$/.test(ws(nx.textContent))) return;
+      let fora = ''; const w = doc.createTreeWalker(p, 4); let x; while ((x = w.nextNode())) if (!x.parentElement.closest('del')) fora += x.nodeValue;
+      if (ws(fora)) return;
+      const n = sp.cloneNode(true); n.textContent = ws(n.textContent).replace(/\.$/, '') + (/^\s*[º°]/.test(d.textContent.slice(d.textContent.indexOf(sp.textContent) + sp.textContent.length)) ? 'º' : '');
+      nx.prepend(n, doc.createTextNode(' '));
+    });
     // artigo inteiro riscado, com a nota de revogação ou de suspensão também riscada
     // (Lei 8.112, art. 23: "Execução suspensa pela RSF nº 46"): fica o rótulo e a nota
     const rotTx = sp => sp.textContent.replace(/\s+/g, '').replace(/\.$/, '');
@@ -509,6 +557,7 @@
     });
     doc.querySelectorAll('del,s,strike').forEach(x => x.remove());
     doc.querySelectorAll('[style]').forEach(x => { if (/line-through/i.test(x.getAttribute('style'))) x.remove(); });
+    if (opt.emenda) preparaEmenda(doc);
     const raiz = doc.body;
     const linhas = []; let cur = null, modo = 'pre', adct = false, pend = null, anexos = 0, aspas = false, nAspas = 0, pendRub = null;
     const ids = {};
@@ -524,7 +573,7 @@
       cur = null;
     };
     const unico = base => { let id = base, k = 2; while (ids[id]) id = base + '~' + (k++); ids[id] = 1; return id; };
-    let rubCand = null;
+    let rubCand = null, antigos = [];
     const bls = [...blocos(raiz)];
     /* título no meio de texto citado de outra norma: o fecho das aspas vem antes do próximo artigo da própria norma */
     // (fontes fora do Portal, curN: o próximo artigo, se não é o seguinte do próprio ato, também é do texto citado)
@@ -540,6 +589,12 @@
     for (let ib = 0; ib < bls.length; ib++) {
       let [kind, bl] = bls[ib];
       const candAnt = rubCand; rubCand = null;
+      while (antigos.length && cur && antigos[0][0] === cur.id) (cur.ant = cur.ant || []).push(antigos.shift()[1]);
+      if (opt.emenda && bl.nodeType === 1 && /\blt-antigo\b/.test(bl.getAttribute('class') || '')) {
+        const m = RE_ART.exec(bl.textContent.replace(/\u00a0/g, ' ')), id = m ? rotuloDe(m).id : null, h = limpa(bl);
+        if (id && !(cur && cur.id === id)) antigos.push([id, h]); else if (antigos.length) antigos.push([antigos[antigos.length - 1][0], h]); else if (cur) (cur.ant = cur.ant || []).push(h);
+        continue;
+      }
       if (modo === 'veto') continue;   // partes vetadas promulgadas depois, coladas no fim da página: o texto já está nos artigos da lei
       // títulos que o Portal pôs no bloco de texto alterado: são da própria lei, salvo se o artigo corrente altera outra norma
       if (kind === 'alth') kind = cur && RE_ALTERA.test(cur.h.replace(/<[^>]+>/g, ' ')) ? 'alt' : bl.tagName.toLowerCase();
@@ -558,6 +613,7 @@
       }
       if (kind === 'txt') { const t = ws(bl.nodeValue); if (cur && t) cur.h += '<p>' + t + '</p>'; continue; }
       let txt = ws(textoBloco(bl, kind === 'table'));
+      if (opt.emenda && /^Mesa\s+(?:da\s+C[âa]mara\s+dos\s+Deputado|do\s+(?:Senado|Congresso))/i.test(txt)) { modo = 'fim'; cur = null; continue; }   // assinaturas sem "Brasília, em..." antes (EC 43, 44, 55, 98, 99)
       txt = txt.replace(/^S (?=(?:e|ubse)[çc][ãa]o\b)/, 'S');   // "S eção IV", "S ubseção II" (Leis 13.140 e 12.462)
       txt = txt.replace(/(?<=[A-Za-zÀ-ú])(f[il]) (?=[a-zà-ú]{3,})/g, '$1');   // ligadura partida: "Confi dencialidade" (Lei 13.140)
       if (!txt && (kind !== 'table' || !bl.querySelector('img,td'))) continue;
@@ -580,6 +636,14 @@
         else { if (cur) cur.h += limpa(bl); if (fechaAspas(txt)) aspas = false; continue; }
       }
       if (abre && cur && cur.t === 'a') { cur.h += limpa(bl); aspas = !fechaAspas(txt); nAspas = 0; continue; }
+      // emenda constitucional: título, nome de seção e artigo dentro do texto são do que ela transcreve
+      if (opt.emenda && modo !== 'fim') {
+        const un = kind === 'p' && modo === 'pre' ? RE_ART_UNICO.exec(bl.textContent.replace(/\u00a0/g, ' ')) : null;
+        if (un) { cur = { t: 'a', id: unico('unico'), r: 'Artigo único', h: limpa(cortaChars(bl, un[0].length)) }; linhas.push(cur); modo = 'corpo'; continue; }
+        if (cur && modo === 'corpo' && !(kind === 'p' && !bl.getAttribute('data-cit') && rotuloArt(bl))) {
+          const t = limpa(bl); if (t) cur.h += /^h[1-6]$/.test(kind) ? '<p><b>' + t + '</b></p>' : t; continue;
+        }
+      }
       // (fontes fora do Portal: o nome da seção em negrito, logo depois de "Seção I", é o nome dela, não rubrica do artigo)
       // (Portal: o nome centralizado em negrito, logo depois de "Seção I" e da nota no lugar do nome, também é o nome da seção: Lei 11.343)
       // (e o nome em negrito logo depois do rótulo sozinho num parágrafo: "<b>Seção II</b>" + "<b>Da Empresa e do Empregador Doméstico</b>", Lei 8.212)
@@ -688,12 +752,14 @@
       const frag = limpa(bl); cur.h += frag;
       if (kind === 'p' && modo === 'corpo' && cur.t === 'a' && frag && pareceRubrica(txt)) rubCand = [cur, frag, txt];
     }
+    antigos.forEach(([id, h]) => { const l = linhas.find(x => x.id === id); if (l) (l.ant = l.ant || []).push(h); });
     const out = [], vistos = new Map();
     for (const l of linhas) {
       if (l.t === 'h') { out.push(l); continue; }
       let h = l.h;
       if (h && !h.startsWith('<')) h = '<p>' + h + '</p>';
       if (l.t === 'a') h = costura(h);
+      if (opt.emenda) h = rotulosEmenda(h).replace(/^(<p>)\s*[º°]\s*/, '$1');   // ("Art. 1.</span>º Os dispositivos", EC 3)
       h = marcaNotas(h);
       // "Art. 1º a Art. 8º (Revogado...)", "Art. 561 e Art. 562": o rótulo é dos dois (ou de todos)
       const mr = l.t === 'a' && String(l.r || '').startsWith('Art. ') ? h.match(/^<p>\s*(a|e)\s+Art(?:igo|\.)?\s*(\d{1,3}(?:\.\d{3})+|\d+)\s*([º°o])?(-[A-Z]{1,2})?\s*\.?\s*(?=<span class="nt">|<\/p>)/) : null;
@@ -706,6 +772,9 @@
         const resto = semRot.replace(/<[^>]+>/g, ' ').replace(/[\s.;:,–\-()]+/g, '');
         l.rv = (!resto || /^(Revogad[oa]s?|VETAD[OA]S?|Vetad[oa]s?|Suprimid[oa])+$/i.test(resto) || (RE_REVOGADO.test(puro) && puro.length < 120)) ? 1 : 0;
         // o mesmo artigo repetido, palavra por palavra, na página do Portal (Lei 9.636, art. 16): fica um só
+        // (emendas) artigo todo revogado: a nota uma vez só, e não em cada inciso
+        if (opt.emenda && l.rv && l.ant) { const ns = [...new Set((h.match(/<span class="nt">[^<]*<\/span>/g) || []).map(ws))]; if (ns.length === 1) h = '<p>' + ns[0] + '</p>'; }
+        if (l.ant) { l.h = h += '<details class="rec"><summary>Redação anterior</summary>' + rotulosEmenda(l.ant.join('')) + '</details>'; delete l.ant; }
         const chave = h.replace(/[ \t\r\n\u00a0]+/g, ''), base = l.id.split('~')[0];
         if (l.id.includes('~') && vistos.get(base) === chave) continue;
         if (!vistos.has(l.id)) vistos.set(l.id, chave);

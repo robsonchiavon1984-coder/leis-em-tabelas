@@ -83,7 +83,9 @@ Editor.dialogoLink = function (op) {
   const grupoDe = l => (APP.discDe(l.d) || {}).g || '';
   const areas = () => [...APP.GRUPOS].sort((a, b) => (a[0] === 'prec') - (b[0] === 'prec'));      // as leis antes dos precedentes
   const daArea = l => !area || grupoDe(l) === area || (l.tb || []).some(k => (APP.discDe(k) || {}).g === area);
-  const porEspecie = (ls, comDisc, k) => { let h = '', ult = null; APP.ordenaLeis(ls, k).forEach(l => { const e = APP.especie(l)[0]; if (e !== ult) { ult = e; h += `<div class="lk-esp">${esc(APP.ESPECIES[e])}</div>`; } h += item(l, comDisc ? nomeDisc(l) : ''); }); return h; };
+  /* as emendas constitucionais (muitas) ficam no fim da disciplina, numa pasta que abre com um toque */
+  const porEspecie = (ls0, comDisc, k) => { const { ls, em } = comDisc ? { ls: ls0, em: [] } : APP.comPasta(ls0); let h = '', ult = null; APP.ordenaLeis(ls, k).forEach(l => { const e = APP.especie(l)[0]; if (e !== ult) { ult = e; h += `<div class="lk-esp">${esc(APP.ESPECIES[e])}</div>`; } h += item(l, comDisc ? nomeDisc(l) : ''); }); if (em.length) h += `<button type="button" class="lk-disc lk-ec${abEC ? ' on' : ''}" aria-expanded="${abEC}"><i></i><span class="lk-t">Emendas constitucionais</span><small>${em.length}</small></button>${abEC ? em.map(l => item(l, '')).join('') : ''}`; return h; };
+  let abEC = false;
   const monta = () => {
     est.itens = []; est.ativo = -1; const t = q.value.trim(); let h = '';
     if (t) {
@@ -123,6 +125,7 @@ Editor.dialogoLink = function (op) {
     $('.lk-areas', dlg).innerHTML = [['', 'Todas'], ...gs].map(([k, n]) => `<button type="button" data-g="${esc(k)}" class="${k === area ? 'on' : ''}" aria-pressed="${k === area}">${esc(n)}</button>`).join('');
   };
   lista.onclick = e => {
+    const p = e.target.closest('.lk-ec'); if (p) { abEC = !abEC; const y = lista.scrollTop; monta(); lista.scrollTop = y; return; }
     const d = e.target.closest('.lk-disc');
     if (d) {
       aberta = aberta === d.dataset.d ? '' : d.dataset.d; monta();

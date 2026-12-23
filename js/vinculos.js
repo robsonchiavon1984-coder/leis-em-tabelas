@@ -197,7 +197,7 @@ async function conteudo(lista, alvoLei, alvoArts) {
       if (!doc) { try { doc = await APP.docDe(s.lei); } catch (e) { doc = null; } }
       const l = doc && doc.linhas.find(x => String(x.id) === String(s.k));
       const r = doc && APP.remDe(s.lei, doc);
-      h = l ? ((r && r.html[l.id]) || l.h || '') : '';
+      h = l ? ((r && r.html[l.id]) || l.h || '') : ''; if (window.Emendas) h = Emendas.pontos(h);
     }
     if (!h) continue;
     const box = document.createElement('div'); box.innerHTML = h;

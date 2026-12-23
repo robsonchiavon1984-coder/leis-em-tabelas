@@ -6,7 +6,8 @@ Endereço: https://robsonchiavon1984-coder.github.io/leis-em-tabelas/
 
 ## O que tem
 
-- 372 normas (códigos, leis, decretos, emendas, tratados, resoluções e leis estaduais) com o texto oficial do Portal da Legislação da Presidência da República, do CNJ, da ALESC, da ANATEL, da ANEEL e do TSE, recolhido em 17/12/2026.
+- 519 normas (códigos, leis, decretos, emendas, tratados, resoluções e leis estaduais) com o texto oficial do Portal da Legislação da Presidência da República, do CNJ, da ALESC, da ANATEL, da ANEEL e do TSE, recolhido em 17/12/2026 (as emendas constitucionais, em 23/12/2026).
+- Todas as emendas constitucionais (EC 1 a 143) e as seis emendas de revisão, numa página própria, dentro de Direito Constitucional: por data ou por artigo mudado, com busca por número, ano, assunto ou artigo. Na Constituição, cada nota de alteração leva ao trecho da emenda, e cada artigo mostra as emendas que o mudaram.
 - Leis que faltarem podem ser incluídas no próprio aplicativo: colando o texto da página oficial ou pelo favorito "Incluir no Leis em Tabelas".
 - Colunas padrão: Art. | Texto da lei | Anotações | Jurisprudência. As colunas podem ser renomeadas, incluídas, movidas e redimensionadas, para todas as leis ou só para uma.
 - Sumário à esquerda, como nas páginas novas do Portal da Legislação: lista de artigos (ou estrutura por títulos e capítulos), artigo atual destacado, "ir para o artigo", progresso de estudo.
@@ -31,4 +32,4 @@ O aplicativo importa pacotes locais (.json ou .json.gz) com anotações por arti
 
 ## Ferramentas
 
-A pasta `ferramentas/` guarda o conversor usado para gerar `dados/` a partir do HTML oficial (o mesmo algoritmo de `js/parser.js`, que roda no aparelho).
+A pasta `ferramentas/` guarda o conversor usado para gerar `dados/` a partir do HTML oficial (o mesmo algoritmo de `js/parser.js`, que roda no aparelho). `ferramentas/emendas.py` monta as emendas constitucionais e o quadro do que cada uma muda (`dados/emendas.json`).

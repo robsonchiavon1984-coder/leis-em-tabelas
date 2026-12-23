@@ -1,0 +1,219 @@
+# Rubrica dos artigos das emendas constitucionais que trazem regra própria (os que só alteram, revogam ou tratam da vigência
+# recebem a rubrica automaticamente, em js/emendas.js). Formato: emenda, artigo, rubrica.
+ec143 2 Demonstrativo da redução de despesa
+ec143 3 Incidente sobre precatórios: aplicação imediata
+ec143 4 Vedação de novas vinculações até 2030
+ec143 6 Compensação de renúncias de receita
+ec143 7 Atos anteriores à emenda
+ec142 2 Quadro das polícias municipais
+ec142 3 Profissionais da segurança ferroviária
+ec141 2 Vedação de redução salarial
+ec141 3 Convenções e acordos incompatíveis
+ec141 4 Jornadas já fixadas em até 40 horas
+ec141 5 Pequenas empresas: medidas transitórias
+ec141 6 Redução progressiva da jornada
+ec141 7 Ampliação da jornada diária por negociação
+ec141 8 Empregado com diploma e remuneração elevada
+ec141 9 Contratos da administração pública
+ec140 2 Cômputo do tempo de contribuição
+ec140 3 Aposentadoria no regime próprio: transição
+ec140 4 Aposentadoria no regime próprio: transição
+ec140 5 Aposentadoria por incapacidade permanente
+ec140 6 Aposentadoria no regime geral: transição
+ec140 7 Aposentadoria no regime geral: transição
+ec140 8 Benefício extraordinário pago pela União
+ec140 9 Agentes já aposentados
+ec140 10 Assistência financeira aos regimes próprios
+ec140 11 Recursos para o regime geral
+ec140 12 Regularização de vínculos precários
+ec140 13 Agentes indígenas de saúde e de saneamento
+ec136 4 Parcelamento de dívidas dos Municípios com a União
+ec136 5 Superávit financeiro dos fundos da União
+ec136 6 Base de cálculo do PIS/Pasep
+ec136 7 Fim do prazo do regime especial de precatórios
+ec136 8 Precatórios já inscritos
+ec135 3 Teto remuneratório: parcelas indenizatórias
+ec133 1 Objeto da emenda
+ec133 3 Cota racial em eleições anteriores
+ec133 4 Imunidade tributária dos partidos
+ec133 5 Refis dos partidos políticos
+ec133 6 Uso do fundo partidário para multas
+ec133 7 Alcance da emenda
+ec133 8 Dispensa do recibo eleitoral
+ec132 6 Repasses até a lei complementar
+ec132 7 Compensação pela substituição do IPI
+ec132 8 Cesta Básica Nacional de Alimentos
+ec132 9 Regimes diferenciados de tributação
+ec132 10 Serviços financeiros e operações com imóveis
+ec132 11 Contribuições substitutivas sobre a receita
+ec132 12 Fundo de Compensação de Benefícios Fiscais
+ec132 13 Valores do Fundo Nacional de Desenvolvimento Regional
+ec132 14 Custeio da instalação do Comitê Gestor do IBS
+ec132 15 Recursos fora dos limites de despesa
+ec132 16 ITCMD com elemento no exterior
+ec132 17 ITCMD: sucessões abertas após a emenda
+ec132 18 Projetos de lei a encaminhar
+ec132 19 Crédito presumido do setor automotivo
+ec132 20 Contribuição para o Pasep
+ec132 21 Ajuste de contratos anteriores
+ec127 4 Uso do Fundo Social para o piso da enfermagem
+ec126 3 Ampliação do teto de gastos em 2023
+ec126 4 Dispensa de limites para programas sociais
+ec126 5 Destinação da ampliação do orçamento
+ec126 6 Envio do novo regime fiscal
+ec126 7 Base de cálculo do teto de gastos
+ec126 8 Emendas do relator-geral ao orçamento de 2023
+ec125 2 Recursos especiais posteriores à emenda
+ec123 1 Objeto da emenda
+ec123 4 Biocombustíveis até a lei complementar
+ec123 5 Medidas do estado de emergência
+ec123 6 Gasolina e etanol com alíquota zero
+ec119 2 Vedação de sanções aos entes federados
+ec117 2 Uso de recursos não aplicados na participação feminina
+ec117 3 Anistia aos partidos
+ec114 4 Precatórios do Fundef: pagamento em parcelas
+ec114 5 Precatórios do Fundef: destinação à educação
+ec114 6 Comissão mista de exame dos precatórios
+ec114 7 Restituição de valores diferidos à União
+ec113 3 Atualização dos precatórios federais
+ec113 4 Teto de gastos: aplicação a partir de 2021
+ec113 5 Requisitórios já expedidos
+ec112 2 Implantação gradual do repasse
+ec111 2 Votos em mulheres e em candidatos negros
+ec111 3 Incorporação de partidos e estatutos
+ec111 4 Mandatos dos eleitos em 2022
+ec111 5 Início das novas datas de posse
+ec109 3 Auxílio emergencial residual
+ec109 4 Plano de redução de incentivos fiscais
+ec109 5 Superávit financeiro dos fundos públicos
+ec108 3 Prazo para a lei estadual do ICMS
+ec107 1 Novas datas das eleições de 2020
+ec107 2 Anterioridade eleitoral afastada
+ec106 1 Regime extraordinário
+ec106 2 Contratação simplificada
+ec106 3 Dispensa de limitações legais
+ec106 4 Regra de ouro
+ec106 5 Identificação das despesas
+ec106 6 Refinanciamento da dívida mobiliária
+ec106 7 Compra de títulos pelo Banco Central
+ec106 8 Contrapartidas das instituições financeiras
+ec106 9 Controle pelo Congresso Nacional
+ec106 10 Convalidação de atos
+ec105 2 Transferência mínima no primeiro ano
+ec104 4 Quadro das polícias penais
+ec103 3 Direito adquirido à aposentadoria e à pensão
+ec103 4 Servidor federal: transição por pontos
+ec103 5 Policiais e agentes: transição
+ec103 6 Rompimento do vínculo: aposentadorias anteriores
+ec103 7 Complementações de aposentadoria anteriores
+ec103 8 Abono de permanência
+ec103 9 Regimes próprios até a lei complementar
+ec103 10 Servidor federal: regra até a lei
+ec103 11 Alíquota da contribuição do servidor federal
+ec103 12 Sistema integrado de dados
+ec103 13 Incorporações já efetivadas
+ec103 14 Regime dos titulares de mandato eletivo
+ec103 15 Regime geral: transição por pontos
+ec103 16 Regime geral: transição por idade mínima progressiva
+ec103 17 Regime geral: pedágio de 50%
+ec103 18 Regime geral: transição da aposentadoria por idade
+ec103 19 Regime geral: tempo de contribuição até a lei
+ec103 20 Transição com pedágio de 100%
+ec103 21 Atividade especial: transição por pontos
+ec103 22 Aposentadoria da pessoa com deficiência
+ec103 23 Pensão por morte
+ec103 24 Acumulação de pensão e aposentadoria
+ec103 25 Tempo de contribuição fictício
+ec103 26 Cálculo dos benefícios
+ec103 27 Salário-família e auxílio-reclusão
+ec103 28 Alíquotas do segurado
+ec103 29 Contribuição abaixo do mínimo mensal
+ec103 30 Contribuições substitutivas anteriores
+ec103 31 Parcelamentos anteriores
+ec103 32 Contribuição social sobre o lucro dos bancos
+ec103 33 Previdência complementar dos entes públicos
+ec103 34 Extinção de regime próprio
+ec100 2 Percentual no primeiro ano
+ec100 3 Valor durante o teto de gastos
+ec98 2 Prazo para a regulamentação
+ec98 3 Prazo da opção pelo quadro em extinção
+ec98 4 Servidores do Amapá: vínculo com a União
+ec98 5 Carreiras de tributação e fiscalização
+ec98 6 Funções policiais
+ec98 7 Aposentados e pensionistas
+ec97 2 Fim das coligações a partir de 2020
+ec97 3 Cláusula de desempenho: transição até 2030
+ec91 1 Desfiliação sem perda do mandato
+ec86 3 Recursos do petróleo no mínimo da saúde
+ec84 2 Implantação gradual do repasse
+ec79 2 Servidores municipais dos ex-Territórios
+ec79 3 Enquadramento em cargos equivalentes
+ec79 4 Prazo para a regulamentação
+ec79 5 Opção pelo quadro em extinção
+ec79 6 Funções policiais
+ec79 7 Carreiras de tributação e fiscalização
+ec79 8 Aposentadorias e pensões mantidas pela União
+ec79 9 Vedação de pagamentos retroativos
+ec78 2 Dependentes dos seringueiros
+ec73 2 Prazo para a instalação dos tribunais
+ec70 2 Revisão das aposentadorias e pensões
+ec69 2 Princípios da Defensoria aplicáveis
+ec69 3 Comissões para adequar a legislação
+ec65 1 Nova denominação do capítulo
+ec62 3 Prazo para implantar o regime especial
+ec62 4 Volta ao regime do art. 100
+ec62 5 Cessões de precatórios convalidadas
+ec62 6 Compensações convalidadas
+ec59 6 Implantação progressiva até 2016
+ec55 2 Aplicação em 2007
+ec51 2 Contratação direta pelos entes federados
+ec47 2 Paridade dos proventos
+ec47 3 Aposentadoria do servidor: transição
+ec47 4 Teto remuneratório: parcelas indenizatórias
+ec45 3 Fundo de Garantia das Execuções Trabalhistas
+ec45 4 Extinção dos Tribunais de Alçada
+ec45 5 Instalação do CNJ e do CNMP
+ec45 6 Conselho Superior da Justiça do Trabalho
+ec45 7 Comissão mista para adequar a legislação
+ec45 8 Efeito vinculante das súmulas anteriores
+ec42 4 Adicionais estaduais em desacordo
+ec42 5 Benefícios ao setor de tecnologia da informação
+ec41 2 Aposentadoria do servidor: transição
+ec41 3 Direito adquirido à aposentadoria e à pensão
+ec41 4 Contribuição dos inativos e pensionistas
+ec41 5 Teto dos benefícios do regime geral
+ec41 6 Aposentadoria integral: transição
+ec41 6-A Aposentadoria por invalidez
+ec41 7 Paridade dos proventos
+ec41 8 Teto remuneratório até a fixação do subsídio
+ec41 9 Redução ao teto remuneratório
+ec33 4 ICMS-combustíveis: convênio provisório
+ec32 2 Medidas provisórias anteriores à emenda
+ec24 2 Mandato dos juízes classistas em exercício
+ec20 3 Direito adquirido à aposentadoria e à pensão
+ec20 4 Tempo de serviço como tempo de contribuição
+ec20 5 Paridade contributiva: prazo
+ec20 6 Previdência fechada patrocinada por ente público
+ec20 7 Prazo para os projetos de lei complementar
+ec20 11 Proventos acumulados com cargo: exceção
+ec20 12 Contribuições até as novas leis
+ec20 14 Teto dos benefícios do regime geral
+ec19 16 Nova denominação da seção
+ec19 25 Serviços públicos do Distrito Federal
+ec19 26 Revisão dos estatutos da administração indireta
+ec19 27 Lei de defesa do usuário de serviços públicos
+ec19 28 Estabilidade dos servidores em estágio probatório
+ec19 29 Adequação ao teto remuneratório
+ec19 30 Prazo para o projeto de lei de finanças públicas
+ec19 31 Servidores dos ex-Territórios
+ec19 33 Servidores não estáveis
+ec17 3 Repasse aos Municípios
+ec17 4 Efeitos retroativos
+ec17 5 Retroatividade do repasse
+ec9 3 Vedação de medida provisória
+ec8 2 Vedação de medida provisória
+ec3 2 Imposto sobre movimentação financeira
+ec3 3 Fim do adicional estadual do imposto de renda
+ec3 4 Fim do imposto municipal sobre combustíveis
+ec3 5 Emissão de títulos da dívida pública
+ec2 unico Plebiscito em 21 de abril de 1993

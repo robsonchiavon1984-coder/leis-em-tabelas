@@ -6,7 +6,7 @@
    (‹ volta à anterior). Clicar no link, como antes, vai até o artigo. */
 'use strict';
 (function () {
-const ZONAS = '#tab, #iniEtq, #dlgCorpo, #vpop, #sumLista .pl-pr';
+const ZONAS = '#tab, #iniEtq, #dlgCorpo, #vpop, #epop, #ecPag, .ec-cab, #sumLista .pl-pr';
 const pop = document.createElement('div'); pop.id = 'lpop'; pop.className = 'vidro';
 pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Prévia do link');
 document.body.appendChild(pop);
@@ -21,7 +21,7 @@ function alvoDe(a) {
   if (!meta || meta.virtual) return null;
   const art = decod(m[2]);
   if (art.startsWith('@') || art.startsWith('u:')) return null;
-  return { lei: m[1], art };
+  return { lei: m[1], art, cita: a.dataset.cita || '' };
 }
 const elegivel = a => a && a.closest(ZONAS) && !a.closest('[contenteditable="true"]') && !a.closest('#lpop') && alvoDe(a);
 
@@ -37,7 +37,7 @@ const vazio = h => !String(h || '').replace(/<(?!img)[^>]+>/g, '').replace(/&nbs
 async function conteudo(alvo) {
   const meta = APP.leis[alvo.lei];
   const d = await dados(alvo.lei);
-  const curto = APP.nomeCurto ? APP.nomeCurto(alvo.lei) : meta.nome;
+  const ec = window.Emendas && Emendas.eh(alvo.lei), curto = APP.nomeCurto && !ec ? APP.nomeCurto(alvo.lei) : meta.nome;
   if (!alvo.art) {
     const ed = (CFG.leiEd || {})[alvo.lei] || {};
     const epi = ed.epi != null ? ed.epi : d.epi, em = ed.ementa != null ? ed.ementa : d.ementa;
@@ -53,7 +53,10 @@ async function conteudo(alvo) {
   const cols = ((d.ud.cols) || CFG.cols || []).filter(x => x.k !== 'art' && x.k !== 'txt' && !vazio(c[x.k]));
   const cam = l ? APP.grupoDe(d.linhas, k).map(x => x[1]) : [];
   let corpo = '';
-  if (!vazio(txt)) corpo += `<div class="lp-txt${l && l.rv ? ' rv' : ''}">${txt}</div>`;
+  /* link para o trecho de uma emenda que mudou um artigo: só o trecho (o artigo da emenda pode ter dezenas) */
+  const trecho = alvo.cita && window.Emendas && c.txt == null && l ? Emendas.trecho(l.h, alvo.cita) : null;
+  if (trecho) corpo += `<p class="mini lp-tr">Trecho que trata deste artigo; “Abrir” mostra a emenda inteira.</p><div class="lp-txt">${Emendas.pontos(trecho)}</div>`;
+  else if (!vazio(txt)) corpo += `<div class="lp-txt${l && l.rv ? ' rv' : ''}">${window.Emendas ? Emendas.pontos(txt) : txt}</div>`;
   cols.forEach((col, i) => { corpo += `<details class="lp-nota"${!corpo && i === 0 ? ' open' : ''}><summary>${esc(col.n)}</summary><div class="lp-cel">${c[col.k]}</div></details>`; });
   if (!corpo) corpo = '<p class="mini">Sem texto nem anotação neste ponto.</p>';
   const rot = k === '_geral' ? 'Visão geral' : (l.r || k);
@@ -80,7 +83,7 @@ async function mostra(alvo, empilha) {
   catch (e) { h = { tit: (APP.leis[alvo.lei] || {}).nome || alvo.lei, ir: '#/lei/' + alvo.lei, corpo: `<p class="mini">Não foi possível carregar este conteúdo agora (${esc(e.message || 'erro')}). “Abrir” leva até lá.</p>` }; }
   if (minha !== vez) return;
   pop.innerHTML = `<div class="lp-cab">${pilha.length > 1 ? '<button type="button" class="lp-volta" title="Voltar à prévia anterior">‹</button>' : ''}<span class="lp-tit">${esc(h.tit)}</span>
-    <a class="lp-abrir" href="${esc(h.ir)}" title="Ir até lá (sai do ponto de leitura atual)">Abrir ↗</a><button type="button" class="lp-x" title="Fechar (Esc)" aria-label="Fechar">×</button></div>
+    <a class="lp-abrir" href="${esc(h.ir)}"${alvo.cita ? ` data-cita="${esc(alvo.cita)}"` : ''} title="Ir até lá (sai do ponto de leitura atual)">Abrir ↗</a><button type="button" class="lp-x" title="Fechar (Esc)" aria-label="Fechar">×</button></div>
     ${h.cam ? `<div class="lp-cam">${esc(h.cam)}</div>` : ''}<div class="lp-corpo">${h.corpo}</div>`;
   pop.scrollTop = 0;
   posiciona();

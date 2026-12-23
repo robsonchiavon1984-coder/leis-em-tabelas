@@ -54,8 +54,8 @@ const Lugar = window.Lugar = (() => {
   L.fixa = function (el, y, umaVez) {
     const minha = ++vez; const alvo = () => typeof y === 'function' ? y() : y;
     /* a linha é desenhada já: enquanto só tem a altura provável, uma linha comprida lida pelo meio ficaria fora da tela */
-    const linha = el.classList.contains('ln'), larga = () => { if (linha) el.style.contentVisibility = ''; if (preso && preso.vez === minha) preso = null; };
-    if (linha) el.style.contentVisibility = 'visible';
+    const linha = el.classList.contains('ln') ? el : el.closest('#tab > .ln'), larga = () => { if (linha) linha.style.contentVisibility = ''; if (preso && preso.vez === minha) preso = null; };
+    if (linha) linha.style.contentVisibility = 'visible';
     const vai = () => { const d = el.getBoundingClientRect().top - alvo(); if (Math.abs(d) <= 1) return false; const y0 = window.scrollY; window.scrollBy({ top: d, left: 0, behavior: 'instant' }); return Math.abs(window.scrollY - y0) > 1; };
     vai(); if (umaVez) { preso = null; requestAnimationFrame(() => setTimeout(larga, 60)); return; }
     preso = { vez: minha, el, alvo };

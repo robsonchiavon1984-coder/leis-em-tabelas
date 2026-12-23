@@ -58,6 +58,9 @@
   'rescnj165', 'rescnj484', 'rescnj615', 'rescnj427', 'reccnj134', 'reccnj98',
   /* Legislação Estadual de SC */
   'cesc', 'sclc339', 'sclc367', 'sclc413', 'sc6745', 'sclc412', 'sclc491', 'sclc465', 'sc10297', 'sc3938', 'sc13136', 'sc14675', 'sc16342', 'sc17492'];
+  /* Emendas constitucionais (a 103 e a 132 já estão acima); ao incluir uma nova no acervo, aumentar o número */
+  for (let i = 1; i <= 143; i++) if (i !== 103 && i !== 132) LEIS.push('ec' + i);
+  for (let i = 1; i <= 6; i++) LEIS.push('ecr' + i);
   const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(?:(?:\s?[º°]|o)(?![a-zà-ú]))?(?:\s*-\s*([A-Z]{1,2})(?![A-Za-zà-úÀ-Ú]))?`;
   const RE_REF = new RegExp(String.raw`\b([Aa]rts?\.(?=\s*\d)|[Aa]rtigos?(?=\s+\d))\s*` + NUM + String.raw`((?:(?:\s*,\s*(?:§\s*\d+\s?[º°o]?|[IVXLC]+)(?=\s*,))?\s*(?:,|\be\b|\bou\b|\ba\b|\baté\b)\s*` + NUM + String.raw`(?!\d)(?!\s*(?:\(|dias|mes|anos?\b|horas|por cento|%|vezes)))*)`, 'g');
   const RE_NUM = new RegExp(NUM, 'g');
