@@ -41,14 +41,14 @@ const Nuvem = window.Nuvem = (() => {
     tVigia = setTimeout(async () => { if (S.sujoT && !S.pend) { try { if (window.Editor && Editor.cel) Editor.salva(); await APP.salvaUDJa(); } catch (e) { } S.sujoT = 0; desenha(); } }, 6000);
   };
   const put0 = DB.put.bind(DB), del0 = DB.del.bind(DB), doDrive = new WeakSet();
-  DB.put = async function (st, k, v) {
+  DB.put = async function (st, k, v, esperada) {
     const ch = chaveDe(st, k);
     const daqui = !(v && typeof v === 'object' && doDrive.has(v));      // falso quando é o que acabou de vir do Drive
     if (ch && daqui && v && typeof v === 'object') { if (st === 'ud') v.t = Date.now(); else v.st = Date.now(); }
     if (st === 'kv' || (st === 'leis' && !ch)) return put0(st, k, v);     // índices e textos oficiais guardados: não são anotações suas
     const t0 = Date.now(); S.pend++; desenha();
-    try { await put0(st, k, v); }
-    catch (e) { S.pend--; S.erro = (e && e.message) || String(e); desenha(); throw e; }
+    try { await put0(st, k, v, esperada); }
+    catch (e) { if (e && e.conflito) { S.pend--; desenha(); throw e; } S.pend--; S.erro = (e && e.message) || String(e); desenha(); throw e; }
     S.pend--; S.okT = Date.now(); S.erro = ''; if (t0 >= S.sujoT) S.sujoT = 0;
     if (ch && daqui) { est.loc[ch] = st === 'ud' ? v.t : v.st; delete est.apaga[ch]; grava(); N.agenda(); }
     desenha();
@@ -249,8 +249,8 @@ const Nuvem = window.Nuvem = (() => {
     return deUnidades('ud', m);
   };
   const VOLATEIS = new Set(['$ultima', '$recentes', '$assAtual', '$assNome', '$qFiltra', '$mudou', '$assN']);
-  async function aplicaLocal(st, k, v) {
-    if (st !== 'cfg') { doDrive.add(v); await DB.put(st, k, v); return; }
+  async function aplicaLocal(st, k, v, esperada) {
+    if (st !== 'cfg') { doDrive.add(v); await DB.put(st, k, v, esperada); return; }
     N.aplicando = true;
     try { const manter = {}; SO_AQUI.forEach(x => { if (x in CFG) manter[x] = CFG[x]; }); Object.assign(CFG, v, manter); salvaCfg0(); } finally { N.aplicando = false; }
   }
@@ -301,7 +301,8 @@ const Nuvem = window.Nuvem = (() => {
         }
         let d = decide(ch, lt);
         if (!d) return;
-        if (d === 'baixa' && !lt && tipo !== 'cfg' && await DB.get(st, k)) d = 'junta';      // existe aqui também (sem registro de quando mudou): junta, não substitui
+        const ver = tipo === 'ud' && d !== 'sobe' ? await DB.verDe(k) : undefined;      // se alguém gravar esta lei daqui até o fim, nada é posto por cima
+        if (d === 'baixa' && tipo !== 'cfg') { const cur = await DB.get(st, k); if (cur && (!lt || (tipo === 'ud' && (cur.t || 0) > lt))) d = 'junta'; }      // existe aqui também (sem registro de quando mudou) ou acabou de mudar noutra aba: junta, não substitui
         if (d !== 'sobe' && tipo !== 'cfg' && editandoAqui(k)) { denovo = true; return; }      // você está escrevendo nela: fica para a próxima
         const local = () => tipo === 'cfg' ? cfgParaDrive() : DB.get(st, k);
         const tipoU = tipo === 'cfg' ? 'cfg' : 'ud';
@@ -321,7 +322,7 @@ const Nuvem = window.Nuvem = (() => {
         const vr = await baixa(rem[ch].id, ch, tipo === 'lei' ? '' : tipoU);
         if (mudouAqui()) { denovo = true; return; }
         if (d === 'baixa') {
-          await aplicaLocal(st, k, vr);
+          try { await aplicaLocal(st, k, vr, ver); } catch (e) { if (e.conflito) { denovo = true; return; } throw e; }
           if (tipo === 'cfg') { est.cfgT = CFG.regT; est.cfgR = rem[ch].t; } else naTela(tipo, k, vr);
           if (tipo !== 'cfg') est.loc[ch] = rem[ch].t;
           est.base[ch] = tipo === 'cfg' ? CFG.regT : rem[ch].t; grava(); recebidos++;
@@ -345,7 +346,7 @@ const Nuvem = window.Nuvem = (() => {
         const t = Date.now();
         if (tipo === 'ud') vj.t = t;
         if (mudouAqui()) { denovo = true; return; }
-        await aplicaLocal(st, k, vj);
+        try { await aplicaLocal(st, k, vj, ver); } catch (e) { if (e.conflito) { denovo = true; return; } throw e; }
         if (tipo === 'ud') naTela('ud', k, vj);
         const guardar = perdidos.filter(x => !VOLATEIS.has(x[0]));
         if (guardar.length) await guardaSubstituida(ch, deUnidades(tipoU, new Map(guardar)));

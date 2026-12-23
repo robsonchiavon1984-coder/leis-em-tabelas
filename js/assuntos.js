@@ -179,14 +179,17 @@ A.salva = async function (v) {
     v.snap[l.id] = s; sujas.add(l.og); mudadas.push(l);
   }
   /* cada linha mudada entra na versão que está gravada agora (outra aba ou o Google podem ter mudado a tabela) */
-  for (const id of sujas) A.uds[id] = await APP.udDe(id);
-  for (const l of mudadas) {
-    const u = A.uds[l.og]; if (!u) continue;
-    CAMPOS.forEach(F => {
-      const x = v.ud[F] ? v.ud[F][l.id] : undefined;
-      if (x === undefined) { if (u[F]) delete u[F][l.oid]; } else { u[F] = u[F] || {}; u[F][l.oid] = x; }
+  const poe = async id => {
+    const ver = await DB.verDe(id), u = A.uds[id] = await APP.udDe(id);
+    mudadas.forEach(l => {
+      if (l.og !== id) return;
+      CAMPOS.forEach(F => {
+        const x = v.ud[F] ? v.ud[F][l.id] : undefined;
+        if (x === undefined) { if (u[F]) delete u[F][l.oid]; } else { u[F] = u[F] || {}; u[F][l.oid] = x; }
+      });
     });
-  }
+    u.t = Date.now(); return ver;
+  };
   const own = A.own;
   if (v.k) {
     const ins = (v.ud.ins || []).map(x => Object.assign(x, { as: v.k }));
@@ -204,8 +207,8 @@ A.salva = async function (v) {
   const oj = ownParte(own, v.k), ownMudou = oj !== v.ownJ; v.ownJ = oj;
   try {
     for (const id of sujas) {
-      const u = A.uds[id]; u.t = Date.now();
-      await DB.put('ud', id, u);
+      for (let i = 0; ; i++) { const ver = await poe(id); try { await DB.put('ud', id, A.uds[id], i < 25 ? ver : undefined); break; } catch (e) { if (!e.conflito) throw e; } }      // mudou no meio: lê de novo e repõe as linhas
+      const u = A.uds[id];
       APP.resumoDe(id, A.docs[id], u);
       if (window.Vinc) Vinc.atualiza(id, u);
     }

@@ -1,22 +1,35 @@
 /* Leis em Tabelas — a mesma lei aberta em mais de uma aba
    Cada aba tem na memória as anotações da lei aberta e grava todas juntas. Com a mesma lei em duas abas, a que
-   gravasse por último apagava o que se escreveu na outra. Agora cada gravação ganha um número de versão (visto por
-   todas as abas); as outras abas são avisadas e se atualizam na hora, e quem for gravar por cima de uma versão que
+   gravasse por último apagava o que se escreveu na outra. Agora cada gravação leva uma marca de versão, posta e conferida na
+   própria gravação (DB.put, em js/app.js); as outras abas são avisadas e se atualizam na hora, e quem for gravar por cima de uma versão que
    não leu junta as duas antes (o que diferir na mesma célula fica com a desta aba; a outra vai para as substituídas). */
 'use strict';
 const Abas = window.Abas = (() => {
   const B = {};
-  const LS = 'lt-ver', lida = {};
-  const vers = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { return {}; } };
+  const lida = {};
+  try { localStorage.removeItem('lt-ver'); } catch (e) { }
   const canal = 'BroadcastChannel' in window ? new BroadcastChannel('lt-abas') : null;
-  B.leu = id => { lida[id] = vers()[id] || 0; };
-  B.conflito = id => id in lida && (vers()[id] || 0) !== lida[id];
+  const emCurso = {}, feitas = {};      // gravações desta aba, por lei
+  /* lê as anotações e a versão delas, juntas: se esta aba gravar a mesma lei no meio da leitura, lê de novo; se outra gravar,
+     a próxima gravação daqui dá conflito e junta as duas */
+  B.le = async function (id, soSe) {
+    for (;;) {
+      if (emCurso[id]) { await new Promise(r => setTimeout(r, 5)); continue; }
+      const n = feitas[id], ver = await DB.verDe(id), ud = await APP.udDe(id);
+      if (emCurso[id] || feitas[id] !== n) continue;
+      if (soSe && !soSe()) return null;
+      lida[id] = ver; return ud;
+    }
+  };
+  B.esperada = id => lida[id];
+  B.conflito = async id => id in lida && await DB.verDe(id) !== lida[id];
   const put0 = DB.put.bind(DB);
-  DB.put = async function (st, k, v) {
+  DB.put = async function (st, k, v, esperada) {
     if (st === 'ud' && window.Vinc) Vinc.marca();
-    await put0(st, k, v);
+    if (st === 'ud') emCurso[k] = (emCurso[k] || 0) + 1;
+    try { await put0(st, k, v, esperada); if (st === 'ud') lida[k] = DB.vers[k]; }
+    finally { if (st === 'ud') { emCurso[k]--; feitas[k] = (feitas[k] || 0) + 1; } }
     if (st !== 'ud' && st !== 'leis') return;
-    if (st === 'ud') { const m = vers(); m[k] = (m[k] || 0) + 1; lida[k] = m[k]; try { localStorage.setItem(LS, JSON.stringify(m)); } catch (e) { } }
     if (canal) canal.postMessage({ st, k });
   };
   const ocupada = () => (window.Editor && Editor.cel) || APP.temPendente() || document.querySelector('#mapa-ed.on, #dlg.on');
@@ -28,9 +41,8 @@ const Abas = window.Abas = (() => {
     refaz = false;
     if (lei.virtual) { await APP.recarregaUD(); return; }
     let doc = null; if (docTambem === 'doc') { const c = await DB.get('leis', lei.id); doc = c && c.doc; }
-    B.leu(lei.id); const ud = await APP.udDe(lei.id);
-    if (APP.lei !== lei) return;
-    if (ocupada()) { delete lida[lei.id]; lida[lei.id] = -1; B.renova(docTambem); return; }
+    const ud = await B.le(lei.id, () => APP.lei === lei && !ocupada());
+    if (!ud) { if (APP.lei === lei) B.renova(docTambem); return; }      // você começou a escrever enquanto lia: fica para depois
     if (doc) APP.lei = Object.assign({}, doc, { id: lei.id });
     APP.ud = ud; APP.redesenhaMantendo();
   };
@@ -44,6 +56,6 @@ const Abas = window.Abas = (() => {
     clearTimeout(t); t = setTimeout(() => B.renova(st === 'leis' ? 'doc' : true), 150);
   };
   /* a aba esteve parada (suspensa pelo navegador, tablet bloqueado): confere ao voltar */
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && APP.lei && (refaz || (!APP.lei.virtual && B.conflito(APP.lei.id)))) B.renova(refaz || true); });
+  document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && APP.lei && (refaz || (!APP.lei.virtual && await B.conflito(APP.lei.id)))) B.renova(refaz || true); });
   return B;
 })();

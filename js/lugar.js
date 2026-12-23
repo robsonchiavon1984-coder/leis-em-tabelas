@@ -47,19 +47,31 @@ const Lugar = window.Lugar = (() => {
     /* no alto da página (o cartão da lei à vista), basta voltar ao alto */
     return { lei: APP.lei.id, y: window.scrollY, noAlto: i0 === 0 && r0.top > t + 40, alvos, prim };
   };
-  /* põe el a y pixels do alto da tela e corrige por meio segundo; para se você rolar, tocar ou digitar */
+  /* põe el a y pixels do alto da tela e o mantém ali até o navegador ter desenhado a página e nada mais se mexer; para se você
+     rolar, tocar ou digitar. Conta quadros desenhados, não só tempo: numa aba em segundo plano, coberta ou com a máquina ocupada,
+     passam segundos sem um quadro, e é quando a página volta a ser desenhada que as alturas mudam */
+  let preso = null;
   L.fixa = function (el, y, umaVez) {
     const minha = ++vez; const alvo = () => typeof y === 'function' ? y() : y;
     /* a linha é desenhada já: enquanto só tem a altura provável, uma linha comprida lida pelo meio ficaria fora da tela */
-    const linha = el.classList.contains('ln'), larga = () => { if (linha) el.style.contentVisibility = ''; };
+    const linha = el.classList.contains('ln'), larga = () => { if (linha) el.style.contentVisibility = ''; if (preso && preso.vez === minha) preso = null; };
     if (linha) el.style.contentVisibility = 'visible';
-    const vai = () => { const d = el.getBoundingClientRect().top - alvo(); if (Math.abs(d) > 1) window.scrollBy({ top: d, left: 0, behavior: 'instant' }); };
-    vai(); if (umaVez) { requestAnimationFrame(() => setTimeout(larga, 60)); return; }
-    const fim = performance.now() + 520;
-    const passo = () => { if (minha !== vez || !el.isConnected) { larga(); return; } vai(); if (performance.now() < fim) requestAnimationFrame(() => setTimeout(passo, 30)); else larga(); };
-    requestAnimationFrame(passo);
+    const vai = () => { const d = el.getBoundingClientRect().top - alvo(); if (Math.abs(d) <= 1) return false; const y0 = window.scrollY; window.scrollBy({ top: d, left: 0, behavior: 'instant' }); return Math.abs(window.scrollY - y0) > 1; };
+    vai(); if (umaVez) { preso = null; requestAnimationFrame(() => setTimeout(larga, 60)); return; }
+    preso = { vez: minha, el, alvo };
+    let ini = 0, antes = 0, quadros = 0, quietos = 0;
+    const passo = agora => {
+      if (minha !== vez || !el.isConnected) { larga(); return; }
+      if (!ini) ini = agora;
+      const lento = antes && agora - antes > 250; antes = agora; quadros++;      // quadro demorado: a página ainda não está sendo desenhada normalmente
+      quietos = vai() || lento ? 0 : quietos + 1;
+      if (agora - ini > 520 && quadros >= 10 && quietos >= 6) { larga(); return; }
+      requestAnimationFrame(t => setTimeout(() => passo(t), 0));
+    };
+    requestAnimationFrame(t => passo(t));
   };
-  L.solta = () => { vez++; };
+  L.solta = () => { vez++; preso = null; };
+  L.preso = () => !!(preso && preso.vez === vez && preso.el.isConnected);
   L.repoe = function (lug, umaVez) {
     if (!lug) return;
     if (lug.noAlto || !APP.lei || APP.lei.id !== lug.lei) { vez++; window.scrollTo({ top: lug.y, behavior: 'instant' }); return; }
@@ -67,7 +79,9 @@ const Lugar = window.Lugar = (() => {
     window.scrollTo({ top: lug.y, behavior: 'instant' });
   };
   L.mantendo = function (fn) {
-    const lug = L.captura(); const r = fn();
+    const lug = L.captura();
+    if (lug && L.preso()) { lug.noAlto = false; lug.alvos.unshift({ k: nomeDe(preso.el, chaves()), y: preso.alvo() }); }      // ainda a caminho do lugar: vale o destino, não o que passa pela tela agora
+    const r = fn();
     if (r && r.then) return r.then(v => { L.repoe(lug); return v; });
     L.repoe(lug); return r;
   };
@@ -132,6 +146,7 @@ const Lugar = window.Lugar = (() => {
   try { history.scrollRestoration = 'manual'; } catch (e) { }
   const guarda = deb(() => {
     try {
+      if (L.preso()) { guarda(); return; }      // só registra o ponto depois de a página parar
       if (!APP.lei || !$('#tab')) { if (document.getElementById('main')) history.replaceState({ lt: { y: window.scrollY } }, '', location.href); return; }
       const c = L.captura(); if (!c) return; ult = c;
       const a = c.alvos[c.prim] || c.alvos[0];
@@ -161,6 +176,12 @@ const Lugar = window.Lugar = (() => {
     const a = e.target.closest && e.target.closest('a[href^="#/"]'); if (!a || a.closest('[contenteditable=true]')) return;
     const n = h => { try { return decodeURIComponent(h); } catch (x) { return h; } };
     if (n(a.getAttribute('href')) === n(location.hash)) { e.preventDefault(); history.replaceState(null, '', location.href); APP.rota(); }
+  });
+  /* saiu desta aba e voltou: continua no mesmo ponto, ainda que a página tenha sido refeita enquanto não era desenhada */
+  let aoSair = null;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { aoSair = L.preso() ? null : L.captura(); return; }
+    if (aoSair && !L.preso() && !(window.Editor && Editor.cel) && APP.lei && APP.lei.id === aoSair.lei) L.repoe(aoSair); aoSair = null;
   });
   /* girar o tablet ou mudar a largura da janela: continua na mesma linha */
   let larg = window.innerWidth;

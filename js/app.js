@@ -53,7 +53,21 @@ const DB = {
     return this._p;
   },
   async get(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const q = d.transaction(st).objectStore(st).get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
-  async put(st, k, v) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  /* anotações ('ud'): cada gravação deixa, na mesma transação, uma marca de versão. Com "esperada" (a versão que esta aba leu), a gravação
+     só vale se ninguém tiver gravado depois; senão nada é gravado e quem chamou recebe um erro com conflito = true */
+  vers: {},
+  async put(st, k, v, esperada) {
+    const d = await this.abre();
+    return new Promise((res, rej) => {
+      if (st !== 'ud') { const t = d.transaction(st, 'readwrite'); t.objectStore(st).put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); return; }
+      const t = d.transaction(['ud', 'kv'], 'readwrite'), kv = t.objectStore('kv'), nova = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); let conflito = false;
+      if (esperada !== undefined) { const q = kv.get('ver:' + k); q.onsuccess = () => { if ((q.result || 0) !== esperada) { conflito = true; t.abort(); } }; }
+      t.objectStore('ud').put(v, k); kv.put(nova, 'ver:' + k);
+      t.oncomplete = () => { this.vers[k] = nova; res(); };
+      t.onabort = () => rej(conflito ? Object.assign(new Error('outra aba gravou antes'), { conflito: true }) : t.error || new Error('a gravação foi interrompida'));
+    });
+  },
+  async verDe(k) { return (await this.get('kv', 'ver:' + k)) || 0; },
   async del(st, k) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'); t.objectStore(st).delete(k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
   /* lê, muda e grava num passo só: duas abas não apagam uma o que a outra pôs */
   async muda(st, k, fn) { const d = await this.abre(); return new Promise((res, rej) => { const t = d.transaction(st, 'readwrite'), s = t.objectStore(st), q = s.get(k); let v; q.onsuccess = () => { v = fn(q.result); if (v !== undefined) s.put(v, k); }; t.oncomplete = () => res(v); t.onerror = t.onabort = () => rej(t.error); }); },
@@ -127,23 +141,31 @@ APP.acertaUD = function (ud) {
 /* gravação das anotações: 350 ms depois da última mudança. O que falta gravar guarda a lei e as anotações a que pertence;
    trocar de lei ou de página grava antes de trocar (antes, a gravação usava a lei que estivesse aberta naquela hora). */
 let pendUD = null, tUD = 0;
-APP.temPendente = () => !!pendUD;
-APP.flushUD = async function (lanca) {
+let gravando = 0;
+APP.temPendente = () => !!pendUD || gravando > 0;
+let filaUD = Promise.resolve();
+/* uma gravação de cada vez, na ordem */
+APP.flushUD = lanca => { const r = filaUD.then(() => gravaPendente(lanca)); filaUD = r.catch(() => { }); return r; };
+async function gravaPendente(lanca) {
   clearTimeout(tUD); const p = pendUD; pendUD = null; if (!p) return;
+  gravando++;
   try {
-    if (window.Abas && Abas.conflito(p.id)) {                 // outra aba gravou esta lei: junta em vez de gravar por cima
-      Abas.leu(p.id); const fresco = await DB.get('ud', p.id);
-      if (fresco && window.Nuvem) { const v = await Nuvem.juntaAbas(p.id, p.ud, fresco); Object.keys(p.ud).forEach(k => { delete p.ud[k]; }); Object.assign(p.ud, v); if (APP.ud === p.ud) setTimeout(() => Abas.renova(true), 300); }
+    for (let i = 0; ; i++) {
+      p.ud.t = Date.now();
+      try { await DB.put('ud', p.id, p.ud, window.Abas && i < 25 ? Abas.esperada(p.id) : undefined); break; }
+      catch (e) {
+        if (!e.conflito) throw e;                             // outra aba (ou a sincronização) gravou esta lei: junta em vez de gravar por cima
+        const fresco = await Abas.le(p.id);
+        if (fresco && window.Nuvem) { const v = await Nuvem.juntaAbas(p.id, p.ud, fresco); Object.keys(p.ud).forEach(k => { delete p.ud[k]; }); Object.assign(p.ud, v); if (APP.ud === p.ud) setTimeout(() => Abas.renova(true), 300); }
+      }
     }
-    p.ud.t = Date.now();
-    await DB.put('ud', p.id, p.ud);
     APP.atualizaResumo(p.lei, p.ud); marcaMudanca(); if (window.Vinc) await Vinc.atualiza(p.id, p.ud);
   } catch (e) {
     if (!pendUD) pendUD = p;                                  // continua por gravar: a próxima gravação leva
     if (lanca) throw e;
     aviso('Não foi possível salvar neste navegador: ' + e.message, 'erro');
-  }
-};
+  } finally { gravando--; }
+}
 /* na tabela "Julgados por assunto", cada linha é gravada na tabela de origem */
 APP.salvaUD = () => {
   if (APP.lei && APP.lei.virtual && window.Assuntos) { Assuntos.salvaDepois(); return; }
@@ -195,7 +217,7 @@ APP.montaLeis = function () {
 };
 APP.discDe = k => APP.disc.find(d => d.k === k);
 /* depois de restaurar dados ou importar pacote com uma tabela aberta */
-APP.recarregaUD = async () => { if (!APP.lei) return; if (APP.lei.virtual && window.Assuntos) { await Assuntos.recarrega(); return; } if (window.Abas) Abas.leu(APP.lei.id); APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); };
+APP.recarregaUD = async () => { if (!APP.lei) return; if (APP.lei.virtual && window.Assuntos) { await Assuntos.recarrega(); return; } const l = APP.lei, ud = window.Abas ? await Abas.le(l.id) : await APP.udDe(l.id); if (APP.lei !== l) return; APP.ud = ud; APP.redesenhaMantendo(); };
 
 /* ---------------- registro das tabelas de pacote (várias abas abertas) ----------------
    A configuração fica no navegador (localStorage), compartilhada pelas abas. Uma aba aberta há tempo, com
@@ -557,8 +579,7 @@ APP.abreLei = async function (id, art) {
     carregando('Abrindo ' + APP.leis[id].nome + '…');
     try {
       const minha = vezRota;
-      const doc = await APP.docDe(id); if (window.Abas) Abas.leu(id);
-      const ud = await APP.udDe(id);
+      const doc = await APP.docDe(id); const ud = window.Abas ? await Abas.le(id) : await APP.udDe(id);
       if (minha !== vezRota) return;                 // outro link foi aberto enquanto esta carregava
       APP.lei = Object.assign({}, doc, { id }); APP.ud = ud; APP.artAtual = null;      // juntas: a lei e as anotações dela
       APP.desenhaLei();
@@ -806,6 +827,7 @@ APP.observa = function () {
   if (tObs) return;
   tObs = setTimeout(() => {
     tObs = 0; if (!APP.lei || !$('#tab')) return;
+    if (Lugar.preso()) { APP.observa(); return; }      // a página ainda está indo para o lugar
     const id = Lugar.artigoNoAlto(); if (id && id !== APP.artAtual) { APP.artAtual = id; APP.marcaSumario(id); APP.lembra(); }
   }, 110);
 };
