@@ -274,7 +274,7 @@ APP.carregaResumo = async () => { APP.resumo = (await DB.get('kv', 'resumo')) ||
 APP.resumoDe = function (id, doc, ud) {
   const arts = doc.linhas.filter(l => l.t === 'a' && !l.rv);
   const e = arts.filter(a => ud.est[a.id]).length;
-  const an = Object.values(ud.c).filter(c => c && Object.values(c).some(v => v && (String(v).length > 600 || String(v).replace(/<[^>]+>/g, '').trim()))).length;
+  const an = Object.values(ud.c).filter(c => c && Object.values(c).some(v => v && (String(v).length > 600 || String(v).replace(/<(?!img)[^>]+>/g, '').trim()))).length;
   APP.resumo[id] = { e, n: arts.length, a: an, t: Date.now() };
 };
 APP.atualizaResumo = deb(async (lei, ud) => {
@@ -1215,7 +1215,7 @@ APP.resolveArt = async function (lei, v) {
 APP.idDoArtigo = function (v) { return APP.lei ? APP.achaArt(APP.lei.linhas, v) || null : null; };
 APP.excluiLinha = function (row) {
   const k = row.dataset.k, ud = APP.ud;
-  const temTexto = ud.c[k] && Object.values(ud.c[k]).some(v => v && String(v).replace(/<[^>]+>/g, '').trim());
+  const temTexto = ud.c[k] && Object.values(ud.c[k]).some(v => v && String(v).replace(/<(?!img)[^>]+>/g, '').trim());
   if ((temTexto || row.classList.contains('m')) && !confirm('Excluir esta linha e o que estiver escrito nela?')) return;
   if (k.startsWith('u:')) { const id = k.slice(2); ud.ins = ud.ins.filter(x => x.id !== id); delete ud.mapas[id]; }
   delete ud.c[k]; delete ud.sp[k]; delete ud.orf[k];
@@ -1227,7 +1227,7 @@ APP.excluiLinha = function (row) {
 };
 APP.mescla = function (k, a, b) {
   const ud = APP.ud; const c = ud.c[k] = ud.c[k] || {};
-  if (c[b] && String(c[b]).replace(/<[^>]+>/g, '').trim()) c[a] = (c[a] || '') + c[b];
+  if (c[b] && String(c[b]).replace(/<(?!img)[^>]+>/g, '').trim()) c[a] = (c[a] || '') + c[b];
   delete c[b];
   const cols = APP.cols(); const ia = cols.findIndex(x => x.k === a), ib = cols.findIndex(x => x.k === b);
   const sp = ud.sp[k] = ud.sp[k] || {};
@@ -1370,10 +1370,10 @@ APP.imprimir = function () {
       fechados.forEach(d => { d.open = true; });
       const fim = () => { fechados.forEach(d => { d.open = false; }); st.remove(); document.body.classList.remove('imp-sem-notas'); document.body.classList.toggle('sem-revogados', antes); window.removeEventListener('afterprint', fim); };
       window.addEventListener('afterprint', fim);
-      setTimeout(() => window.print(), 60);
+      setTimeout(async () => { if (window.Imagem) await Imagem.todas().catch(() => { }); window.print(); }, 60);
     } }]);
 };
-APP.exportaWord = function () {
+APP.exportaWord = async function () {
   const lei = APP.lei, meta = APP.leis[lei.id], cols = APP.cols(), ud = APP.ud;
   let h = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(meta.nome)}</title>
    <style>${window.Canetas ? Canetas.cssWord : ''}@page{size:29.7cm 21cm;margin:1.5cm}body{font-family:Cambria,serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px;vertical-align:top;text-align:justify}th{background:#dde6ee}.h td{background:#eef2f6;font-weight:bold;text-align:center}.nt{font-size:8pt;color:#777}.rs{margin:4pt 0 2pt}.rc{margin-left:14pt}.sb{font-family:Arial,sans-serif;font-size:7.5pt;font-weight:bold;color:#fff;background:#5f6b7a;padding:0 3pt}${((typeof Editor !== 'undefined' && Editor.SIMBOLOS) || []).map(([k, , , c]) => `.sb-${k}{background:${c}}`).join('')}</style></head><body>
@@ -1397,7 +1397,9 @@ APP.exportaWord = function () {
     h += '<tr>' + cols.map(col => col.k === 'art' ? `<td><b>${esc(l.r)}</b>${l.rb ? '<br><i>' + esc(l.rb) + '</i>' : ''}</td>` : col.k === 'txt' ? `<td>${c.txt != null ? c.txt : l.h || ''}</td>` : `<td>${semRec(c[col.k])}</td>`).join('') + '</tr>';
   });
   h += '</table></body></html>';
-  const b = new Blob(['\ufeff' + h], { type: 'application/msword' });
+  /* com imagens, vão no mesmo arquivo; a largura delas segue a da coluna (folha A4 deitada: 1.009 pontos de tela) */
+  const pesos = cols.map(c => c.k === 'art' ? .35 : Math.max(.3, c.w)), soma = pesos.reduce((x, y) => x + y, 0);
+  const b = window.Imagem && Imagem.temNo(h) ? await Imagem.paraWord(h, pesos.map(p => p / soma * 1009)) : new Blob(['\ufeff' + h], { type: 'application/msword' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = meta.nome.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 90) + ' (anotada).doc'; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 };
@@ -1422,7 +1424,7 @@ APP.backup = async function () {
   const leisLocais = {};
   const todas = await DB.tudo('leis');
   Object.entries(todas).forEach(([k, v]) => { if (v && (v.local || (APP.leis[k] && APP.leis[k].custom))) leisLocais[k] = v; });
-  const pac = { app: 'leis-em-tabelas', v: 1, em: new Date().toISOString(), cfg: CFG, ud, leisLocais };
+  const pac = { app: 'leis-em-tabelas', v: 1, em: new Date().toISOString(), cfg: CFG, ud, leisLocais, imagens: window.Imagem ? await Imagem.paraCopia() : {} };
   const b = new Blob([JSON.stringify(pac)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `leis-em-tabelas-meus-dados-${hoje()}.json`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -1432,6 +1434,7 @@ APP.restaura = async function (arq, modo) {
   const txt = await arq.text(); let pac;
   try { pac = JSON.parse(txt); } catch (e) { throw new Error('o arquivo não é uma cópia válida'); }
   if (pac.app !== 'leis-em-tabelas' || !pac.ud) throw new Error('o arquivo não é uma cópia do Leis em Tabelas');
+  if (window.Imagem) await Imagem.daCopia(pac.imagens);
   if (modo === 'substituir') { const atuais = await DB.tudo('ud'); for (const k of Object.keys(atuais)) await DB.del('ud', k); }
   for (const [k, v] of Object.entries(pac.ud)) {
     if (modo === 'substituir') { await DB.put('ud', k, v); continue; }

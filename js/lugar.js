@@ -95,10 +95,11 @@ const Lugar = window.Lugar = (() => {
       const span = +((c.className.match(/\bsp(\d+)\b/) || [])[1]) || 1;
       let w = 0; for (let q = 0; q < span; q++) w += cab[j + q] || 0; j += span;
       if (!w || c.classList.contains('art')) continue;
-      let n = c.textContent.length; if (n < 60) continue;
+      let im = 0; c.querySelectorAll('img[data-im]').forEach(x => { if (x.closest('details:not([open])')) return; const a = +x.getAttribute('width') || 1, b = +x.getAttribute('height') || 0, pc = parseFloat(x.style.width) || 0, l = pc ? (w - 20) * pc / 100 : Math.min(a, w - 20); im += l * b / a + 10; });
+      let n = c.textContent.length; if (n < 60 && !im) continue;
       c.querySelectorAll('details:not([open])').forEach(d => { if (!d.parentElement.closest('details:not([open])')) { const s = d.firstElementChild; n -= d.textContent.length - (s ? s.textContent.length : 0); } });
       const ps = c.querySelectorAll('p,li,br,tr').length;
-      max = Math.max(max, (n * porLetra / Math.max(40, w - 20) + ps * .7) * lh + 18);
+      max = Math.max(max, (n * porLetra / Math.max(40, w - 20) + ps * .7) * lh + 18 + im);
     }
     return Math.round(max);
   };

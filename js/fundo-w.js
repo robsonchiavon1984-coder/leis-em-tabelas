@@ -22,6 +22,13 @@ const OPS = {
     }
     return { vinc, etq, t };
   },
+  /* códigos das imagens citadas em alguma anotação (ou numa versão substituída que ainda pode ser recuperada) */
+  async imagensUsadas() {
+    const out = new Set(), acha = v => { for (const m of JSON.stringify(v || '').matchAll(/data-im=\\?"([a-f0-9]+)/g)) out.add(m[1]); };
+    for (const k of await pede('ud', s => s.getAllKeys())) acha(await pede('ud', s => s.get(k)));
+    acha(await pede('kv', s => s.get('nuvem-subst')));
+    return [...out];
+  },
   async compacta({ ch, st, k }) {
     const v = await pede(st, s => s.get(k)); if (!v) return null;
     if (st === 'ud') impr.set(ch, Partes.impressoes(Partes.unidades('ud', v)));

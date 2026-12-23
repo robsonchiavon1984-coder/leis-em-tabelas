@@ -4,7 +4,7 @@
    ===================================================================== */
 'use strict';
 const Editor = { cel: null, orig: '', textoLei: false, faixa: null };
-const PERMITE = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUP', 'SUB', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'A', 'SPAN', 'FONT', 'DIV', 'H4', 'BLOCKQUOTE', 'MARK', 'SMALL', 'HR', 'DETAILS', 'SUMMARY']);
+const PERMITE = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUP', 'SUB', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'A', 'SPAN', 'FONT', 'DIV', 'H4', 'BLOCKQUOTE', 'MARK', 'SMALL', 'HR', 'DETAILS', 'SUMMARY', 'IMG']);
 const ESTILOS_OK = ['color', 'background-color', 'text-align', 'font-weight', 'font-style', 'text-decoration', 'font-size'];
 
 Editor.limpaHTML = function (el, textoLei) {
@@ -15,6 +15,12 @@ Editor.limpaHTML = function (el, textoLei) {
   c.querySelectorAll('script,style,meta,link,iframe,object,embed,input,button,select,textarea,svg').forEach(x => x.remove());
   for (const t of [...c.querySelectorAll('*')].reverse()) {
     if (!PERMITE.has(t.tagName)) { t.replaceWith(...t.childNodes); continue; }
+    if (t.tagName === 'IMG') {      // imagem guardada (js/imagens.js): na anotação fica só a referência e a largura
+      const id = t.dataset.im || ''; if (!/^[a-f0-9]{8,64}$/.test(id)) { t.remove(); continue; }
+      const n = document.createElement('img'), w = (t.style.width.match(/^(\d{1,3})%$/) || [])[1];
+      n.className = 'im'; n.dataset.im = id; ['width', 'height'].forEach(a => { if (+t.getAttribute(a)) n.setAttribute(a, +t.getAttribute(a)); }); n.alt = 'imagem'; if (w) n.style.width = w + '%';
+      t.replaceWith(n); continue;
+    }
     [...t.attributes].forEach(a => {
       const n = a.name.toLowerCase();
       if (n === 'style') {
@@ -92,7 +98,7 @@ Editor.conclui = function () {
   cel.querySelectorAll('.tsel').forEach(x => x.classList.remove('tsel'));
   if (!Editor.textoLei) cel.querySelectorAll('details').forEach(d => { d.open = false; });
   cel.querySelectorAll('.sb[contenteditable]').forEach(s => s.removeAttribute('contenteditable'));
-  Editor.selT = null; Editor.pick = null; Editor.histT = [];
+  Editor.selT = null; Editor.pick = null; Editor.histT = []; if (window.Imagem) Imagem.solta();
   const row = APP.linhaDe(cel);
   Editor.cel = null;
   $('#edbar').classList.remove('on', 'em-tabela', 'em-rec'); sbPop.classList.remove('on');
@@ -105,18 +111,20 @@ Editor.conclui = function () {
   }
 };
 document.addEventListener('input', e => { if (Editor.cel && Editor.cel.contains(e.target)) salvaDepois(); });
+/* os dois cliques que abrem a edição deixam uma palavra selecionada; sem isto, o que se digitasse ou colasse a apagaria */
+const soCursor = () => { const s = getSelection(); if (s.rangeCount && !s.isCollapsed) { s.collapseToEnd(); Editor.faixa = s.getRangeAt(0).cloneRange(); } };
 document.addEventListener('dblclick', e => {
   const cel = e.target.closest && e.target.closest('#tab .ln:not(.cab) .c.ed');
-  if (cel && !cel.isContentEditable) { e.preventDefault(); Editor.edita(cel); return; }
+  if (cel && !cel.isContentEditable) { e.preventDefault(); Editor.edita(cel); soCursor(); return; }
   // tabelas de pacote ou suas (precedentes, temas): a coluna do meio também se edita com dois cliques; nas leis, pelo menu ⋮
   const tx = e.target.closest && e.target.closest('#tab .ln.a:not(.cab) .c.txt');
-  if (tx && !tx.isContentEditable && APP.ehTabelaPropria() && !e.target.closest('a,summary,button')) { e.preventDefault(); Editor.edita(tx, true); }
+  if (tx && !tx.isContentEditable && APP.ehTabelaPropria() && !e.target.closest('a,summary,button')) { e.preventDefault(); Editor.edita(tx, true); soCursor(); }
 });
 document.addEventListener('click', e => {
   if (!e.target.closest) return;
   const cel = e.target.closest('#tab .ln:not(.cab) .c.ed');
   if (cel && document.body.classList.contains('anotando') && !cel.isContentEditable) { Editor.edita(cel); return; }
-  if (Editor.cel && !Editor.cel.contains(e.target) && !e.target.closest('#edbar,#menu,#dlg,#selpop,#sbPop,#edPal')) Editor.conclui();
+  if (Editor.cel && !Editor.cel.contains(e.target) && !e.target.closest('#edbar,#menu,#dlg,#selpop,#sbPop,#edPal,#imBar,#imPega,#imVer')) Editor.conclui();
   const a = e.target.closest('#tab .c.ed[contenteditable=true] a');
   if (a && (e.ctrlKey || e.metaKey)) { location.hash = a.getAttribute('href'); }
 });
@@ -132,8 +140,9 @@ document.addEventListener('paste', e => {
   const dt = e.clipboardData; if (!dt) return;
   const html = dt.getData('text/html');
   e.preventDefault();
+  if (window.Imagem && Imagem.cola(dt, html)) return;
   if (html) {
-    const d = document.createElement('div'); d.innerHTML = html.replace(/<!--[\s\S]*?-->/g, '');
+    const d = new DOMParser().parseFromString(html.replace(/<!--[\s\S]*?-->/g, ''), 'text/html').body;      // documento à parte: nada do que veio de fora chega a rodar
     document.execCommand('insertHTML', false, Editor.limpaHTML(d));
   } else {
     const t = dt.getData('text/plain');

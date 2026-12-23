@@ -17,6 +17,7 @@ const Nuvem = window.Nuvem = (() => {
   const SO_AQUI = Partes.SO_AQUI;
   let est = {}; try { est = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { est = {}; }
   est.base = est.base || {}; est.loc = est.loc || {}; est.apaga = est.apaga || {};
+  est.imgP = est.imgP || {}; est.imgE = est.imgE || {}; est.imgX = est.imgX || {};      // imagens: por enviar, enviadas e retiradas
   const grava = () => { try { localStorage.setItem(LS, JSON.stringify(est)); } catch (e) { } };
   N.est = est;
   /* o que outra aba registrou (o que mudou, o que já foi enviado, o acesso) */
@@ -91,9 +92,11 @@ const Nuvem = window.Nuvem = (() => {
     let n = Object.keys(est.apaga).length;
     Object.entries(est.loc).forEach(([ch, t]) => { if (t > (est.base[ch] || 0)) n++; });
     if (cfgT() > (est.base.cfg || 0)) n++;
-    return n;
+    return n + Object.keys(est.imgP).length;
   };
   N.pendentes = pendentes;
+  N.imagemNova = id => { est.imgP[id] = 1; delete est.imgX[id]; grava(); N.agenda(); };
+  N.imagemFora = id => { delete est.imgP[id]; if (est.imgE[id]) est.imgX[id] = 1; grava(); };
   let gisP = null;
   const carregaGIS = () => gisP || (gisP = new Promise((res, rej) => {
     if (window.google && google.accounts && google.accounts.oauth2) return res();
@@ -142,19 +145,19 @@ const Nuvem = window.Nuvem = (() => {
     if (j.files && j.files.length) est.pasta = j.files[0].id;
     else {
       const c = await api(`${API}/files?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: PASTA, mimeType: 'application/vnd.google-apps.folder', appProperties: { lt: 'pasta' } }) });
-      est.pasta = (await c.json()).id; est.base = {};      // pasta nova: tudo sobe de novo
+      est.pasta = (await c.json()).id; est.base = {}; est.imgE = {};      // pasta nova: tudo sobe de novo
     }
     grava(); return est.pasta;
   }
   async function lista(p) {
-    const out = {}; let tk = '';
+    const out = {}, imgs = {}; let tk = '';
     do {
       const r = await api(`${API}/files?q=${q(`'${p}' in parents and trashed=false`)}&fields=${q('nextPageToken,files(id,appProperties)')}&pageSize=1000&spaces=drive${tk ? '&pageToken=' + q(tk) : ''}`);
       const j = await r.json();
-      (j.files || []).forEach(f => { const a = f.appProperties || {}; if (a.lt) out[a.lt] = { id: f.id, t: +a.t || 0 }; });
+      (j.files || []).forEach(f => { const a = f.appProperties || {}; if (a.lt) out[a.lt] = { id: f.id, t: +a.t || 0 }; else if (a.ltimg) imgs[a.ltimg] = { id: f.id, tipo: a.tipo, w: +a.w || 0, h: +a.h || 0 }; });
       tk = j.nextPageToken || '';
     } while (tk);
-    return out;
+    return { rem: out, imgs };
   }
   const sobe = async (ch, valor, t, id) => envia(ch, await Partes.gz(valor), t, id);
   async function envia(ch, blob, t, id) {
@@ -171,6 +174,43 @@ const Nuvem = window.Nuvem = (() => {
     const r2 = await fetch(loc, { method: 'PUT', body: blob });
     if (!r2.ok) throw new Error('Google Drive: erro ' + r2.status + ' ao enviar arquivo grande');
     return (await r2.json()).id;
+  }
+  /* cada imagem é um arquivo de imagem comum na pasta do Drive */
+  async function enviaImg(id, x) {
+    const b = 'lt' + Math.random().toString(36).slice(2), meta = { name: `imagem-${id}.${Imagem.ext(x.tipo)}`, mimeType: x.tipo, parents: [est.pasta], appProperties: { ltimg: id, tipo: x.tipo, w: String(x.w), h: String(x.h) } };
+    const corpo = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${x.tipo}\r\n\r\n`, x.b, `\r\n--${b}--`]);
+    return (await (await api(`${UP}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: corpo })).json()).id;
+  }
+  /* antes das anotações: sobem as que faltam no Drive */
+  async function sobeImagens(imgs, sairam) {
+    const aqui = await Imagem.ids(); let uso = null, n = 0; const faltam = aqui.filter(id => !imgs[id]);
+    for (const id of faltam) {
+      const saiu = est.imgE[id] && !est.imgP[id]; if (saiu !== !!sairam && (saiu || sairam)) continue;
+      if (saiu) {      // já esteve no Drive e saiu: o outro aparelho a retirou; só volta se alguma anotação daqui (já em dia) ainda a usa
+        if (!uso) { try { uso = await Imagem.emUso(); } catch (e) { continue; } }
+        if (!uso.has(id)) { await Imagem.tira(id); delete est.imgE[id]; grava(); continue; }
+      }
+      const x = await Imagem.le(id); if (!x) { delete est.imgP[id]; continue; }
+      if (faltam.length > 3) { N.prog = `imagem ${++n}/${faltam.length}`; desenha(); }
+      imgs[id] = { id: await enviaImg(id, x), tipo: x.tipo, w: x.w, h: x.h }; est.imgE[id] = 1; delete est.imgP[id]; grava();
+    }
+    aqui.forEach(id => { if (imgs[id]) { est.imgE[id] = 1; delete est.imgP[id]; } });
+    Object.keys(est.imgP).forEach(id => { if (!aqui.includes(id)) delete est.imgP[id]; }); grava();
+  }
+  /* depois das anotações: vêm as que faltam aqui; as retiradas (sem uso há 30 dias) saem do Drive */
+  async function baixaImagens(imgs) {
+    const aqui = new Set(await Imagem.ids()), fora = Object.keys(est.imgX);
+    if (fora.length) {
+      let uso = null; try { uso = await Imagem.emUso(); } catch (e) { }
+      if (uso) for (const id of fora) { if (!uso.has(id) && imgs[id]) { try { await api(`${API}/files/${imgs[id].id}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } delete imgs[id]; } delete est.imgX[id]; delete est.imgE[id]; grava(); }
+    }
+    const faltam = Object.keys(imgs).filter(id => !aqui.has(id) && !est.imgX[id] && Imagem.RX_ID.test(id)); let n = 0;
+    for (const id of faltam) {
+      const g = imgs[id]; if (!/^image\/(png|jpeg|gif)$/.test(g.tipo || '')) continue;
+      if (faltam.length > 3) { N.prog = `imagem ${++n}/${faltam.length}`; desenha(); }
+      const b = await (await api(`${API}/files/${g.id}?alt=media`)).arrayBuffer();
+      await Imagem.poe(id, { tipo: g.tipo, w: g.w, h: g.h, b, t: Date.now() }); est.imgE[id] = 1; grava(); Imagem.chegou(id);
+    }
   }
   const baixa = async (id, ch, tipo) => abreArq(ch, await (await api(`${API}/files/${id}?alt=media`)).blob(), tipo);
   /* índice local (quando foi a última mudança de cada lei); na primeira vez, lido do aparelho */
@@ -233,7 +273,8 @@ const Nuvem = window.Nuvem = (() => {
     try {
       await indiceLocal();
       await pasta();
-      const rem = await lista(est.pasta);
+      const { rem, imgs } = await lista(est.pasta);
+      if (window.Imagem) await sobeImagens(imgs);
       /* 1) o que você apagou aqui sai do Drive */
       for (const ch of Object.keys(est.apaga)) {
         if (rem[ch]) { try { await api(`${API}/files/${rem[ch].id}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } delete rem[ch]; }
@@ -325,6 +366,7 @@ const Nuvem = window.Nuvem = (() => {
         feito++; if (chaves.length > 20) { N.prog = `${feito}/${chaves.length}`; if (feito % 5 === 0) desenha(); }
         await um(ch);
       }
+      if (window.Imagem && motivo !== 'saida') { await sobeImagens(imgs, true); await baixaImagens(imgs); }
       est.ult = Date.now(); est.erro = ''; N.prog = ''; grava();
       if (recebidos) {
         APP.montaLeis();

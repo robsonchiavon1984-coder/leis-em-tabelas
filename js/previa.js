@@ -33,7 +33,7 @@ async function dados(lei) {
   const r = { linhas: window.Estr ? Estr.aplica(doc.linhas, ud) : doc.linhas, epi: doc.epi, ementa: doc.ementa, ud };
   cache.set(lei, r); return r;
 }
-const vazio = h => !String(h || '').replace(/<[^>]+>/g, '').replace(/&nbsp;|\s|\u200b/g, '');
+const vazio = h => !String(h || '').replace(/<(?!img)[^>]+>/g, '').replace(/&nbsp;|\s|\u200b/g, '');
 async function conteudo(alvo) {
   const meta = APP.leis[alvo.lei];
   const d = await dados(alvo.lei);
