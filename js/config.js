@@ -90,38 +90,42 @@ Atualiza.verifica = async function (manual) {
 Atualiza.codigoMarcador = function () {
   const f = function () {
     var APPURL = '__SITE__', ORIG = '__ORIG__';
-    var alvo = window.opener && !window.opener.closed ? window.opener : null;
-    if (!alvo) alvo = window.open(APPURL + '#/receber', 'leis-em-tabelas');
     var st = document.getElementById('lt-st');
     if (!st) { st = document.createElement('div'); st.id = 'lt-st'; st.style.cssText = 'position:fixed;z-index:2147483647;top:12px;right:12px;max-width:360px;background:#1f3a5f;color:#fff;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)'; document.body.appendChild(st); }
     var fala = function (t) { st.textContent = 'Leis em Tabelas: ' + t; };
-    fala('aguardando a lista de leis…');
+    if (location.origin !== '__PORTAL__') { fala('este favorito só funciona com a página do Portal da Legislação à frente. No Leis em Tabelas, clique em “Abrir o Portal” e use o favorito na aba que se abrir.'); setTimeout(function () { st.remove(); }, 12000); return; }
+    var alvo = window.opener && !window.opener.closed ? window.opener : null;
+    if (!alvo) alvo = window.open(APPURL + '#/receber', 'leis-em-tabelas');
+    fala('chamando o aplicativo…');
     var envia = function (m) { try { alvo.postMessage(m, ORIG); } catch (e) { } };
+    var espera = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var comecou = false;
-    var iv = setInterval(function () { envia({ lt: 'pronto' }); }, 600);
-    setTimeout(function () { clearInterval(iv); if (!comecou) fala('o site não respondeu. Abra o Leis em Tabelas e use “Atualizar pelo Portal”.'); }, 30000);
+    var iv = setInterval(function () { envia({ lt: 'pronto', v: 2, p: location.pathname }); }, 600);
+    setTimeout(function () { clearInterval(iv); if (!comecou) fala('o aplicativo não respondeu. Abra o Leis em Tabelas, clique em “Atualizar pelo Portal” e depois em “Abrir o Portal”.'); }, 30000);
     window.addEventListener('message', async function (e) {
       if (e.origin !== ORIG || !e.data || e.data.lt !== 'lista' || comecou) return;
       comecou = true; clearInterval(iv); alvo = e.source;
-      var urls = e.data.urls, i = 0;
+      var urls = e.data.urls, erros = 0;
       for (var k = 0; k < urls.length; k++) {
-        var p = urls[k]; i++; fala('baixando ' + i + ' de ' + urls.length + '…');
+        var p = urls[k]; fala('baixando ' + (k + 1) + ' de ' + urls.length + '… Deixe esta aba aberta.');
         try {
           var r = await fetch(p, { cache: 'no-store' });
-          if (!r.ok) { envia({ lt: 'lei', p: p, erro: 'HTTP ' + r.status }); continue; }
+          if (r.status === 429 || r.status >= 500) { await espera(4000); r = await fetch(p, { cache: 'no-store' }); }
+          if (!r.ok) { erros++; envia({ lt: 'lei', p: p, erro: 'HTTP ' + r.status }); continue; }
           var buf = await r.arrayBuffer(); var t = new TextDecoder('utf-8').decode(buf);
           if (/charset=["']?(windows-1252|iso-8859-1)/i.test(t.slice(0, 3000))) t = new TextDecoder('windows-1252').decode(buf);
           var d = new DOMParser().parseFromString(t, 'text/html');
           var tx = d.querySelector('div.texto') || d.querySelector('main#conteudo');
           envia({ lt: 'lei', p: p, html: tx ? tx.innerHTML : '', epi: ((d.querySelector('h1.epigrafe') || {}).textContent || '').replace(/\s+/g, ' ').trim(), ementa: ((d.querySelector('div.ementa') || {}).textContent || '').replace(/^\s*Ementa/, '').replace(/\s+/g, ' ').trim() });
-        } catch (x) { envia({ lt: 'lei', p: p, erro: String(x) }); }
+        } catch (x) { erros++; envia({ lt: 'lei', p: p, erro: String(x) }); }
+        if (urls.length > 5) await espera(120);
       }
-      envia({ lt: 'fim' }); fala('pronto: ' + urls.length + ' lei(s) enviada(s). Volte para a aba do Leis em Tabelas.');
+      envia({ lt: 'fim' }); fala('pronto: ' + (urls.length - erros) + ' de ' + urls.length + ' baixada(s). Volte para a aba do Leis em Tabelas para ver o resultado.');
     });
   };
   const orig = location.origin === 'null' ? SITE.replace(/\/[^/]*\/$/, '') : location.origin;
   const appUrl = location.origin + location.pathname;
-  return 'javascript:(' + f.toString().replace('__SITE__', appUrl).replace('__ORIG__', orig) + ')()';
+  return 'javascript:(' + f.toString().replace('__SITE__', appUrl).replace('__ORIG__', orig).replace('__PORTAL__', PORTAL).replace(/\n\s*/g, ' ') + ')()';
 };
 /* anexos que o Portal só publica em PDF (linhas com fx): a atualização pelo Portal ou por texto colado os mantém */
 Atualiza.comFixas = (linhas, antigo) => {
@@ -132,63 +136,130 @@ Atualiza.comFixas = (linhas, antigo) => {
 };
 Atualiza.avisoFixo = (avisoLei, antigo) => avisoLei || (antigo && Array.isArray(antigo.linhas) && antigo.linhas.some(l => l.fx) ? (antigo.aviso || '') : '');
 Atualiza.pathDe = id => { const u = (APP.leis[id] || {}).url || ''; const m = u.match(/\/ccivil_03\/[^?#]+/i); return m ? m[0].toLowerCase() : null; };
-let receb = null;
+/* o texto recebido é o mesmo que já está aqui? (compara linha a linha, com as notas; a formatação não conta) */
+const soTexto = h => Parser.textoDe(String(h || '')).replace(/\s+/g, ' ').trim();
+Atualiza.igual = (a, b) => a.length === b.length && a.every((x, i) => { const y = b[i]; return x.t === y.t && (x.id || '') === (y.id || '') && (x.r || '') === (y.r || '') && !!x.rv === !!y.rv && soTexto(x.x) === soTexto(y.x) && (x.h === y.h || soTexto(x.h) === soTexto(y.h)); });
+/* quando cada lei foi conferida no Portal, neste navegador */
+const CONF = 'lt-portal-conf', PEDIDO = 'lt-portal-pedido', FAV = 'lt-portal-fav';
+const leLS = (k, p) => { try { return JSON.parse(localStorage.getItem(k)) || p; } catch (e) { return p; } };
+const poeLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+Atualiza.conferida = id => leLS(CONF, {})[id] || '';
+
+let receb = null;      // o pedido em curso
+const listaPortal = ids => (ids || Object.keys(APP.leis)).map(id => [id, Atualiza.pathDe(id)]).filter(x => x[1]);
+const novoPedido = (lista, todas) => ({ lista, todas, feitas: new Set(), iguais: [], rel: [], erros: [], janela: null, abriu: 0, conectou: false, ultimo: 0, ini: 0, na: 0, recebidas: 0, fila: Promise.resolve(), nome: '' });
+const canalP = 'BroadcastChannel' in window ? new BroadcastChannel('lt-portal') : null;
 Atualiza.portal = function (ids) {
-  const lista = (ids || Object.keys(APP.leis)).map(id => [id, Atualiza.pathDe(id)]).filter(x => x[1]);
+  if (receb && receb.conectou && !receb.parou) { mostraPortal(); aviso('Já há uma atualização em andamento.', 'aviso'); return; }
+  const lista = listaPortal(ids);
   if (!lista.length) { aviso('Esta lei não vem do Portal da Legislação; use “Colar texto” para atualizá-la.', 'aviso'); return; }
-  receb = { lista, feitas: 0, rel: [], erros: [], janela: null };
-  const url = PORTAL + lista[0][1];
-  Dlg.abre('Atualizar pelo Portal da Legislação', `
-    <p>${lista.length === 1 ? 'Vou buscar no Portal o texto atual desta lei.' : `Vou buscar no Portal o texto atual de ${lista.length} leis.`} O navegador não deixa um site ler outro sozinho; por isso o pedido sai do próprio Portal, pelo favorito abaixo.</p>
-    <ol><li>Se ainda não tem, arraste este botão para a barra de favoritos: <a class="marcador" href="${esc(Atualiza.codigoMarcador())}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos (não clique nele aqui).','aviso')">Atualizar Leis em Tabelas</a></li>
-    <li>Clique em <b>Abrir o Portal</b>. Na aba do Portal, clique no favorito “Atualizar Leis em Tabelas”.</li>
-    <li>Volte para esta aba e acompanhe aqui.</li></ol>
-    <p class="st" id="ptSt">Aguardando o Portal…</p>`,
-    [{ t: 'Fechar' }, { t: '↗ Abrir o Portal', pri: true, fica: true, fn: () => { receb.janela = window.open(url, 'lt-portal'); } }]);
+  receb = novoPedido(lista, !ids); poeLS(PEDIDO, { ids: lista.map(x => x[0]), t: Date.now() });
+  mostraPortal();
 };
+/* aberta pelo favorito, quando a página do Portal não foi aberta por aqui */
 Atualiza.receberPortal = function () {
-  if (!receb) receb = { lista: Object.keys(APP.leis).map(id => [id, Atualiza.pathDe(id)]).filter(x => x[1]), feitas: 0, rel: [], erros: [] };
-  Dlg.abre('Recebendo o texto do Portal', `<p class="st" id="ptSt">Aguardando o Portal…</p>`, [{ t: 'Fechar' }]);
+  const p = leLS(PEDIDO, null);
+  receb = novoPedido(listaPortal(p && Date.now() - p.t < 36e5 ? p.ids.filter(id => APP.leis[id]) : null), !p); receb.peloFavorito = Date.now(); receb.semPedido = !p;
+  mostraPortal();
 };
-window.addEventListener('message', async e => {
+const fora = () => { try { return !!window.opener && window.opener.location.origin === location.origin; } catch (e) { return false; } };      // o favorito foi clicado no próprio aplicativo
+function estadoPortal() {
+  const r = receb, n = r.lista.length, f = r.feitas.size;
+  if (r.outraAba) return ['ok', 'O Portal respondeu em outra aba do Leis em Tabelas', 'Acompanhe por lá; esta janela pode ser fechada.'];
+  if (r.conectou) {
+    const parado = Date.now() - r.ultimo;
+    if (r.parou || (parado > 30000 && r.recebidas === f)) { r.parou = true; return ['parou', `Parou em ${f} de ${n}`, 'A aba do Portal foi fechada ou a conexão caiu. O que já veio está guardado. Para continuar de onde parou, volte à aba do Portal (ou clique em “Abrir o Portal”) e clique de novo no favorito.']; }
+    const resta = f > 4 ? Math.round((Date.now() - r.ini) / Math.max(1, f - r.na) * (n - f) / 1000) : 0;
+    return ['anda', `Baixando: ${f} de ${n}`, (r.nome ? r.nome + '. ' : '') + (resta > 5 ? `Falta cerca de ${resta > 90 ? Math.round(resta / 60) + ' minutos' : resta + ' segundos'}. ` : '') + 'Deixe a aba do Portal aberta.'];
+  }
+  if (r.bloqueada) return ['parou', 'O navegador bloqueou a aba do Portal', 'Permita janelas deste site (ícone no fim da barra de endereço) e clique de novo em “Abrir o Portal”.'];
+  if (r.peloFavorito && fora()) return ['parou', 'O favorito foi clicado fora do Portal', 'Ele só funciona com a página do Portal à frente. Clique em “Abrir o Portal” e, na aba que se abrir, clique no favorito.'];
+  if (r.peloFavorito && !r.abriu) return Date.now() - r.peloFavorito < 6000 ? ['anda', 'Conectando com a página do Portal…', ''] : ['parou', 'A página do Portal não respondeu', 'Nada está sendo baixado. Clique em “Abrir o Portal” e, na aba que se abrir, clique no favorito.'];
+  if (!r.abriu) return ['espera', 'Esperando você. Nada está sendo baixado ainda', 'Clique em “Abrir o Portal”.'];
+  if (r.janela && r.janela.closed) return ['espera', 'A aba do Portal foi fechada. Nada está sendo baixado', 'Clique de novo em “Abrir o Portal”.'];
+  return ['espera', 'Esperando você clicar no favorito. Nada está sendo baixado ainda', 'Vá à aba do Portal, que já está aberta, e clique lá no favorito “Atualizar Leis em Tabelas”. A baixa começa na hora e aparece aqui.'];
+}
+let tPortal = 0;
+const pintaPortal = () => {
+  const cx = $('#ptEst'); if (!cx || !receb) { clearInterval(tPortal); tPortal = 0; return; }
+  const [e, t, d] = estadoPortal(), n = receb.lista.length, f = receb.feitas.size;
+  if (cx.dataset.e !== e) cx.dataset.e = e;
+  const poe = (s, v) => { const x = $(s, cx); if (x.textContent !== v) x.textContent = v; };
+  poe('.pt-t', t); poe('.pt-d', d);
+  const b = $('progress', cx); b.hidden = !receb.conectou || n < 2; b.max = n; b.value = f;
+  const ps = $$('.pt-passos > li'), fav = !!leLS(FAV, 0);
+  if (ps.length) { ps[0].classList.toggle('ok', fav || receb.conectou); ps[1].classList.toggle('ok', !!receb.abriu || receb.conectou); ps[2].classList.toggle('ok', receb.conectou); }
+};
+function mostraPortal() {
+  const r = receb, n = r.lista.length, uma = n === 1 ? APP.leis[r.lista[0][0]] : null, tem = !!leLS(FAV, 0), cod = Atualiza.codigoMarcador();
+  Dlg.abre('Atualizar pelo Portal da Legislação', `
+    <div class="pt-est" id="ptEst" data-e="" role="status" aria-live="polite"><b class="pt-t"></b><span class="pt-d"></span><progress hidden></progress></div>
+    <p>${uma ? `Busca no Portal o texto atual de <b>${esc(uma.nome)}</b>.` : `Busca no Portal o texto atual de <b>${n} leis</b>.`} O navegador não deixa um site ler outro sozinho; por isso quem começa é você, com um clique no favorito dentro da página do Portal.</p>
+    <ol class="pt-passos">
+      <li>${tem ? `Favorito: já usado neste navegador. <details class="pt-mais"><summary>Pôr de novo</summary>` : ''}<span>Arraste este botão para a barra de favoritos (só na primeira vez): <a class="marcador" href="${esc(cod)}" onclick="event.preventDefault();aviso('Arraste o botão para a barra de favoritos; não clique nele aqui.','aviso')">Atualizar Leis em Tabelas</a><br><small>A barra não aparece? Ctrl+Shift+B mostra.</small></span>${tem ? '</details>' : ''}</li>
+      <li>Clique em <b>Abrir o Portal</b>, aqui embaixo.</li>
+      <li>Na aba do Portal, clique no favorito <b>Atualizar Leis em Tabelas</b>. Depois volte para esta aba.</li></ol>
+    <details class="pt-mais"><summary>Cliquei e não aconteceu nada</summary><ul>
+      <li>O clique no favorito tem de ser com a página do Portal à frente. Aparece um aviso azul no alto dela, com o andamento.</li>
+      <li>Se o aviso azul não aparece, o favorito não foi guardado certo: apague-o e arraste de novo o botão. Se arrastar não funcionar, <button type="button" class="bt" id="ptCopia">copie o endereço do favorito</button>, crie um favorito qualquer e cole no campo do endereço (URL).</li>
+      ${uma ? '<li>Sem favorito (no tablet, por exemplo): <button type="button" class="bt" id="ptCola">cole o texto da lei</button>.</li>' : '<li>Sem favorito (no tablet, por exemplo): abra a lei e use “Colar texto do Portal”.</li>'}</ul></details>`,
+    [{ t: 'Fechar', fn: () => { if (receb && receb.conectou && !receb.parou) aviso('A atualização continua; aviso quando terminar.', 'ok'); } },
+      { t: '↗ Abrir o Portal', pri: true, fn: () => { if (!receb) return; if (receb.conectou && !receb.parou) { if (receb.janela && !receb.janela.closed) receb.janela.focus(); return false; } receb.peloFavorito = 0; receb.janela = window.open(PORTAL + (receb.lista.find(x => !receb.feitas.has(x[0])) || receb.lista[0])[1], 'lt-portal'); receb.abriu = Date.now(); receb.bloqueada = !receb.janela; pintaPortal(); return false; } }]);
+  $('#ptCopia').onclick = async () => { try { await navigator.clipboard.writeText(cod); aviso('Endereço do favorito copiado.', 'ok'); } catch (e) { aviso('O navegador não deixou copiar. Arraste o botão para a barra de favoritos.', 'erro'); } };
+  if ($('#ptCola')) $('#ptCola').onclick = () => Atualiza.dialogoColar(uma.id);
+  pintaPortal(); clearInterval(tPortal); tPortal = setInterval(pintaPortal, 700);
+}
+if (canalP) canalP.onmessage = e => { if (receb && !receb.conectou && e.data && e.data.assumiu) { receb.outraAba = true; pintaPortal(); } };
+
+/* uma lei recebida (uma de cada vez, na ordem) */
+async function recebeLei(r, m) {
+  const par = r.lista.find(x => x[1] === String(m.p).toLowerCase()); if (!par || r.feitas.has(par[0])) return;
+  const id = par[0]; r.nome = APP.leis[id] ? APP.leis[id].nome : '';
+  try {
+    if (m.erro || !m.html) { r.erros.push([id, m.erro || 'texto vazio']); return; }
+    const { linhas: cruas, aviso: avisoLei } = Atualiza.converte(m.html, id);
+    const antigo = await APP.docDe(id).catch(() => null), linhas = Atualiza.comFixas(cruas, antigo);
+    if (!linhas.some(l => l.t === 'a') && !(antigo && linhas.length && !antigo.linhas.some(l => l.t === 'a'))) { r.erros.push([id, 'nenhum artigo reconhecido']); return; }
+    if (antigo && Atualiza.igual(antigo.linhas, linhas)) { r.iguais.push(id); return; }      // o mesmo texto: nada a gravar
+    if (APP.lei && APP.lei.id === id) { if (window.Editor && Editor.cel) Editor.conclui(); await APP.salvaUDJa(); }      // o que você estava escrevendo nela
+    const doc = Object.assign({}, antigo || {}, { id, nome: APP.leis[id].nome, epi: m.epi || (antigo && antigo.epi) || '', ementa: m.ementa || (antigo && antigo.ementa) || '', url: PORTAL + par[1], col: hoje(), linhas, aviso: Atualiza.avisoFixo(avisoLei, antigo), local: true });
+    const res = antigo ? await Atualiza.comparaEMarca(id, antigo, doc, 'portal') : { alt: [], rem: [], nov: [] };
+    await DB.put('leis', id, { h: APP.leis[id].h, doc, local: true });
+    r.rel.push([id, res]);
+  } catch (x) { r.erros.push([id, x.message]); }
+  finally { r.feitas.add(id); r.ultimo = Date.now(); }
+}
+async function concluiPortal(r) {
+  if (receb !== r) return;
+  r.lista.forEach(([id]) => { if (!r.feitas.has(id)) r.erros.push([id, 'não veio']); });
+  receb = null; clearInterval(tPortal); tPortal = 0; try { localStorage.removeItem(PEDIDO); } catch (e) { }
+  const c = leLS(CONF, {}); [...r.iguais, ...r.rel.map(x => x[0])].forEach(id => { c[id] = hoje(); }); poeLS(CONF, c);
+  const art = (id, k) => `<a href="#/lei/${id}/${encodeURIComponent(k)}">${esc(k)}</a>`, arts = (id, ks) => ks.slice(0, 15).map(k => art(id, k)).join(', ') + (ks.length > 15 ? ` e mais ${ks.length - 15}` : '');
+  const linhas = r.rel.map(([id, x]) => { const p = []; if (x.alt.length) p.push(`${x.alt.length > 1 ? x.alt.length + ' artigos com texto alterado' : '1 artigo com texto alterado'} (${arts(id, x.alt)})`); if (x.nov.length) p.push(`${x.nov.length > 1 ? x.nov.length + ' novos' : '1 novo'} (${arts(id, x.nov)})`); if (x.rem.length) p.push(`${x.rem.length > 1 ? x.rem.length + ' removidos' : '1 removido'} (${x.rem.slice(0, 15).map(esc).join(', ')})`); return `<li><a href="#/lei/${id}">${esc(APP.leis[id].nome)}</a>: ${p.join('; ') || 'só notas ou títulos mudaram'}</li>`; }).join('');
+  const nOk = r.iguais.length + r.rel.length, uma = r.lista.length === 1;
+  Dlg.abre('Atualização pelo Portal concluída', `<p>${nOk ? (uma ? `Texto conferido no Portal em ${dataBR(hoje())}.` : `${nOk} de ${r.lista.length} leis conferidas no Portal em ${dataBR(hoje())}.`) : 'Nenhuma lei pôde ser conferida.'}</p>
+    ${r.rel.length ? `<p><b>${r.rel.length > 1 ? r.rel.length + ' leis mudaram' : 'Uma lei mudou'}</b> em relação ao texto que você tinha${r.iguais.length ? `; ${r.iguais.length > 1 ? 'as outras ' + r.iguais.length + ' continuam iguais' : 'a outra continua igual'}` : ''}:</p><ul>${linhas}</ul><p class="mini">Os artigos alterados ficam marcados com “texto alterado”. Suas anotações continuam; as de artigos que deixaram de existir aparecem no fim da tabela.</p>` : nOk ? `<p><b>Nada mudou</b>: o texto que você tem é o que está no Portal.</p>` : ''}
+    ${r.erros.length ? `<details ${r.erros.length < 6 ? 'open' : ''}><summary>${r.erros.length > 1 ? r.erros.length + ' leis não puderam' : 'Uma lei não pôde'} ser conferida${r.erros.length > 1 ? 's' : ''}; o texto que você tinha continua</summary><ul>${r.erros.map(([id, er]) => `<li>${esc((APP.leis[id] || {}).nome || id)}: ${esc(/404/.test(er) ? 'a página não existe mais nesse endereço do Portal' : er)}</li>`).join('')}</ul></details>` : ''}`, [{ t: 'Fechar' }]);
+  const l = APP.lei;
+  if (l && r.rel.some(x => x[0] === l.id)) { const g = await DB.get('leis', l.id); if (g && g.doc && APP.lei === l) { APP.lei = Object.assign({}, g.doc, { id: l.id }); await APP.recarregaUD(); } }
+  else if (l && !l.virtual && !(window.Editor && Editor.cel) && r.feitas.has(l.id)) APP.redesenhaMantendo();      // a data da conferência no alto
+}
+window.addEventListener('message', e => {
   if (e.origin !== PORTAL || !e.data || !e.data.lt) return;
   const m = e.data;
   if (m.lt === 'pronto') {
-    if (!receb) receb = { lista: Object.keys(APP.leis).map(id => [id, Atualiza.pathDe(id)]).filter(x => x[1]), feitas: 0, rel: [], erros: [] };
-    if (receb.enviada) return;
-    receb.enviada = true;
-    e.source.postMessage({ lt: 'lista', urls: receb.lista.map(x => x[1]) }, PORTAL);
-    const st = $('#ptSt'); if (st) st.textContent = `Portal conectado. Recebendo 0 de ${receb.lista.length}…`;
+    if (!receb || (receb.semPedido && !receb.conectou)) { const uma = m.p && Object.keys(APP.leis).find(id => Atualiza.pathDe(id) === String(m.p).toLowerCase()); receb = novoPedido(listaPortal(uma ? [uma] : null), !uma); }
+    const r = receb;
+    if (r.conectou && !r.parou && Date.now() - r.ultimo < 8000) return;      // já está baixando
+    r.conectou = true; r.parou = false; r.outraAba = false; r.recebidas = r.feitas.size; r.ultimo = r.ini = Date.now(); r.na = r.feitas.size;
+    poeLS(FAV, m.v || 1); if (canalP) canalP.postMessage({ assumiu: true });
+    e.source.postMessage({ lt: 'lista', urls: r.lista.filter(x => !r.feitas.has(x[0])).map(x => x[1]) }, PORTAL);
+    if (!$('#ptEst') || !$('#dlg.on')) mostraPortal(); else pintaPortal();
     return;
   }
-  if (!receb) return;
-  if (m.lt === 'lei') {
-    receb.feitas++;
-    const par = receb.lista.find(x => x[1] === String(m.p).toLowerCase());
-    const st = $('#ptSt'); if (st) st.textContent = `Recebendo ${receb.feitas} de ${receb.lista.length}…`;
-    if (!par) return;
-    const id = par[0];
-    if (m.erro || !m.html) { receb.erros.push([id, m.erro || 'texto vazio']); return; }
-    try {
-      const { linhas, aviso: avisoLei } = Atualiza.converte(m.html, id);
-      if (!linhas.some(l => l.t === 'a')) { receb.erros.push([id, 'nenhum artigo reconhecido']); return; }
-      const antigo = await APP.docDe(id).catch(() => null);
-      const doc = Object.assign({}, antigo || {}, { id, nome: APP.leis[id].nome, epi: m.epi || (antigo && antigo.epi) || '', ementa: m.ementa || (antigo && antigo.ementa) || '', url: PORTAL + par[1], col: hoje(), linhas: Atualiza.comFixas(linhas, antigo), aviso: Atualiza.avisoFixo(avisoLei, antigo), local: true });
-      let res = { alt: [], rem: [], nov: [] };
-      if (antigo) res = await Atualiza.comparaEMarca(id, antigo, doc, 'portal');
-      await DB.put('leis', id, { h: APP.leis[id].h, doc, local: true });
-      if (res.alt.length || res.rem.length || res.nov.length) receb.rel.push([id, res]);
-    } catch (x) { receb.erros.push([id, x.message]); }
-    return;
-  }
-  if (m.lt === 'fim') {
-    const r = receb; receb = null;
-    const linhas = r.rel.map(([id, x]) => `<li><a href="#/lei/${id}">${esc(APP.leis[id].nome)}</a>: ${x.alt.length} alterado(s), ${x.nov.length} novo(s), ${x.rem.length} removido(s)</li>`).join('');
-    Dlg.abre('Atualização pelo Portal concluída', `<p>${r.feitas} lei(s) recebida(s) do Portal em ${dataBR(hoje())}.</p>
-      ${r.rel.length ? `<p>Mudanças em relação ao texto que você tinha:</p><ul>${linhas}</ul>` : '<p>Nenhum artigo mudou.</p>'}
-      ${r.erros.length ? `<p>Não foi possível atualizar: ${r.erros.map(([id, er]) => esc(APP.leis[id].nome) + ' (' + esc(er) + ')').join('; ')}.</p>` : ''}`, [{ t: 'Fechar' }]);
-    if (APP.lei) { const c = await DB.get('leis', APP.lei.id); if (c && c.doc) { APP.lei = Object.assign({}, c.doc, { id: APP.lei.id }); APP.ud = await APP.udDe(APP.lei.id); APP.redesenhaMantendo(); } }
-  }
+  const r = receb; if (!r || !r.conectou) return;
+  if (m.lt === 'lei') { r.recebidas++; r.ultimo = Date.now(); r.parou = false; r.fila = r.fila.then(() => recebeLei(r, m)); }
+  else if (m.lt === 'fim') r.fila = r.fila.then(() => concluiPortal(r));
 });
 /* --- incluir uma lei nova ou atualizar uma lei pelo texto (colado ou mandado pelo favorito) --- */
 Atualiza.opcoesDisc = sel => APP.disc.map(d => `<option value="${d.k}"${d.k === sel ? ' selected' : ''}>${esc(d.nome)}</option>`).join('') + '<option value="__nova">＋ nova disciplina…</option>';

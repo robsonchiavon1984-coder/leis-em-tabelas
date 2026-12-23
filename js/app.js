@@ -680,7 +680,7 @@ APP.desenhaLei = function () {
   let h = lei.virtual && window.Assuntos ? Assuntos.cab(lei, cor) : `<section class="cartao lei-cab" style="--dc:${cor}"><h1>${esc(meta.nome)}<button class="bt ico lei-ed" id="bLeiNome" title="Editar o nome, a ${lei.rotulo || APP.ehTabelaPropria() ? 'descrição' : 'epígrafe e a ementa'}" aria-label="Editar o nome"></button></h1>
     ${cab.epi ? `<p class="epi">${esc(cab.epi)}</p>` : ''}${cab.ementa ? `<p class="ementa">${esc(cab.ementa)}</p>` : ''}
     <div class="meta"><span>${arts.length} ${lei.rotulo || 'artigos'}${arts.filter(a => a.rv).length ? ` (${arts.filter(a => a.rv).length} revogados ou vetados)` : ''}</span>
-    <span>· ${lei.pk ? 'material importado em pacote, versão de ' + dataBR(lei.col || meta.col) : 'texto oficial de ' + dataBR(lei.col || meta.col) + (lei.local ? ' (atualizado neste aparelho)' : '')}</span>
+    <span>· ${lei.pk ? 'material importado em pacote, versão de ' + dataBR(lei.col || meta.col) : 'texto oficial de ' + dataBR(lei.col || meta.col) + (lei.local ? ' (atualizado neste aparelho)' : '') + (Atualiza.conferida(lei.id) > (lei.col || meta.col || '') ? '; conferido no Portal em ' + dataBR(Atualiza.conferida(lei.id)) + ', sem mudança' : '')}</span>
     ${lei.url ? `<span>· <a href="${esc(lei.url)}" target="_blank" rel="noopener">abrir no Portal da Legislação ↗</a></span>` : ''}</div>
     <div class="acoes">${lei.pk ? '' : `<button class="bt" id="bLeiAtualiza" title="Atualiza o texto desta lei pelo Portal da Legislação">⟳ Atualizar texto</button>
     <button class="bt" id="bLeiColar" title="Cola o texto copiado do Portal para atualizar esta lei">⎘ Colar texto do Portal</button>`}

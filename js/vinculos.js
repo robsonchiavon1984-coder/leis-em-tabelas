@@ -27,7 +27,8 @@ const limpa = f => { if (f === ficha && !esperas) try { localStorage.removeItem(
 Vinc.durante = async function (fn) { esperas++; Vinc.marca(); try { return await fn(); } finally { esperas--; limpa(ficha); } };
 /* grava na hora: se a página for recarregada logo depois de salvar, o índice não fica para trás */
 const grava = lei => DB.muda('kv', 'vinculos', x => {
-  if (!x || x.v !== 1 || !x.de) return { v: 1, de: Vinc.de };
+  if (!x || x.v !== 1 || !x.de) return { v: 1, de: Vinc.de, n: 1 };
+  x.n = (x.n || 0) + 1;
   if (Vinc.de[lei]) x.de[lei] = Vinc.de[lei]; else delete x.de[lei];      // só esta lei: as outras podem ter mudado noutra aba
   return x;
 }).catch(() => { });
@@ -70,14 +71,18 @@ Vinc.reconstroi = function () {
   estado.p = (async () => {
     do {
       estado.denovo = false;
-      let de; tocadas.clear();
+      let de; tocadas.clear(); const n0 = ((await DB.get('kv', 'vinculos').catch(() => null)) || {}).n || 0;
       try { de = (await Fundo.chama('indices')).vinc; }
       catch (e) { de = {}; for (const k of await DB.chaves('ud')) { const l = Partes.vinculos(k, await DB.get('ud', k)); if (l.length) de[k] = l; await new Promise(r => setTimeout(r, 0)); } }
       tocadas.forEach(l => { if (Vinc.de[l]) de[l] = Vinc.de[l]; else delete de[l]; });      // o que mudou enquanto lia
       if (APP.lei && APP.ud && !APP.lei.virtual) { const l = Vinc.extrai(APP.lei.id, APP.ud); if (l.length) de[APP.lei.id] = l; else delete de[APP.lei.id]; }
       const mudou = JSON.stringify(de) !== JSON.stringify(Vinc.de);
       Vinc.de = de; indexa(); Vinc.pronto = true;
-      if (mudou || !estado.gravou) { await DB.put('kv', 'vinculos', { v: 1, de }).catch(() => { }); estado.gravou = true; }
+      if (mudou || !estado.gravou) {
+        let ficou = false; estado.vezes = (estado.vezes || 0) + 1;
+        await DB.muda('kv', 'vinculos', y => { if (((y && y.n) || 0) !== n0 && estado.vezes < 6) return undefined; ficou = true; return { v: 1, de, n: n0 + 1 }; }).catch(() => { ficou = true; });
+        if (ficou) estado.gravou = true; else estado.denovo = true;      // um vínculo mudou enquanto lia tudo: lê de novo
+      }
       estado.mudou = estado.mudou || mudou;
     } while (estado.denovo);
     reconstruindo = null;

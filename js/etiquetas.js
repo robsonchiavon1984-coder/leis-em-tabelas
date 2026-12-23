@@ -25,17 +25,19 @@ Etq.indice = async function () {
   Etq.idx = x;
   return x;
 };
-Etq.reconstroi = async function () {
-  let m;
+Etq.reconstroi = async function (vez) {
+  let m; const n0 = ((await DB.get('kv', 'etiquetas')) || {}).n || 0;
   try { m = (await Fundo.chama('indices')).etq; }
   catch (e) { m = {}; for (const lei of await DB.chaves('ud')) { const o = Partes.etiquetas(await DB.get('ud', lei)); if (Object.keys(o).length) m[lei] = o; } }
-  const x = { v: 1, m };
-  await DB.put('kv', 'etiquetas', x); Etq.idx = x; Etq.rev++;
+  let ficou = false; const x = { v: 1, m, n: n0 + 1 };
+  await DB.muda('kv', 'etiquetas', y => { if (((y && y.n) || 0) !== n0 && (vez || 0) < 5) return undefined; ficou = true; return x; });
+  if (!ficou) return Etq.reconstroi((vez || 0) + 1);      // alguém mudou uma etiqueta enquanto lia tudo: lê de novo
+  Etq.idx = x; Etq.rev++;
   if (window.Assuntos) Assuntos.mudouEtq();
   return x;
 };
 /* muda só o que é preciso no índice gravado (outra aba pode ter mudado o resto) */
-const gravaM = async fn => { Etq.idx = await DB.muda('kv', 'etiquetas', x => { x = x && x.m ? x : { v: 1, m: {} }; fn(x); return x; }); Etq.rev++; };
+const gravaM = async fn => { Etq.idx = await DB.muda('kv', 'etiquetas', x => { x = x && x.m ? x : { v: 1, m: {} }; fn(x); x.n = (x.n || 0) + 1; return x; }); Etq.rev++; };
 /* as etiquetas de uma lei que chegou de outro aparelho */
 Etq.atualizaLei = async function (lei, ud) {
   const x = await Etq.indice(), o = Partes.etiquetas(ud);
