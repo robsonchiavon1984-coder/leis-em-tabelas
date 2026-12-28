@@ -374,10 +374,10 @@ mark.hl{border-radius:2px;padding:0 1px;color:inherit}
 }
 
 /* desempenho: linhas fora da tela não são desenhadas */
-#tab .ln.a,#tab .ln.u{content-visibility:auto;contain-intrinsic-size:auto 96px}
-@media print{#tab .ln.a,#tab .ln.u{content-visibility:visible}}
-#tab>.ln.longe{display:none!important}
-#tab>.vao{overflow-anchor:none}
+#tab>.ln:empty{display:block;contain:strict}
+#sumLista>.sum-bl:empty{contain:strict}
+#tab.cheia>.ln.a,#tab.cheia>.ln.u{content-visibility:auto;contain-intrinsic-size:auto 96px}
+@media print{#tab.cheia>.ln.a,#tab.cheia>.ln.u{content-visibility:visible}}
 @media (hover:hover){.c.art .ops{opacity:.55;transition:opacity .15s}.ln:hover .c.art .ops,.c.art .ops:focus-within{opacity:1}}
 
 @media (max-width:760px){.ln.cab .c[data-ci="0"] .cm{display:none}.ln.cab .c[data-ci="0"] .cn{overflow:visible}}
