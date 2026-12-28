@@ -42,7 +42,6 @@ const Voz = (() => {
   function lerDe(row) {
     if (!row) return;
     parar(true);
-    Folga.mostra();
     linhas = $$('#tab .ln:not(.cab)'); li = Math.max(0, linhas.indexOf(row));
     fila = []; idx = 0; mais(); L.classList.add('on'); tocar();
   }

@@ -245,7 +245,7 @@ $('me-orig').onclick=()=>{const id=ME.id;if(!id)return;if(!confirm('Excluir este
 /* ---------- integração com as tabelas ---------- */
 function tituloDe(m){const r=m&&m.nos&&m.nos[0];const t=r?(r.tit||[]).filter(x=>String(x).trim()).join(' '):'';return t||'Mapa mental';}
 function poeNaLinha(id){const row=document.querySelector('#tab .ln.m[data-ins="'+CSS.escape(id)+'"]');if(!row){APP.redesenhaMantendo();return}
- const r=APP.ud.mapas[id];row.querySelector('.dwrap').innerHTML=r.svg||'<p class="mini">Mapa vazio — clique em “editar mapa”.</p>';const t=row.querySelector('.mtt span');if(t)t.textContent='🗺 '+(r.titulo||'Mapa mental');}
+ if(window.Folga)Folga.enche(row);const r=APP.ud.mapas[id];row.querySelector('.dwrap').innerHTML=r.svg||'<p class="mini">Mapa vazio — clique em “editar mapa”.</p>';const t=row.querySelector('.mtt span');if(t)t.textContent='🗺 '+(r.titulo||'Mapa mental');}
 const Mapas={
  /* row: a linha (artigo, título, outra linha inserida) junto da qual entra; sem ela, no alto da tabela */
  cria(row,lado){const ud=APP.ud;if(!ud)return;const id=APP.novoId();const ins={id,k:'mapa'};if(row)APP.poeJunto(ins,row,lado||'depois');else{ins.antes='_topo';ud.ins.push(ins)}

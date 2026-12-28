@@ -26,7 +26,7 @@ const Lugar = window.Lugar = (() => {
 
   /* linhas que aparecem (sem as escondidas pelo filtro ou por serem revogadas) e a primeira que passa de y: busca binária,
      para não medir milhares de linhas */
-  const aparecem = () => { const semRev = document.body.classList.contains('sem-revogados'); return linhas().filter(r => { const c = r.classList; return !c.contains('fora') && !c.contains('longe') && !(semRev && c.contains('rv') && c.contains('a')); }); };
+  const aparecem = () => { const semRev = document.body.classList.contains('sem-revogados'); return linhas().filter(r => { const c = r.classList; return !c.contains('fora') && !(semRev && c.contains('rv') && c.contains('a')); }); };
   const primeira = (rs, y) => { let a = 0, b = rs.length; while (a < b) { const m = (a + b) >> 1; if (rs[m].getBoundingClientRect().bottom > y) b = m; else a = m + 1; } return a; };
   L.artigoNoAlto = function () {
     const rs = aparecem(), t = topo() + 54, lim = window.innerHeight * .45;
@@ -74,7 +74,7 @@ const Lugar = window.Lugar = (() => {
   L.solta = () => { vez++; preso = null; };
   L.preso = () => !!(preso && preso.vez === vez && preso.el.isConnected);
   L.repoe = function (lug, umaVez) {
-    if (!lug) return; Folga.mostra();
+    if (!lug) return;
     if (lug.noAlto || !APP.lei || APP.lei.id !== lug.lei) { vez++; window.scrollTo({ top: lug.y, behavior: 'instant' }); return; }
     for (const a of lug.alvos) { const el = acha(a.k); if (el && alto(el.getBoundingClientRect())) { L.fixa(el, a.y, umaVez); return; } }
     window.scrollTo({ top: lug.y, behavior: 'instant' });
@@ -104,10 +104,35 @@ const Lugar = window.Lugar = (() => {
     mem.clear(); mem.set(APP.lei.id + '|' + (APP.lei.k || ''), { sinal: sinal(), h });
   };
   /* altura provável de uma linha, pela quantidade de texto de cada célula */
-  const provavel = (r, cab) => {
+  /* linha ainda não montada: a conta é feita no código dela, sem criar nada na página */
+  const provavelTexto = (r, cab) => {
     const fs = CFG.fs || 15, lh = fs * 1.55, porLetra = fs * 0.48; let max = 74, j = 0;
-    for (const c0 of r.children) {
-      const c = c0, d0 = Folga.de(c0);      // o conteúdo pode estar guardado (js/folga.js)
+    for (const p of Folga.html(r).split(/<div class="c (?=art|txt|ed)/).slice(1)) {
+      const cl = p.slice(0, p.indexOf('"')), span = +((cl.match(/\bsp(\d+)\b/) || [])[1]) || 1;
+      let w = 0; for (let q = 0; q < span; q++) w += cab[j + q] || 0; j += span;
+      if (!w || cl.startsWith('art')) continue;
+      let s = p.slice(p.indexOf('>') + 1), v;
+      while (s !== v && s.includes('<details')) { v = s; s = s.replace(/<details(?![^>]*\sopen)[^>]*>((?:(?!<details|<\/details>)[\s\S])*)<\/details>/g, (_, d) => (d.match(/<summary[\s\S]*?<\/summary>/) || [''])[0]); }
+      let im = 0; (s.match(/<img [^>]*data-im[^>]*>/g) || []).forEach(x => { const n = a => +((x.match(new RegExp('\\b' + a + '="(\\d+)"')) || [])[1]) || 0, a = n('width') || 1, b = n('height'), pc = +((x.match(/width:\s*(\d+)%/) || [])[1]) || 0, l = pc ? (w - 20) * pc / 100 : Math.min(a, w - 20); im += l * b / a + 10; });
+      const n = s.replace(/<[^>]*>/g, '').length; if (n < 60 && !im) continue;
+      const ps = (s.match(/<(?:p|li|br|tr)\b/g) || []).length;
+      max = Math.max(max, (n * porLetra / Math.max(40, w - 20) + ps * .7) * lh + 18 + im);
+    }
+    return Math.round(max);
+  };
+  /* mapa mental: pelo tamanho do desenho (cabe na largura da tabela e em 80% da altura da tela) */
+  const provavelMapa = (r, cab) => {
+    const mp = (APP.ud.mapas || {})[r.dataset.ins] || {}, t = ((mp.svg || '').match(/<svg\b[^>]*>/) || [''])[0], n = a => parseFloat((t.match(new RegExp('\\s' + a + '="([\\d.]+)')) || [])[1]) || 0;
+    const vb = ((t.match(/viewBox="([^"]+)"/) || [])[1] || '').trim().split(/[\s,]+/).map(Number), w = n('width') || vb[2] || 0, h = n('height') || vb[3] || 0;
+    if (!w || !h) return 110; const larg = cab.reduce((a, b) => a + b, 0) - 40;
+    return Math.round(Math.min(window.innerHeight * .8, h * Math.min(1, larg / w) + 18) + 54);
+  };
+  const provavel = (r, cab) => {
+    if (r.classList.contains('m')) return provavelMapa(r, cab);
+    const corpo = Folga.corpo(r); if (!corpo) return provavelTexto(r, cab);
+    const fs = CFG.fs || 15, lh = fs * 1.55, porLetra = fs * 0.48; let max = 74, j = 0;
+    for (const c of corpo.children) {      // o conteúdo pode estar guardado (js/folga.js)
+      const d0 = c;
       const span = +((c.className.match(/\bsp(\d+)\b/) || [])[1]) || 1;
       let w = 0; for (let q = 0; q < span; q++) w += cab[j + q] || 0; j += span;
       if (!w || c.classList.contains('art')) continue;
@@ -119,14 +144,14 @@ const Lugar = window.Lugar = (() => {
     }
     return Math.round(max);
   };
-  const poeAlturas = pares => pares.forEach(([r, h]) => { r.style.containIntrinsicSize = `auto ${h}px`; });
+  const poeAlturas = pares => pares.forEach(([r, h]) => { r.style.containIntrinsicSize = `auto ${h}px`; Folga.altura(r, h); });
   let vezE = 0, rolou = 0;
   window.addEventListener('scroll', () => { rolou = performance.now(); }, { passive: true });
   /* as já medidas entram na hora; as outras são calculadas aos poucos, sem travar a página */
   L.estimaDepois = function () {
     const minha = ++vezE, tab = $('#tab'); if (!tab || !APP.lei) return; Folga.agenda(1500);
     const m = mem.get(APP.lei.id + '|' + (APP.lei.k || '')); const vale = m && m.sinal === sinal() ? m.h : null;
-    const rs = linhas().filter(r => !r.classList.contains('h') && !r.classList.contains('m')), faltam = [], prontas = [];
+    const rs = linhas().filter(r => !r.classList.contains('h')), faltam = [], prontas = [];
     rs.forEach(r => { const g = vale && vale.get(r.dataset.k); if (g) prontas.push([r, g]); else faltam.push(r); });
     poeAlturas(prontas); if (!faltam.length) return;
     const feitas = []; let i = 0, cab = null;

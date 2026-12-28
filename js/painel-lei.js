@@ -75,7 +75,6 @@ P.solta = function (semDesenhar) {
 P.aplica = function () {
   const lei = APP.lei; if (!lei || !P.filtro || P.filtro.lei !== lei.id) return;
   const tg = (APP.ud && APP.ud.tg) || {}, c = P.filtro.c;
-  Folga.tudo();
   const todos = $$('#tab > .ln:not(.cab)');
   todos.forEach(el => { if (!el.classList.contains('h')) el.classList.toggle('fora', !(tg[el.dataset.k] || []).some(t => ch(t) === c)); });
   const nivel = el => +((el.className.match(/\bn(\d)\b/) || [])[1] || 9);

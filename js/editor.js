@@ -104,7 +104,7 @@ Editor.conclui = function () {
   Editor.selT = null; Editor.pick = null; Editor.histT = []; if (window.Imagem) Imagem.solta();
   const row = APP.linhaDe(cel);
   Editor.cel = null;
-  Folga.mostra(); Folga.agenda();
+  Folga.agenda();
   $('#edbar').classList.remove('on', 'em-tabela', 'em-rec'); sbPop.classList.remove('on');
   if (Editor.textoLei && row && window.Canetas) Canetas.pintaLinha(row);
   Editor.textoLei = false;
@@ -164,12 +164,25 @@ function devolveSelecao() {
 }
 $('#edbar').addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); });
 $('#edbar').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+/* negrito, cor e desfazer num trecho grande mexem no texto aos pedaços, e a cada pedaço o navegador refazia a conta da tabela inteira:
+   enquanto o comando roda, a linha fica com a altura presa e só ela é recalculada */
+Editor.isola = function () {
+  const row = Editor.cel && Editor.cel.closest('#tab > .ln'); if (!row || row.style.contain) return () => { };
+  row.style.height = row.getBoundingClientRect().height + 'px'; row.style.contain = 'strict';
+  return () => { row.style.height = ''; row.style.contain = ''; };
+};
+const comando = (c, v) => { const solta = Editor.isola(); try { return document.execCommand(c, false, v == null ? null : v); } finally { solta(); } };
+/* os mesmos comandos pelo teclado (Ctrl+B, Ctrl+Z…) */
+document.addEventListener('beforeinput', e => {
+  if (!/^(format|history)/.test(e.inputType) || !(Editor.cel && Editor.cel.contains(e.target))) return;
+  const solta = Editor.isola(); document.addEventListener('input', solta, { once: true, capture: true }); setTimeout(solta, 0);
+});
 $$('#edbar [data-cmd]').forEach(b => b.addEventListener('click', () => {
   devolveSelecao();
   const c = b.dataset.cmd;
-  if (c === 'foreColor') document.execCommand('foreColor', false, $('#edCor').value);
-  else if (c === 'hiliteColor') { try { document.execCommand('styleWithCSS', false, true); } catch (e) { } document.execCommand('hiliteColor', false, $('#edFundo').value); try { document.execCommand('styleWithCSS', false, false); } catch (e) { } }
-  else document.execCommand(c, false, null);
+  if (c === 'foreColor') comando('foreColor', $('#edCor').value);
+  else if (c === 'hiliteColor') { try { document.execCommand('styleWithCSS', false, true); } catch (e) { } comando('hiliteColor', $('#edFundo').value); try { document.execCommand('styleWithCSS', false, false); } catch (e) { } }
+  else comando(c);
   salvaDepois();
 }));
 /* paleta de cores da barra (sem preto): ▾ ao lado do A (letra) e do marca-texto */
@@ -195,7 +208,7 @@ Editor.cor = function (tipo, cor) {
   pal.addEventListener('click', e => { const x = e.target.closest('[data-cor]'); if (!x) return; Editor.cor(pal.dataset.tipo, x.dataset.cor); fecha(); });
   document.addEventListener('click', e => { if (pal.classList.contains('on') && !e.target.closest('#edPal, .ed-seta')) fecha(); });
 })();
-$('#edTam').addEventListener('change', () => { const v = $('#edTam').value; if (!v) return; devolveSelecao(); document.execCommand('fontSize', false, v); $('#edTam').value = ''; salvaDepois(); });
+$('#edTam').addEventListener('change', () => { const v = $('#edTam').value; if (!v) return; devolveSelecao(); comando('fontSize', v); $('#edTam').value = ''; salvaDepois(); });
 $('#edOk').addEventListener('click', () => Editor.conclui());
 $('#edTabela').addEventListener('click', () => {
   devolveSelecao(); const f = Editor.faixa && Editor.faixa.cloneRange();

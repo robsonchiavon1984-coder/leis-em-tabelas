@@ -73,7 +73,7 @@ Etq.html = function (k, ud) {
 };
 Etq.pinta = function (k) {
   const row = document.querySelector(`#tab .ln[data-k="${CSS.escape(k)}"]`); if (!row) return;
-  const art = row.querySelector('.c.art'); if (!art) return;
+  const corpo = Folga.corpo(row), art = corpo && corpo.querySelector('.c.art'); if (!art) return;      // ainda não montada: já virá com a etiqueta
   const v = art.querySelector('.tgs'); if (v) v.remove();
   const h = Etq.html(k); if (!h) return;
   const ops = art.querySelector('.estr') || art.querySelector('.ops');

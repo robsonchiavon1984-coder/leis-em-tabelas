@@ -626,9 +626,15 @@ APP.textoLinha = function (l) {
   const h = (APP.remAtual && APP.remAtual.html[l.id]) || l.h || '';
   return window.Emendas && !APP.lei.virtual && !APP.lei.pk ? Emendas.veste(APP.lei.id, APP.lei.linhas, l, h) : h;
 };
-APP.linhaHTML = function (l, i) {
+/* soCaixa: só a linha, vazia; o conteúdo é montado quando ela chega perto da tela (js/folga.js) */
+APP.linhaHTML = function (l, i, soCaixa) {
   const ud = APP.ud, cols = APP.cols();
   if (l.t === 'h') return `<div class="ln h n${l.n}${l.nova ? ' hn' : ''}${l.xo != null || l.no ? ' hed' : ''}" data-k="h:${i}" id="h-${i}"${l.xo != null ? ` title="Título editado. Original: ${esc(l.xo)}"` : l.nova ? ' title="Título incluído por você"' : ''}><div class="c">${esc(l.x)}</div>${APP.lei && !APP.lei.virtual ? '<button class="bMnH" title="Editar, inserir ou excluir título (ou dois cliques no título)" aria-label="Opções do título"></button>' : ''}</div>`;
+  const cls = ['ln', 'a'];
+  if (l.rv) cls.push('rv'); if (ud.est[l.id]) cls.push('est'); if (ud.alt[l.id]) cls.push('alt');
+  if (l.t === 'x' || l.t === 'p') cls.push('xa');
+  const caixa = `<div class="${cls.join(' ')}" data-k="${esc(l.id)}" id="${domId(l.id)}">`;
+  if (soCaixa) return caixa + '</div>';
   const c = ud.c[l.id] || {};
   const sp = Object.assign({}, ud.sp[l.id] || {});
   // visão geral da lei: não há texto de lei; a anotação ocupa também a coluna do texto
@@ -652,17 +658,16 @@ APP.linhaHTML = function (l, i) {
       cel += `<div class="c ed${cl}" data-k="${col.k}" data-vazio="${esc(APP.nomeCol(col))}…">${c[col.k] || ''}</div>`;
     }
   });
-  const cls = ['ln', 'a'];
-  if (l.rv) cls.push('rv'); if (ud.est[l.id]) cls.push('est'); if (ud.alt[l.id]) cls.push('alt');
-  if (l.t === 'x' || l.t === 'p') cls.push('xa');
-  return `<div class="${cls.join(' ')}" data-k="${esc(l.id)}" id="${domId(l.id)}">${cel}</div>`;
+  return caixa + cel + '</div>';
 };
-APP.insHTML = function (ins) {
+APP.insHTML = function (ins, soCaixa) {
   const ud = APP.ud, cols = APP.cols();
   if (ins.k === 'mapa') {
+    if (soCaixa) return `<div class="ln m" data-k="u:${ins.id}" data-ins="${ins.id}"></div>`;
     const mp = ud.mapas[ins.id] || {};
     return `<div class="ln m" data-k="u:${ins.id}" data-ins="${ins.id}"><div class="c"><div class="mtt"><span>🗺 ${esc(mp.titulo || 'Mapa mental')}</span><button class="bt me-abre" data-mapa="${ins.id}">✎ editar mapa</button><button class="bt bMn" title="Mais opções">⋮</button></div><div class="dwrap">${mp.svg || '<p class="mini">Mapa vazio — clique em “editar mapa”.</p>'}</div></div></div>`;
   }
+  if (soCaixa) return `<div class="ln u" data-k="u:${ins.id}" data-ins="${ins.id}"></div>`;
   const c = ud.c['u:' + ins.id] || {};
   const sp = ud.sp['u:' + ins.id] || {};
   let cel = '', pula = 0;
@@ -734,12 +739,12 @@ APP.desenhaLei = function () {
     ${alterados.length ? `<p class="aviso-alt">O texto de ${alterados.length} ${alterados.length > 1 ? (lei.rotulo || 'artigos') : (lei.rotulo ? lei.rotulo.replace(/s$/, '') : 'artigo')} mudou na última atualização: ${alterados.slice(0, 30).map(k => `<a href="#/lei/${lei.id}/${encodeURIComponent(k)}">${esc((arts.find(a => a.id === k) || {}).r || k)}</a>`).join(', ')}${alterados.length > 30 ? '…' : ''}. A marca some quando você clica em “visto” no artigo. <button class="bt" id="bAltVisto">Marcar todos como vistos</button></p>` : ''}
   </section>`;
   h += `<div id="tab" style="--dc:${cor}"><div class="ln cab">${cols.map((c, i) => `<div class="c" data-ci="${i}"><span class="cn">${esc(APP.nomeCol(c))}</span><button class="cm" data-ci="${i}" title="Opções da coluna">⌄</button>${i < cols.length - 1 ? `<span class="rz" data-ci="${i}" title="Arraste para mudar a largura"></span>` : ''}</div>`).join('')}</div>`;
-  const partes = APP.sequencia(lei, ud).map(x => x.ins ? APP.insHTML(x.ins) : x.orf ? APP.linhaHTML(x.l, -1).replace('class="ln a', 'class="ln a orf') : APP.linhaHTML(x.l, x.i));
+  const seq = APP.sequencia(lei, ud);
+  const partes = seq.map(x => x.ins ? APP.insHTML(x.ins, true) : x.orf ? APP.linhaHTML(x.l, -1, true).replace('class="ln a', 'class="ln a orf') : APP.linhaHTML(x.l, x.i, true));
   h += partes.join('') + '</div>';
-  $('#main').innerHTML = h;
+  $('#main').innerHTML = h; Folga.novas(seq);
   const qL = $('#qLei'); if (qL) qL.placeholder = APP.ehTabelaPropria() ? 'Buscar nesta tabela' : 'Buscar nesta lei';
   APP.linhas = lei.linhas;
-  if (window.Canetas) Canetas.pintaTudo();
   if (window.Vinc) Vinc.pinta();
   Lugar.estimaDepois();
   APP.sumario();
@@ -749,7 +754,7 @@ APP.desenhaLei = function () {
   if ($('#bLeiColar')) $('#bLeiColar').onclick = () => Atualiza.dialogoColar(lei.id);
   const liga = (s, fn) => { const b = $(s); if (b) b.onclick = fn; };
   liga('#bLeiCols', () => Config.colunas(true));
-  liga('#bLeiGeral', () => { if (!ud.c._geral) ud.c._geral = { an: '' }; APP.redesenhaMantendo(); setTimeout(() => { const c = $('#' + domId('_geral') + ' .c.ed'); if (c) Editor.edita(c); }, 60); });
+  liga('#bLeiGeral', () => { if (!ud.c._geral) ud.c._geral = { an: '' }; APP.redesenhaMantendo(); setTimeout(() => { const r = document.getElementById(domId('_geral')); Folga.enche(r); const c = r && $('.c.ed', r); if (c) Editor.edita(c); }, 60); });
   liga('#bLeiMapa', () => Mapas.cria(null));
   liga('#bLeiImp', () => APP.imprimir());
   liga('#bPrecStj', () => Prec.abre(APP.lei.id));
@@ -799,6 +804,34 @@ APP.redesenhaMantendo = function () {
 
 /* ---------------- sumário (como no Portal da Legislação) ---------------- */
 let abaSum = 'art';
+/* lista comprida de artigos: só os links perto do que se vê na lista ficam montados; os outros são blocos vazios da mesma altura.
+   Tudo o que aparece num link (anotação, estudado, vínculos, artigo atual) é refeito dos dados quando o bloco volta */
+const SumL = { it: [], vis: [], bl: [], de: new Map(), lk: null, fora: null, h: 26, io: null };
+const SUM_N = 40;
+SumL.on = () => !!(SumL.bl.length && SumL.bl[0].isConnected);
+SumL.monta = function (itens, lk) { SumL.it = itens; SumL.lk = lk; SumL.poe(null); };
+SumL.poe = function (fora) {
+  const lista = $('#sumLista'); if (SumL.io) SumL.io.disconnect();
+  SumL.fora = fora; SumL.vis = fora ? SumL.it.filter(l => !fora.has(String(l.id))) : SumL.it;
+  SumL.de = new Map(SumL.vis.map((l, i) => [String(l.id), Math.floor(i / SUM_N)]));
+  const n = Math.max(1, Math.ceil(SumL.vis.length / SUM_N));
+  lista.innerHTML = Array.from({ length: n }, (_, i) => `<div class="sum-bl" data-b="${i}" style="height:${SumL.h * Math.min(SUM_N, SumL.vis.length - i * SUM_N)}px"></div>`).join('');
+  SumL.bl = [...lista.children];
+  SumL.io = new IntersectionObserver(es => es.forEach(e => { const i = +e.target.dataset.b; if (e.isIntersecting) SumL.enche(i); else SumL.esvazia(i); }), { root: lista, rootMargin: '700px 0px' });
+  SumL.bl.forEach(b => SumL.io.observe(b));
+};
+SumL.enche = function (i) {
+  const b = SumL.bl[i]; if (!b || b.firstChild) return;
+  const ls = SumL.vis.slice(i * SUM_N, (i + 1) * SUM_N);
+  b.innerHTML = ls.map(SumL.lk).join(''); b.style.height = '';
+  if (window.Vinc) Vinc.pintaSumario(Vinc._alvos, b);
+  const on = APP.artAtual && b.querySelector(`a[data-id="${CSS.escape(APP.artAtual)}"]`); if (on) on.classList.add('on');
+  const h = b.offsetHeight / ls.length; if (h > 5 && Math.abs(h - SumL.h) > .5 && !SumL.medida) { SumL.medida = true; SumL.h = h; SumL.bl.forEach((x, j) => { if (!x.firstChild) x.style.height = h * Math.min(SUM_N, SumL.vis.length - j * SUM_N) + 'px'; }); }
+};
+SumL.esvazia = function (i) {
+  const b = SumL.bl[i]; if (!b || !b.firstChild || b.contains(document.activeElement)) return;
+  const h = b.offsetHeight; if (!h) return; b.style.height = h + 'px'; b.textContent = '';
+};
 APP.sumario = function () {
   const lei = APP.lei, ud = APP.ud;
   /* abas "Etiquetas" e "Precedentes": só onde fazem sentido (não na tabela por assunto; precedentes não numa tabela de precedentes) */
@@ -818,7 +851,14 @@ APP.sumario = function () {
   const lk = l => `<a href="#/lei/${lei.id}/${encodeURIComponent(l.id)}" data-id="${esc(l.id)}" class="${l.rv ? 'rv' : ''}">${l.rb && window.Emendas && Emendas.eh(lei.id) ? `<span class="s-r">${esc(l.r || l.id)}</span><small class="s-rb">${esc(l.rb)}</small>` : esc(l.r || l.id)}${ud.c[l.id] && Object.values(ud.c[l.id]).some(v => v) ? '<span class="an" title="tem anotação"></span>' : ''}${ud.est[l.id] ? '<span class="ok">✓</span>' : ''}</a>`;
   let h = '';
   if (abaSum === 'est' && window.Emendas && Emendas.eh(lei.id) && !lei.linhas.some(l => l.t === 'h')) h = Emendas.estrutura(lei.id, arts, lk);
-  else if (abaSum === 'art') h = (ord ? arts.slice().sort(Prec.cmpRot) : arts).map(lk).join('');
+  else if (abaSum === 'art') {
+    const its = ord ? arts.slice().sort(Prec.cmpRot) : arts;
+    if (its.length > 150 && 'IntersectionObserver' in window) {
+      SumL.monta(its, lk); if (document.querySelector('#tab > .ln.fora')) Busca.sumarioFiltro();
+      if (APP.artAtual) APP.marcaSumario(APP.artAtual, true); return;
+    }
+    h = its.map(lk).join('');
+  }
   else {
     const pilha = [{ n: 0, html: '' }];
     const fecha = () => { const t = pilha.pop(); pilha[pilha.length - 1].html += t.abre + t.html + '</div></details>'; };
@@ -840,6 +880,7 @@ APP.sumario = function () {
 APP.marcaSumario = function (id, rolar) {
   const lista = $('#sumLista'); if (!lista) return;
   const a0 = $('a.on', lista); if (a0) a0.classList.remove('on');
+  if (SumL.on() && SumL.de.has(String(id))) SumL.enche(SumL.de.get(String(id)));
   const a = lista.querySelector(`a[data-id="${CSS.escape(id)}"]`);
   if (!a) return;
   a.classList.add('on');
@@ -879,7 +920,6 @@ APP.vaiPara = function (id, inicial) {
   return true;
 };
 APP.vizinho = function (d) {
-  Folga.mostra();
   const rows = $$('#tab .ln.a').filter(r => r.offsetParent !== null);
   let i = rows.findIndex(r => r.dataset.k === APP.artAtual);
   if (i < 0) i = 0; else i = Math.max(0, Math.min(rows.length - 1, i + d));
@@ -1325,7 +1365,7 @@ const Busca = { marcas: [], i: -1, termo: '' };
 Busca.limpa = function () {
   $$('#tab mark.bs').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
   if ($('#tab > .ln.fora')) Lugar.mantendo(() => { $$('#tab > .ln.fora').forEach(el => el.classList.remove('fora')); });
-  $$('#sumLista a.fora').forEach(el => el.classList.remove('fora'));
+  $$('#sumLista a.fora').forEach(el => el.classList.remove('fora')); if (SumL.on() && SumL.fora) SumL.poe(null);
   Busca.marcas = []; Busca.i = -1; $('#qCont').textContent = '';
   Folga.agenda();
 };
@@ -1339,7 +1379,7 @@ Busca.filtro = function (on, refaz) {
 Busca.aplicaFiltro = function () {
   const todos = $$('#tab > .ln:not(.cab)');
   todos.forEach(el => el.classList.remove('fora'));
-  $$('#sumLista a.fora').forEach(a => a.classList.remove('fora'));
+  $$('#sumLista a.fora').forEach(a => a.classList.remove('fora')); if (SumL.on() && SumL.fora) SumL.poe(null);
   if (!(CFG.qFiltra && Busca.termo && Busca.termo.length >= 2 && Busca.achou)) return;
   todos.forEach(el => { if (!el.classList.contains('h')) el.classList.toggle('fora', !el.querySelector('mark.bs')); });
   const nivel = el => +((el.className.match(/\bn(\d)\b/) || [])[1] || 9);
@@ -1358,6 +1398,7 @@ Busca.aplicaFiltro = function () {
 /* o sumário mostra só as linhas que o filtro deixou */
 Busca.sumarioFiltro = function () {
   const fora = new Set($$('#tab > .ln.fora:not(.h)').map(el => el.dataset.k));
+  if (SumL.on()) { if (fora.size || SumL.fora) SumL.poe(fora.size ? fora : null); if (APP.artAtual) APP.marcaSumario(APP.artAtual); return; }
   $$('#sumLista a[data-id]').forEach(a => a.classList.toggle('fora', fora.has(a.dataset.id)));
 };
 Busca.faz = function (termo, semRolar) {
@@ -1365,7 +1406,7 @@ Busca.faz = function (termo, semRolar) {
   Busca.limpa(); Busca.termo = termo;
   if (!termo || termo.length < 2) return;
   const t = semAcento(termo);
-  Folga.tudo();
+  Folga.comTexto(t);
   const cels = $$('#tab .ln:not(.cab) .c.txt, #tab .ln:not(.cab) .c.ed, #tab .ln:not(.cab) .c.art .rot, #tab .ln:not(.cab) .c.art .tgs');
   cels.forEach(cel => {
     if (cel.isContentEditable) return;

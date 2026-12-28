@@ -141,26 +141,29 @@ Vinc.pinta = function () {
   const lei = APP.lei.id;
   const alvos = Vinc._alvos = alvosDaLei();
   if (document.getElementById('tab')) {
-    document.querySelectorAll('#tab .vin, .lei-cab .vin').forEach(b => { if (!alvos[b.dataset.alvo]) b.remove(); });
+    [...document.querySelectorAll('#tab .vin, .lei-cab .vin'), ...Folga.acha('.vin')].forEach(b => { if (!alvos[b.dataset.alvo]) b.remove(); });
     Object.keys(alvos).forEach(art => {
-      const n = listaPara(lei, art).length;
-      const tit = `${n} vínculo${n > 1 ? 's' : ''} para ${art ? 'este artigo' : 'esta lei'} — passe o mouse (ou toque) para ver`;
-      let alvoEl;
-      if (!art) alvoEl = document.querySelector('.lei-cab .meta');
-      else { const row = document.getElementById(domId(art)); alvoEl = row && row.querySelector('.c.art'); }
-      if (!alvoEl) return;
-      let b = alvoEl.querySelector('.vin');
-      if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'vin'; b.dataset.alvo = art; const est = alvoEl.querySelector('.estr'); if (est) est.after(b); else alvoEl.appendChild(b); }
-      b.textContent = '↩ ' + n; b.title = tit; b.setAttribute('aria-label', tit);
+      if (!art) { poeMarca(lei, art, document.querySelector('.lei-cab .meta')); return; }
+      const row = document.getElementById(domId(art)), corpo = row && Folga.corpo(row);      // linha ainda não montada: a marca vem com ela (Vinc.pintaLinha)
+      if (corpo) poeMarca(lei, art, corpo.querySelector('.c.art'));
     });
   }
   Vinc.pintaSumario(alvos);
 };
+function poeMarca(lei, art, alvoEl) {
+  if (!alvoEl) return;
+  const n = listaPara(lei, art).length;
+  const tit = `${n} vínculo${n > 1 ? 's' : ''} para ${art ? 'este artigo' : 'esta lei'} — passe o mouse (ou toque) para ver`;
+  let b = alvoEl.querySelector('.vin');
+  if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'vin'; b.dataset.alvo = art; const est = alvoEl.querySelector('.estr'); if (est) est.after(b); else alvoEl.appendChild(b); }
+  b.textContent = '↩ ' + n; b.title = tit; b.setAttribute('aria-label', tit);
+}
+Vinc.pintaLinha = function (row) { const k = row.dataset.k; if (APP.lei && Vinc._alvos && Vinc._alvos[k]) poeMarca(APP.lei.id, k, row.querySelector('.c.art')); };
 /* sumário lateral: "↩" nos artigos que recebem vínculos */
-Vinc.pintaSumario = function (alvos0) {
+Vinc.pintaSumario = function (alvos0, raiz) {
   const lista = document.getElementById('sumLista'); if (!lista || !APP.lei) return;
   const lei = APP.lei.id; const alvos = alvos0 || (Vinc._alvos = alvosDaLei());
-  lista.querySelectorAll('a[data-id]').forEach(a => {
+  (raiz || lista).querySelectorAll('a[data-id]').forEach(a => {
     const n = alvos[a.dataset.id] ? listaPara(lei, a.dataset.id).length : 0; let s = a.querySelector('.vn');
     if (!n) { if (s) s.remove(); return; }
     if (!s) { s = document.createElement('span'); s.className = 'vn'; s.textContent = '↩'; const ok = a.querySelector('.ok'); if (ok) ok.before(s); else a.appendChild(s); }

@@ -85,7 +85,7 @@ const Imagem = window.Imagem = (() => {
   function reabre(onde, faixa) {
     if (!onde || !APP.lei || APP.lei.id !== onde.lei) return false;
     if (!Editor.cel || nomeDaCel(Editor.cel).k !== onde.k || Editor.cel.dataset.k !== onde.col) {
-      const cel = $$('#tab .ln').filter(r => r.dataset.k === onde.k).map(r => $(`.c[data-k="${onde.col}"]`, r))[0]; if (!cel) return false;
+      const cel = $$('#tab .ln').filter(r => r.dataset.k === onde.k).map(r => { Folga.enche(r); return $(`.c[data-k="${onde.col}"]`, r); })[0]; if (!cel) return false;
       Editor.edita(cel, onde.lt); faixa = null;
     }
     const cel = Editor.cel, s = getSelection(); cel.focus({ preventScroll: true });

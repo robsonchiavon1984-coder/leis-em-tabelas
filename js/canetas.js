@@ -72,7 +72,7 @@ Canetas.pintaLinha = function (row) {
   cel.querySelectorAll('mark.hl').forEach(m => m.replaceWith(...m.childNodes)); cel.normalize();
   emOrdem(APP.ud.hl[k] || []).forEach(([s, e, c]) => envolve(cel, s, e, c));
 };
-Canetas.pintaTudo = function () { Object.keys(APP.ud.hl || {}).forEach(k => { const row = document.getElementById(domId(k)); if (row) Canetas.pintaLinha(row); }); };
+Canetas.pintaTudo = function () { Object.keys(APP.ud.hl || {}).forEach(k => { const row = document.getElementById(domId(k)); if (row && Folga.corpo(row)) Canetas.pintaLinha(row); }); };
 Canetas.temNaLinha = k => !!(APP.ud && APP.ud.hl[k] && APP.ud.hl[k].length);
 Canetas.limpaLinha = k => { delete APP.ud.hl[k]; APP.salvaUD(); Canetas.pintaLinha(document.getElementById(domId(k))); };
 
