@@ -8,6 +8,7 @@ const PERMITE = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE'
 const ESTILOS_OK = ['color', 'background-color', 'text-align', 'font-weight', 'font-style', 'text-decoration', 'font-size'];
 
 Editor.limpaHTML = function (el, textoLei) {
+  Folga.enche(el.closest('.ln'));      // nunca grava uma célula cujo conteúdo está guardado fora da página
   const c = el.cloneNode(true);
   c.querySelectorAll('mark.bs').forEach(m => m.replaceWith(...m.childNodes));
   c.querySelectorAll('a.rem, span.pon').forEach(a => a.replaceWith(...a.childNodes));   // links de remissão: postos só na hora de mostrar
@@ -44,6 +45,7 @@ Editor.edita = function (cel, textoLei) {
   if (Editor.cel === cel) return;
   if (Editor.cel) Editor.conclui();
   if (Busca.marcas.length) Busca.limpa();
+  Folga.enche(cel.closest('.ln'));
   Editor.cel = cel; Editor.textoLei = !!textoLei; Editor.histT = []; Editor.selT = null; Editor.pick = null;
   if (textoLei) { $$('mark.hl', cel).forEach(m => m.replaceWith(...m.childNodes)); cel.normalize(); }
   cel.querySelectorAll('details').forEach(d => { d.open = true; });
@@ -63,6 +65,7 @@ Editor.edita = function (cel, textoLei) {
   Editor.descobre();
   Editor.estadoTabela();
   Editor.estadoRec();
+  Folga.agenda(200);
 };
 /* a barra de edição não cobre o ponto em que se escreve: a página desce o que faltar */
 Editor.descobre = function () {
@@ -101,6 +104,7 @@ Editor.conclui = function () {
   Editor.selT = null; Editor.pick = null; Editor.histT = []; if (window.Imagem) Imagem.solta();
   const row = APP.linhaDe(cel);
   Editor.cel = null;
+  Folga.mostra(); Folga.agenda();
   $('#edbar').classList.remove('on', 'em-tabela', 'em-rec'); sbPop.classList.remove('on');
   if (Editor.textoLei && row && window.Canetas) Canetas.pintaLinha(row);
   Editor.textoLei = false;
@@ -240,6 +244,7 @@ function envolveLink(raiz, ini, fim, href) {
 }
 Editor.vinculaTrecho = function (cel, ini, fim, href) {
   const row = APP.linhaDe(cel); if (!row) return;
+  Folga.enche(row);
   const k = row.dataset.k, ud = APP.ud;
   if (cel.classList.contains('txt')) {
     const l = APP.lei.linhas.find(x => x.id === k);
@@ -377,9 +382,11 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keyup', e => { if (e.key === ' ' && Editor.cel && sintDe(getSelection().anchorNode)) e.preventDefault(); }, true);
 /* abrir ou fechar todos os recolhidos (da lei ou de uma célula) */
 Editor.recolhidos = function (raiz, abrir) {
+  Folga.tudo();
   const ds = [...(raiz || document).querySelectorAll('#tab .c details, .c details')].filter(d => !Editor.cel || !Editor.cel.contains(d));
   if (abrir === undefined) abrir = ds.some(d => !d.open);
   ds.forEach(d => { d.open = abrir; });
+  Folga.agenda();
   return { n: ds.length, abrir };
 };
 

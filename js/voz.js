@@ -17,6 +17,7 @@ const Voz = (() => {
   let vozAtual = () => (web ? cfg().voz : 'sis');
 
   function textoLinha(row) {
+    Folga.enche(row);
     const pegar = el => { if (!el) return ''; const c = el.cloneNode(true); c.querySelectorAll('button,input,svg,.estr,.ops').forEach(x => x.remove()); if (cfg().par !== false) c.querySelectorAll('.nt').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
     if (row.classList.contains('h')) return pegar(row);
     if (row.classList.contains('m')) return '';
@@ -41,6 +42,7 @@ const Voz = (() => {
   function lerDe(row) {
     if (!row) return;
     parar(true);
+    Folga.mostra();
     linhas = $$('#tab .ln:not(.cab)'); li = Math.max(0, linhas.indexOf(row));
     fila = []; idx = 0; mais(); L.classList.add('on'); tocar();
   }

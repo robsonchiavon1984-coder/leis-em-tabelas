@@ -73,7 +73,7 @@ const Imagem = window.Imagem = (() => {
   new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) { if (n.nodeType !== 1) continue; if (n.matches(SEL)) arruma(n); else if (n.firstElementChild) n.querySelectorAll(SEL).forEach(arruma); } }).observe(document.body, { childList: true, subtree: true });
   $$(SEL).forEach(arruma);
   /* chegou do outro aparelho */
-  I.chegou = id => $$(`img.falta[data-im="${id}"]`).forEach(poeSrc);
+  I.chegou = id => { const s = `img.falta[data-im="${id}"]`; $$(s).concat(Folga.acha(s)).forEach(poeSrc); };
   /* antes de imprimir: todas, mesmo as que ainda não apareceram na tela */
   I.todas = () => Promise.all($$('#tab ' + SEL).map(poeSrc));
 

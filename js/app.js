@@ -879,6 +879,7 @@ APP.vaiPara = function (id, inicial) {
   return true;
 };
 APP.vizinho = function (d) {
+  Folga.mostra();
   const rows = $$('#tab .ln.a').filter(r => r.offsetParent !== null);
   let i = rows.findIndex(r => r.dataset.k === APP.artAtual);
   if (i < 0) i = 0; else i = Math.max(0, Math.min(rows.length - 1, i + d));
@@ -1326,6 +1327,7 @@ Busca.limpa = function () {
   if ($('#tab > .ln.fora')) Lugar.mantendo(() => { $$('#tab > .ln.fora').forEach(el => el.classList.remove('fora')); });
   $$('#sumLista a.fora').forEach(el => el.classList.remove('fora'));
   Busca.marcas = []; Busca.i = -1; $('#qCont').textContent = '';
+  Folga.agenda();
 };
 /* filtro: só as linhas em que o termo aparece (e os títulos delas) */
 Busca.filtro = function (on, refaz) {
@@ -1363,6 +1365,7 @@ Busca.faz = function (termo, semRolar) {
   Busca.limpa(); Busca.termo = termo;
   if (!termo || termo.length < 2) return;
   const t = semAcento(termo);
+  Folga.tudo();
   const cels = $$('#tab .ln:not(.cab) .c.txt, #tab .ln:not(.cab) .c.ed, #tab .ln:not(.cab) .c.art .rot, #tab .ln:not(.cab) .c.art .tgs');
   cels.forEach(cel => {
     if (cel.isContentEditable) return;
@@ -1416,9 +1419,10 @@ APP.imprimir = function () {
       document.body.classList.toggle('imp-sem-notas', !$('#impNotas').checked);
       const rev = $('#impRev').checked; const antes = document.body.classList.contains('sem-revogados');
       document.body.classList.toggle('sem-revogados', !rev);
+      Folga.segura();
       const fechados = $('#impRec').checked ? $$('#tab .c details:not([open])') : [];
       fechados.forEach(d => { d.open = true; });
-      const fim = () => { fechados.forEach(d => { d.open = false; }); st.remove(); document.body.classList.remove('imp-sem-notas'); document.body.classList.toggle('sem-revogados', antes); window.removeEventListener('afterprint', fim); };
+      const fim = () => { Folga.libera(); fechados.forEach(d => { d.open = false; }); st.remove(); document.body.classList.remove('imp-sem-notas'); document.body.classList.toggle('sem-revogados', antes); window.removeEventListener('afterprint', fim); };
       window.addEventListener('afterprint', fim);
       setTimeout(async () => { if (window.Imagem) await Imagem.todas().catch(() => { }); window.print(); }, 60);
     } }]);

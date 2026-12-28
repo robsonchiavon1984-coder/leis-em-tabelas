@@ -26,7 +26,7 @@ const Lugar = window.Lugar = (() => {
 
   /* linhas que aparecem (sem as escondidas pelo filtro ou por serem revogadas) e a primeira que passa de y: busca binária,
      para não medir milhares de linhas */
-  const aparecem = () => { const semRev = document.body.classList.contains('sem-revogados'); return linhas().filter(r => { const c = r.classList; return !c.contains('fora') && !(semRev && c.contains('rv') && c.contains('a')); }); };
+  const aparecem = () => { const semRev = document.body.classList.contains('sem-revogados'); return linhas().filter(r => { const c = r.classList; return !c.contains('fora') && !c.contains('longe') && !(semRev && c.contains('rv') && c.contains('a')); }); };
   const primeira = (rs, y) => { let a = 0, b = rs.length; while (a < b) { const m = (a + b) >> 1; if (rs[m].getBoundingClientRect().bottom > y) b = m; else a = m + 1; } return a; };
   L.artigoNoAlto = function () {
     const rs = aparecem(), t = topo() + 54, lim = window.innerHeight * .45;
@@ -54,6 +54,7 @@ const Lugar = window.Lugar = (() => {
   L.fixa = function (el, y, umaVez) {
     const minha = ++vez; const alvo = () => typeof y === 'function' ? y() : y;
     /* a linha é desenhada já: enquanto só tem a altura provável, uma linha comprida lida pelo meio ficaria fora da tela */
+    Folga.aoRedor(el.closest('#tab > .ln'));
     const linha = el.classList.contains('ln') ? el : el.closest('#tab > .ln'), larga = () => { if (linha) linha.style.contentVisibility = ''; if (preso && preso.vez === minha) preso = null; };
     if (linha) linha.style.contentVisibility = 'visible';
     const vai = () => { const d = el.getBoundingClientRect().top - alvo(); if (Math.abs(d) <= 1) return false; const y0 = window.scrollY; window.scrollBy({ top: d, left: 0, behavior: 'instant' }); return Math.abs(window.scrollY - y0) > 1; };
@@ -73,7 +74,7 @@ const Lugar = window.Lugar = (() => {
   L.solta = () => { vez++; preso = null; };
   L.preso = () => !!(preso && preso.vez === vez && preso.el.isConnected);
   L.repoe = function (lug, umaVez) {
-    if (!lug) return;
+    if (!lug) return; Folga.mostra();
     if (lug.noAlto || !APP.lei || APP.lei.id !== lug.lei) { vez++; window.scrollTo({ top: lug.y, behavior: 'instant' }); return; }
     for (const a of lug.alvos) { const el = acha(a.k); if (el && alto(el.getBoundingClientRect())) { L.fixa(el, a.y, umaVez); return; } }
     window.scrollTo({ top: lug.y, behavior: 'instant' });
@@ -105,14 +106,15 @@ const Lugar = window.Lugar = (() => {
   /* altura provável de uma linha, pela quantidade de texto de cada célula */
   const provavel = (r, cab) => {
     const fs = CFG.fs || 15, lh = fs * 1.55, porLetra = fs * 0.48; let max = 74, j = 0;
-    for (const c of r.children) {
+    for (const c0 of r.children) {
+      const c = c0, d0 = Folga.de(c0);      // o conteúdo pode estar guardado (js/folga.js)
       const span = +((c.className.match(/\bsp(\d+)\b/) || [])[1]) || 1;
       let w = 0; for (let q = 0; q < span; q++) w += cab[j + q] || 0; j += span;
       if (!w || c.classList.contains('art')) continue;
-      let im = 0; c.querySelectorAll('img[data-im]').forEach(x => { if (x.closest('details:not([open])')) return; const a = +x.getAttribute('width') || 1, b = +x.getAttribute('height') || 0, pc = parseFloat(x.style.width) || 0, l = pc ? (w - 20) * pc / 100 : Math.min(a, w - 20); im += l * b / a + 10; });
-      let n = c.textContent.length; if (n < 60 && !im) continue;
-      c.querySelectorAll('details:not([open])').forEach(d => { if (!d.parentElement.closest('details:not([open])')) { const s = d.firstElementChild; n -= d.textContent.length - (s ? s.textContent.length : 0); } });
-      const ps = c.querySelectorAll('p,li,br,tr').length;
+      let im = 0; d0.querySelectorAll('img[data-im]').forEach(x => { if (x.closest('details:not([open])')) return; const a = +x.getAttribute('width') || 1, b = +x.getAttribute('height') || 0, pc = parseFloat(x.style.width) || 0, l = pc ? (w - 20) * pc / 100 : Math.min(a, w - 20); im += l * b / a + 10; });
+      let n = d0.textContent.length; if (n < 60 && !im) continue;
+      d0.querySelectorAll('details:not([open])').forEach(d => { if (!d.parentElement.closest('details:not([open])')) { const s = d.firstElementChild; n -= d.textContent.length - (s ? s.textContent.length : 0); } });
+      const ps = d0.querySelectorAll('p,li,br,tr').length;
       max = Math.max(max, (n * porLetra / Math.max(40, w - 20) + ps * .7) * lh + 18 + im);
     }
     return Math.round(max);
@@ -122,7 +124,7 @@ const Lugar = window.Lugar = (() => {
   window.addEventListener('scroll', () => { rolou = performance.now(); }, { passive: true });
   /* as já medidas entram na hora; as outras são calculadas aos poucos, sem travar a página */
   L.estimaDepois = function () {
-    const minha = ++vezE, tab = $('#tab'); if (!tab || !APP.lei) return;
+    const minha = ++vezE, tab = $('#tab'); if (!tab || !APP.lei) return; Folga.agenda(1500);
     const m = mem.get(APP.lei.id + '|' + (APP.lei.k || '')); const vale = m && m.sinal === sinal() ? m.h : null;
     const rs = linhas().filter(r => !r.classList.contains('h') && !r.classList.contains('m')), faltam = [], prontas = [];
     rs.forEach(r => { const g = vale && vale.get(r.dataset.k); if (g) prontas.push([r, g]); else faltam.push(r); });

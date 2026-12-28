@@ -210,6 +210,7 @@ E.mira = function (row) {
   if (decodeURIComponent(a.h) !== `#/lei/${APP.lei.id}/${row.dataset.k}`) return null;
   alvo = null;
   const l = APP.lei.linhas.find(x => x.id === row.dataset.k), x = l && M.transcritos(l.h).find(y => y.doc + ':' + y.art === a.ch); if (!x) return null;
+  Folga.enche(row);
   const p = [...row.querySelectorAll('.c.txt p')].filter(q => !q.closest('details'))[x.ini]; if (!p) return null;
   document.querySelectorAll('.ec-alvo').forEach(x => x.classList.remove('ec-alvo')); void p.offsetWidth; p.classList.add('ec-alvo'); return p;
 };

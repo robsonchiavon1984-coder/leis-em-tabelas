@@ -67,6 +67,7 @@ function envolve(raiz, ini, fim, cls) {
 }
 Canetas.pintaLinha = function (row) {
   if (!row || !APP.ud) return;
+  Folga.enche(row);
   const k = row.dataset.k; const cel = row.querySelector('.c.txt'); if (!cel || cel.isContentEditable) return;
   cel.querySelectorAll('mark.hl').forEach(m => m.replaceWith(...m.childNodes)); cel.normalize();
   emOrdem(APP.ud.hl[k] || []).forEach(([s, e, c]) => envolve(cel, s, e, c));
